@@ -1,0 +1,4142 @@
+"""사주 만세력 + AI 심층 풀이 로컬 웹 애플리케이션 백엔드 (FastAPI).
+
+- 1단계: POST /api/manseryeok  -> 01_engine/python_src 기반 전통 만세력 즉시 반환
+- 2단계: POST /api/interpret   -> saju_matcher.py + book_01_merged.json + Gemini(gemini-2.5-flash) 심층 풀이 반환
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+# 프로젝트 루트 및 01_engine을 sys.path에 추가
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ENGINE_DIR = ROOT_DIR / "01_engine"
+for p in (str(ROOT_DIR), str(ENGINE_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from python_src import calculate_saju, get_sipsung, getlunarfirst  # noqa: E402
+from python_src.saju_calc import get_jijanggan, get_sinsal12, get_un12  # noqa: E402
+from python_src.data import (  # noqa: E402
+    GAN,
+    GAN_KR,
+    GAN_OH,
+    HAP_CHUNG_PA_HYUNG_HAE,
+    JI,
+    JI_KR,
+    JI_OH,
+)
+from saju_matcher import (  # noqa: E402
+    SajuKnowledgeBase,
+    extract_keys_from_saju,
+    format_cards_for_prompt,
+    format_case_studies_for_prompt,
+)
+from saju_features import (  # noqa: E402
+    analyze_luck_interaction,
+    compute_auspicious_dates,
+    compute_compatibility,
+    compute_daeun_timeline,
+    compute_monthly_fortune,
+    compute_today_fortune,
+    score_daeun_halves,
+)
+
+APP_DIR = Path(__file__).resolve().parent
+INDEX_HTML_PATH = APP_DIR / "index.html"
+KB_PATH = ROOT_DIR / "02_knowledge_base" / "structured" / "book_01_merged.json"
+KB = SajuKnowledgeBase(KB_PATH)
+
+# 풀이 프롬프트에서 제외할 공식·명식작성법 전용 파일/키
+EXCLUDED_SOURCE_FILES = {
+    "02_第一部_명식작성법.json",
+}
+EXCLUDED_TARGET_KEYS = {
+    "명식",
+    "연주",
+    "월주",
+    "일주",
+    "시주",
+    "소운",
+    "명궁",
+    "태원",
+}
+
+app = FastAPI(
+    title="만세력 사주 명식 & AI 심층 풀이",
+    description="VB6 정통 만세력 엔진(Python 3 포팅) + 사주 지식 카드 DB + Gemini 2.5 Flash",
+    version="2.0.0",
+)
+
+
+# ---------------------------------------------------------------------------
+# Request Schemas
+# ---------------------------------------------------------------------------
+class SajuRequest(BaseModel):
+    name: str = Field(default="", max_length=50, description="이름(선택)")
+    gender: Literal["남", "여", "M", "F"] = Field(default="남", description="성별")
+    calendar_type: Literal["solar", "lunar", "lunar_leap"] = Field(
+        default="solar", description="양력 / 음력 / 음력 윤달"
+    )
+    year: int = Field(..., ge=1800, le=2200, description="출생 연도")
+    month: int = Field(..., ge=1, le=12, description="출생 월")
+    day: int = Field(..., ge=1, le=31, description="출생 일")
+    hour: int | None = Field(default=12, ge=0, le=23, description="출생 시")
+    minute: int | None = Field(default=0, ge=0, le=59, description="출생 분")
+    unknown_time: bool = Field(default=False, description="시간 모름 여부")
+    daeun_count: int = Field(default=8, ge=5, le=12, description="대운 개수 (기본 8구간=80년)")
+    use_yajasi: bool = Field(default=True, description="야자시 적용 여부 (기본 True: 자정 경계)")
+    apply_dst: bool = Field(default=True, description="서머타임 자동 보정(-1시간) 적용 여부")
+    birth_city: str = Field(default="", max_length=30, description="출생 지역(시/군, 진태양시 경도 보정)")
+    apply_eot: bool = Field(default=False, description="균시차(Equation of Time) 정밀 보정 적용 여부")
+
+
+class InterpretRequest(BaseModel):
+    saju_data: dict[str, Any] = Field(..., description="/api/manseryeok 반환 JSON 전체")
+    tone: Literal["modern", "expert"] = Field(
+        default="modern",
+        description="풀이 톤: modern(쉬운 현대 라이프코칭) / expert(정통 명리 원리 해설)",
+    )
+    engine_mode: Literal["local", "gemini"] = Field(
+        default="local",
+        description="풀이 엔진: local(18권 로컬 지식 DB 즉시 정밀 풀이) / gemini(Gemini AI 심층 서술)",
+    )
+
+
+class TodayMonthlyRequest(BaseModel):
+    saju_data: dict[str, Any]
+    year: int | None = Field(default=None, ge=1900, le=2100)
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    saju_data: dict[str, Any]
+    message: str = Field(..., min_length=1, max_length=1000)
+    history: list[ChatMessage] = Field(default_factory=list)
+    tone: Literal["modern", "expert"] = Field(default="modern")
+
+
+class CompatibilityRequest(BaseModel):
+    person_a: SajuRequest
+    person_b: SajuRequest
+    relation_type: Literal["romance", "business"] = Field(default="romance")
+
+
+class AuspiciousRequest(BaseModel):
+    saju_data: dict[str, Any]
+    start_date: str | None = Field(default=None, description="YYYY-MM-DD (미입력 시 오늘)")
+    days: int = Field(default=30, ge=7, le=90)
+    purpose: str = Field(default="계약/비즈니스")
+
+
+# ---------------------------------------------------------------------------
+# Helpers: Environment & Manseryeok Enrichment
+# ---------------------------------------------------------------------------
+def _get_gemini_api_key() -> str:
+    """환경변수 GEMINI_API_KEY 또는 프로젝트 루트 config.env / .env에서 키를 조회."""
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    for env_name in ("config.env", ".env"):
+        env_file = ROOT_DIR / env_name
+        if not env_file.exists():
+            continue
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == "GEMINI_API_KEY":
+                val = v.strip().strip('"').strip("'")
+                if val:
+                    return val
+    return ""
+
+
+def _attach_daeun_oh(result: dict[str, Any]) -> None:
+    """대운 각 항목에 천간/지지 오행 정보를 보강."""
+    for item in result["daeun"]["pillars"]:
+        g_idx = GAN.index(item["gan"])
+        j_idx = JI.index(item["ji"])
+        g_el, g_pol = GAN_OH[g_idx]
+        j_el, j_pol = JI_OH[j_idx]
+        item["oh"] = {
+            "gan": {"element": g_el, "polarity": g_pol, "label": f"{g_el} {g_pol}"},
+            "ji": {"element": j_el, "polarity": j_pol, "label": f"{j_el} {j_pol}"},
+        }
+
+
+def _compute_hcp_relations(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """원국 4주 지지 간 합·충·파·형·해 성립 여부 계산."""
+    pillar_keys = ["year", "month", "day"] if unknown_time else ["year", "month", "day", "hour"]
+    pillar_labels = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    rels = ("합", "충", "파", "형", "해")
+
+    active_by_pillar: dict[str, dict[str, bool]] = {
+        k: {r: False for r in rels} for k in ("year", "month", "day", "hour")
+    }
+    matches: list[dict[str, Any]] = []
+
+    for i in range(len(pillar_keys)):
+        k1 = pillar_keys[i]
+        ji1 = result["pillars"][k1]["ji_idx"]
+        mapping1 = HAP_CHUNG_PA_HYUNG_HAE[ji1]
+        for j in range(i + 1, len(pillar_keys)):
+            k2 = pillar_keys[j]
+            ji2 = result["pillars"][k2]["ji_idx"]
+            for rel in rels:
+                if mapping1[rel] == ji2:
+                    active_by_pillar[k1][rel] = True
+                    active_by_pillar[k2][rel] = True
+                    label = f"{pillar_labels[k1]}·{pillar_labels[k2]} {rel}({JI[ji1]}{JI[ji2]})"
+                    if rel == "충":
+                        g1_oh = _OH_TO_KR.get(result["pillars"][k1]["oh"]["gan"]["element"], "")
+                        g2_oh = _OH_TO_KR.get(result["pillars"][k2]["oh"]["gan"]["element"], "")
+                        if g1_oh and g2_oh and (_KE_SOURCE.get(g1_oh) == g2_oh or _KE_SOURCE.get(g2_oh) == g1_oh):
+                            gj1, gj2 = result["pillars"][k1]["ganji"], result["pillars"][k2]["ganji"]
+                            label = f"{pillar_labels[k1]}·{pillar_labels[k2]} 천극지충({gj1}↔{gj2})"
+                    matches.append(
+                        {
+                            "relation": rel,
+                            "pillars": [k1, k2],
+                            "label": label,
+                        }
+                    )
+
+    return {
+        "active_by_pillar": active_by_pillar,
+        "matches": matches,
+    }
+
+
+CHEONGAN_HAP_RULES: dict[frozenset[int], tuple[str, str, str]] = {
+    frozenset({0, 5}): ("갑기합", "甲己合化土", "토"),  # 甲己 -> 土
+    frozenset({1, 6}): ("을경합", "乙庚合化金", "금"),  # 乙庚 -> 金
+    frozenset({2, 7}): ("병신합", "丙辛合化水", "수"),  # 丙辛 -> 水
+    frozenset({3, 8}): ("정임합", "丁壬合化木", "목"),  # 丁壬 -> 木
+    frozenset({4, 9}): ("무계합", "戊癸合化火", "화"),  # 戊癸 -> 火
+}
+_OH_TO_KR = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+_SHENG_SOURCE = {"목": "수", "화": "목", "토": "화", "금": "토", "수": "금"}  # X를 생하는 오행
+_KE_SOURCE = {"목": "금", "화": "수", "토": "목", "금": "화", "수": "토"}      # X를 극하는 오행
+
+
+def _compute_cheongan_hap(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """04장(干合) 원리 기반 원국 인접 천간합·합화·방해 조건 정밀 판정."""
+    pillar_order = ["year", "month", "day"] if unknown_time else ["year", "month", "day", "hour"]
+    pillar_labels = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    pillars = result["pillars"]
+
+    matches: list[dict[str, Any]] = []
+    active_conditions: list[str] = []
+
+    for i in range(len(pillar_order) - 1):
+        k1, k2 = pillar_order[i], pillar_order[i + 1]
+        g1, g2 = pillars[k1].get("gan_idx"), pillars[k2].get("gan_idx")
+        if g1 is None or g2 is None:
+            continue
+        rule = CHEONGAN_HAP_RULES.get(frozenset({g1, g2}))
+        if not rule:
+            continue
+
+        hap_key, hap_hanja, target_oh = rule
+        includes_ilgan = "day" in (k1, k2)
+        cond_type = "일간이 포함된 합" if includes_ilgan else "일간을 제외한 합"
+        if cond_type not in active_conditions:
+            active_conditions.append(cond_type)
+
+        # 앉은 자리 지지 화기 지원 여부 판정
+        b1_oh = _OH_TO_KR.get(pillars[k1]["oh"]["ji"]["element"], "")
+        b2_oh = _OH_TO_KR.get(pillars[k2]["oh"]["ji"]["element"], "")
+        g1_oh = _OH_TO_KR.get(pillars[k1]["oh"]["gan"]["element"], "")
+        g2_oh = _OH_TO_KR.get(pillars[k2]["oh"]["gan"]["element"], "")
+        supporters = {target_oh, _SHENG_SOURCE[target_oh]}
+
+        if includes_ilgan:
+            # 일간합: 전체 지지에 일간 뿌리가 없고 화기 오행이 우세할 때만 예외적 합화
+            ilgan_oh = _OH_TO_KR.get(pillars["day"]["oh"]["gan"]["element"], "")
+            all_ji_oh = [_OH_TO_KR.get(pillars[pk]["oh"]["ji"]["element"], "") for pk in pillar_order]
+            has_ilgan_root = any(oh in {ilgan_oh, _SHENG_SOURCE[ilgan_oh]} for oh in all_ji_oh)
+            support_cnt = sum(1 for oh in all_ji_oh if oh in supporters)
+            if not has_ilgan_root and support_cnt >= 2:
+                hwa_status = "예외적 합화 가능"
+            else:
+                hwa_status = "합불화(일간 뿌리 유지 · 원칙 무효)"
+                if "합은 되었으나 화하지 못할 때 (화 반대 조건)" not in active_conditions:
+                    active_conditions.append("합은 되었으나 화하지 못할 때 (화 반대 조건)")
+        else:
+            # 일간 제외 합: 두 글자의 앉은 자리 지지 여건 중심 판정
+            sup_hits = sum(1 for oh in (b1_oh, b2_oh) if oh in supporters)
+            opp_hits = sum(1 for oh in (b1_oh, b2_oh) if oh == _KE_SOURCE[target_oh])
+            own_roots = (b1_oh in {g1_oh, _SHENG_SOURCE[g1_oh]}) and (b2_oh in {g2_oh, _SHENG_SOURCE[g2_oh]})
+            if sup_hits == 2 and opp_hits == 0:
+                hwa_status = "합화 우세"
+            elif sup_hits >= 1 and opp_hits == 0 and not own_roots:
+                hwa_status = "부분 화기"
+            else:
+                hwa_status = "합불화(지지 반대/각자 뿌리)"
+                if "합은 되었으나 화하지 못할 때 (화 반대 조건)" not in active_conditions:
+                    active_conditions.append("합은 되었으나 화하지 못할 때 (화 반대 조건)")
+
+        # 뒤에서 합하는 글자를 극하는 방해 조건 확인
+        blocked_notes: list[str] = []
+        for adj_idx, target_g_oh, target_label in ((i - 1, g1_oh, pillars[k1]["gan"]), (i + 2, g2_oh, pillars[k2]["gan"])):
+            if 0 <= adj_idx < len(pillar_order):
+                adj_k = pillar_order[adj_idx]
+                adj_oh = _OH_TO_KR.get(pillars[adj_k]["oh"]["gan"]["element"], "")
+                if adj_oh == _KE_SOURCE[target_g_oh]:
+                    blocked_notes.append(f"{pillar_labels[adj_k]}간 {pillars[adj_k]['gan']}이 {target_label} 극")
+        if blocked_notes and "합을 방해하는 조건이 있을 때" not in active_conditions:
+            active_conditions.append("합을 방해하는 조건이 있을 때")
+
+        summary_parts = [
+            f"{pillar_labels[k1]}·{pillar_labels[k2]} {hap_hanja}",
+            "일간포함" if includes_ilgan else "일간제외",
+            hwa_status,
+        ]
+        if blocked_notes:
+            summary_parts.append(f"방해({', '.join(blocked_notes)})")
+
+        matches.append({
+            "key": hap_key,
+            "pillars": [k1, k2],
+            "hanja": hap_hanja,
+            "target_oh": target_oh,
+            "includes_ilgan": includes_ilgan,
+            "hwa_status": hwa_status,
+            "blocked_notes": blocked_notes,
+            "label": " · ".join(summary_parts),
+        })
+
+    return {
+        "matches": matches,
+        "active_conditions": active_conditions,
+    }
+
+
+
+_SAMHAP_RULES: tuple[tuple[int, int, int, str, str, str], ...] = (
+    (11, 3, 7, "해묘미삼합", "亥卯未 木局", "목"),
+    (2, 6, 10, "인오술삼합", "寅午戌 火局", "화"),
+    (5, 9, 1, "사유축삼합", "巳酉丑 金局", "금"),
+    (8, 0, 4, "신자진삼합", "申子辰 水局", "수"),
+)
+_TO_GUK_INDICES = {1, 4, 7, 10}  # 丑辰未戌
+
+
+def _compute_samhap(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """05장(三合) 원리 기반 원국 삼합(전합)·유효 반합(왕지 포함)·진술축미 토국 판정."""
+    pillar_order = ["year", "month", "day"] if unknown_time else ["year", "month", "day", "hour"]
+    pillars = result["pillars"]
+    ji_indices = [pillars[k]["ji_idx"] for k in pillar_order if pillars[k].get("ji_idx") is not None]
+    ji_set = set(ji_indices)
+    stem_ohs = {_OH_TO_KR.get(pillars[k]["oh"]["gan"]["element"], "") for k in pillar_order if pillars[k].get("gan_idx") is not None}
+
+    matches: list[dict[str, Any]] = []
+    active_conditions: list[str] = []
+
+    for saeng, wang, go, key, hanja_guk, target_oh in _SAMHAP_RULES:
+        has_s, has_w, has_g = (saeng in ji_set), (wang in ji_set), (go in ji_set)
+        tuchul = target_oh in stem_ohs
+        tuchul_txt = "천간 투출(천복지재)" if tuchul else "천간 미투출"
+
+        if has_s and has_w and has_g:
+            matches.append({
+                "key": key,
+                "type": "전합",
+                "target_oh": target_oh,
+                "label": f"삼합 전합({hanja_guk} · {tuchul_txt})",
+            })
+            if "원국 배치·월령·천간에 따른 성립 조건 (천복지재와 천배지반)" not in active_conditions:
+                active_conditions.append("원국 배치·월령·천간에 따른 성립 조건 (천복지재와 천배지반)")
+        elif has_w and (has_s or has_g):
+            pair_chars = (JI[saeng] + JI[wang]) if has_s else (JI[wang] + JI[go])
+            sub_type = "생지+왕지 반합" if has_s else "왕지+고지 반합"
+            matches.append({
+                "key": key,
+                "type": sub_type,
+                "target_oh": target_oh,
+                "label": f"{sub_type}({pair_chars} · {hanja_guk} · {tuchul_txt})",
+            })
+            if "생지·왕지·고지 중 두 글자만 있을 때 (반합 여부)" not in active_conditions:
+                active_conditions.append("생지·왕지·고지 중 두 글자만 있을 때 (반합 여부)")
+
+    to_hits = _TO_GUK_INDICES & ji_set
+    if len(to_hits) >= 3:
+        chars = "".join(JI[idx] for idx in sorted(to_hits))
+        matches.append({
+            "key": "진술축미토국",
+            "type": "토국",
+            "target_oh": "토",
+            "label": f"진술축미 토국({chars} · 토 세력 집중)",
+        })
+
+    return {
+        "matches": matches,
+        "active_conditions": active_conditions,
+    }
+
+
+
+_AMHAP_GANJI_INFO: dict[str, str] = {
+    "戊子": "무자(戊+子중癸)",
+    "丁亥": "정해(丁+亥중壬)",
+    "壬午": "임오(壬+午중丁)",
+    "辛巳": "신사(辛+巳중丙)",
+}
+_AMHAP_JI_PAIRS: dict[frozenset[int], str] = {
+    frozenset({0, 10}): "자술(子戌)",
+    frozenset({1, 2}):  "축인(丑寅)",
+    frozenset({3, 8}):  "묘신(卯申)",
+    frozenset({6, 11}): "오해(午亥)",
+    frozenset({2, 7}):  "인미(寅未)",
+}
+
+
+def _compute_amhap(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """08장(暗合) 원리 기반 원국 간지 암합 4종 및 지지 암합 5종 판정."""
+    pillar_order = ["year", "month", "day"] if unknown_time else ["year", "month", "day", "hour"]
+    pillar_labels = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    pillars = result["pillars"]
+
+    matches: list[dict[str, Any]] = []
+    active_conditions: list[str] = []
+    rel_sipsung_hit = False
+
+    # 1) 간지 암합 (무자·정해·임오·신사)
+    for k in pillar_order:
+        gj = pillars[k].get("ganji", "")
+        if gj in _AMHAP_GANJI_INFO:
+            ss_g = pillars[k].get("sipsung", {}).get("gan", "")
+            ss_j = pillars[k].get("sipsung", {}).get("ji", "")
+            if any(x in ("정재", "편재", "정관", "편관") for x in (ss_g, ss_j)):
+                rel_sipsung_hit = True
+            matches.append({
+                "type": "간지암합",
+                "pillars": [k],
+                "label": f"{pillar_labels[k]}주 간지암합({_AMHAP_GANJI_INFO[gj]} · {ss_g}/{ss_j})",
+            })
+            if "천간과 지지의 암합 (무자·정해·임오·신사)" not in active_conditions:
+                active_conditions.append("천간과 지지의 암합 (무자·정해·임오·신사)")
+
+    # 2) 지지 암합 (자술·축인·묘신·오해·인미)
+    for i in range(len(pillar_order)):
+        for j in range(i + 1, len(pillar_order)):
+            k1, k2 = pillar_order[i], pillar_order[j]
+            j1, j2 = pillars[k1].get("ji_idx"), pillars[k2].get("ji_idx")
+            if j1 is None or j2 is None:
+                continue
+            pair_name = _AMHAP_JI_PAIRS.get(frozenset({j1, j2}))
+            if pair_name:
+                ss1 = pillars[k1].get("sipsung", {}).get("ji", "")
+                ss2 = pillars[k2].get("sipsung", {}).get("ji", "")
+                if any(x in ("정재", "편재", "정관", "편관") for x in (ss1, ss2)):
+                    rel_sipsung_hit = True
+                matches.append({
+                    "type": "지지암합",
+                    "pillars": [k1, k2],
+                    "label": f"{pillar_labels[k1]}·{pillar_labels[k2]}지 지지암합({pair_name} · {ss1}/{ss2})",
+                })
+                if "지지 간의 암합 (자술·축인·묘신·오해·인미)" not in active_conditions:
+                    active_conditions.append("지지 간의 암합 (자술·축인·묘신·오해·인미)")
+
+    if matches and rel_sipsung_hit:
+        active_conditions.append("십성(재성·이성)과 결합한 암합")
+
+    return {
+        "matches": matches,
+        "active_conditions": active_conditions,
+    }
+
+
+def _compute_special_adjacency(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """11장(선전·상순·복음) 원리 기반 인접 좌우 기둥의 특수 배열 판정."""
+    pillar_order = ["year", "month", "day"] if unknown_time else ["year", "month", "day", "hour"]
+    pillar_labels = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    pillars = result["pillars"]
+
+    matches: list[dict[str, Any]] = []
+    for i in range(len(pillar_order) - 1):
+        k1, k2 = pillar_order[i], pillar_order[i + 1]
+        p1, p2 = pillars[k1], pillars[k2]
+        g1, j1 = p1.get("gan_idx"), p1.get("ji_idx")
+        g2, j2 = p2.get("gan_idx"), p2.get("ji_idx")
+        if None in (g1, j1, g2, j2):
+            continue
+
+        pair_lbl = f"{pillar_labels[k1]}·{pillar_labels[k2]}주"
+        gj_pair = f"{p1['ganji']}↔{p2['ganji']}"
+
+        if g1 == g2 and j1 == j2:
+            matches.append({
+                "key": "복음",
+                "grade": 0,
+                "pillars": [k1, k2],
+                "label": f"{pair_lbl} 복음({gj_pair})",
+            })
+            continue
+
+        dg = (g2 - g1) % 10
+        if dg > 5:
+            dg -= 10
+        dj = (j2 - j1) % 12
+        if dj > 6:
+            dj -= 12
+
+        if dg == -dj and 1 <= abs(dg) <= 4:
+            grade = abs(dg)
+            note = " · 주의 관찰" if (grade <= 2 and "day" in (k1, k2)) else ""
+            matches.append({
+                "key": "선전",
+                "grade": grade,
+                "pillars": [k1, k2],
+                "label": f"{pair_lbl} {grade}급 선전({gj_pair}{note})",
+            })
+        elif dg == dj and 1 <= abs(dg) <= 5:
+            grade = abs(dg)
+            matches.append({
+                "key": "상순",
+                "grade": grade,
+                "pillars": [k1, k2],
+                "label": f"{pair_lbl} {grade}급 상순({gj_pair})",
+            })
+
+    return {"matches": matches}
+
+
+# 12장(通根의 原理) 30점 만점 지장간 비중 테이블 (지지 인덱스 0=子..11=亥)
+_JJG_30_WEIGHTS: tuple[tuple[tuple[str, int], ...], ...] = (
+    (("수", 10), ("수", 20)),                       # 0 子 (壬10, 癸20)
+    (("수", 9),  ("금", 3),  ("토", 18)),           # 1 丑 (癸9, 辛3, 己18)
+    (("토", 7),  ("화", 7),  ("목", 16)),           # 2 寅 (戊7, 丙7, 甲16)
+    (("목", 10), ("목", 20)),                       # 3 卯 (甲10, 乙20)
+    (("목", 9),  ("수", 3),  ("토", 18)),           # 4 辰 (乙9, 癸3, 戊18)
+    (("토", 7),  ("금", 7),  ("화", 16)),           # 5 巳 (戊7, 庚7, 丙16)
+    (("화", 10), ("토", 9),  ("화", 11)),           # 6 午 (丙10, 己9, 丁11)
+    (("화", 9),  ("목", 3),  ("토", 18)),           # 7 未 (丁9, 乙3, 己18)
+    (("토", 7),  ("수", 7),  ("금", 16)),           # 8 申 (戊7, 壬7, 庚16)
+    (("금", 10), ("금", 20)),                       # 9 酉 (庚10, 辛20)
+    (("금", 9),  ("화", 3),  ("토", 18)),           # 10 戌 (辛9, 丁3, 戊18)
+    (("토", 7),  ("목", 7),  ("수", 16)),           # 11 亥 (戊7, 甲7, 壬16)
+)
+_GOGEUN_BRANCH = {"목": 7, "화": 10, "금": 1, "수": 4}  # 각 오행의 고(庫) 지지
+
+
+def _score_branch_tonggeun(stem_oh: str, ji_idx: int) -> int:
+    """특정 천간 오행이 주어진 지지에서 얻는 30점 만점 통근력 (+ 고근 5점)."""
+    support_oh = _SHENG_SOURCE[stem_oh]
+    same_pts = sum(w for oh, w in _JJG_30_WEIGHTS[ji_idx] if oh == stem_oh)
+    sheng_pts = sum(w for oh, w in _JJG_30_WEIGHTS[ji_idx] if oh == support_oh)
+    total = same_pts + sheng_pts
+    if same_pts > 0 and _GOGEUN_BRANCH.get(stem_oh) == ji_idx:
+        total += 5
+    return min(30, total)
+
+
+def _compute_tonggeun(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """12장 원리 기반 일간 자좌통근 등급 및 원국 전체 통근력(신강·중화·신약) 판정."""
+    pillars = result["pillars"]
+    ilgan_oh = _OH_TO_KR.get(pillars["day"]["oh"]["gan"]["element"], "")
+    day_ji = pillars["day"]["ji_idx"]
+    day_gj = pillars["day"]["ganji"]
+
+    self_score = _score_branch_tonggeun(ilgan_oh, day_ji)
+    if self_score >= 21:
+        self_grade = "강한 통근 (1~4급, 21~30점)"
+        self_short = "1~4급(강)"
+    elif self_score >= 14:
+        self_grade = "중간 통근 (5~7급, 14~18점)"
+        self_short = "5~7급(중)"
+    elif self_score > 0:
+        self_grade = "약하거나 무력한 통근 (8~10급, 7~12점)"
+        self_short = "8~10급(약)"
+    else:
+        self_grade = "통근이 되지 않는 간지 (무통근)"
+        self_short = "무통근"
+
+    # 원국 4지지 가중 통근력 (월지 1.5, 일지 1.2, 시지 0.8, 년지 0.5)
+    weights = [("year", 0.5), ("month", 1.5), ("day", 1.2)] + ([] if unknown_time else [("hour", 0.8)])
+    per_pillar: dict[str, int] = {}
+    weighted_sum = 0.0
+    for pk, w in weights:
+        ji_idx = pillars[pk].get("ji_idx")
+        if ji_idx is None:
+            continue
+        sc = _score_branch_tonggeun(ilgan_oh, ji_idx)
+        per_pillar[pk] = sc
+        weighted_sum += sc * w
+    weighted_score = round(weighted_sum, 1)
+
+    if weighted_score >= 45.0:
+        strength = "신강"
+        strength_cond = "일간의 뿌리가 지지에 튼튼할 때"
+    elif weighted_score >= 25.0:
+        strength = "중화"
+        strength_cond = "일간의 뿌리가 지지에 튼튼할 때" if self_score >= 14 else "일간이 허약하거나 통근이 약할 때"
+    else:
+        strength = "신약"
+        strength_cond = "일간이 허약하거나 통근이 약할 때"
+
+    # 13장(계절의 통근) 월지 기준 4계절·조후 판정
+    month_ji = pillars["month"]["ji_idx"]
+    month_ji_char = pillars["month"]["ji"]
+    if month_ji in (2, 3, 4):
+        season_cond = "봄철 (인·묘·진월)일 때"
+        season_label = f"봄철({month_ji_char}월 · 목왕/금쇠)"
+    elif month_ji in (5, 6, 7):
+        season_cond = "여름철 (사·오·미월)일 때"
+        season_label = f"여름철({month_ji_char}월 · 화왕/조후 수 중요)"
+    elif month_ji in (8, 9, 10):
+        season_cond = "가을철 (신·유·술월)일 때"
+        season_label = f"가을철({month_ji_char}월 · 금왕/목화쇠)"
+    else:
+        season_cond = "겨울철 (해·자·축월)일 때"
+        season_label = f"겨울철({month_ji_char}월 · 수왕/조후 화 중요)"
+
+    seasonal_conditions = [season_cond]
+    if weighted_score < 20.0:
+        seasonal_conditions.append("지지에 뿌리가 없어 천간에 의지할 때")
+    if weighted_score >= 65.0:
+        seasonal_conditions.append("뿌리가 과도하거나 필요한 오행을 해칠 때")
+
+    active_conditions = [strength_cond, self_grade] + seasonal_conditions
+    if (
+        result.get("cheongan_hap_summary", {}).get("matches")
+        or result.get("samhap_summary", {}).get("matches")
+        or result.get("hap_chung_pa_hyung_hae_summary", {}).get("matches")
+    ):
+        active_conditions.append("주변 간지의 합충 변수가 작용할 때")
+
+    return {
+        "ilgan_oh": ilgan_oh,
+        "day_ganji": day_gj,
+        "self_score": self_score,
+        "self_grade": self_grade,
+        "self_short": self_short,
+        "per_pillar_scores": per_pillar,
+        "weighted_score": weighted_score,
+        "strength": strength,
+        "season_label": season_label,
+        "active_conditions": active_conditions,
+        "label": f"일간 {strength} (전체 통근 {weighted_score}점 · 자좌 {day_gj} {self_score}점/{self_short}) · {season_label}",
+    }
+
+
+def _compute_tuchul(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """14장(透出) 원리 기반 월령투출(본기→중기→여기 우선순위) 및 타 지지 투출 판정."""
+    pillars = result["pillars"]
+    pillar_labels = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    # 투출 대상 천간: 일간을 제외한 년간·월간·시간
+    target_stem_keys = ["year", "month"] + ([] if unknown_time else ["hour"])
+    stems_map: dict[str, list[str]] = {}
+    for pk in target_stem_keys:
+        g = pillars[pk].get("gan")
+        if g and g != "?":
+            stems_map.setdefault(g, []).append(f"{pillar_labels[pk]}간")
+
+    # 월령 지장간: stems = [여기(0), 중기(1), 본기(2)] -> 우선순위는 본기(2) → 중기(1) → 여기(0)
+    month_stems = pillars["month"].get("jijanggan", {}).get("stems", [])
+    day_gan_idx = pillars["day"]["gan_idx"]
+    month_tuchul: list[dict[str, Any]] = []
+
+    for idx, stage_name in ((2, "본기"), (1, "중기"), (0, "여기")):
+        if idx >= len(month_stems):
+            continue
+        st = month_stems[idx]
+        if not st or st == "-":
+            continue
+        if st in stems_map:
+            ss = get_sipsung(day_gan_idx, GAN.index(st))
+            month_tuchul.append({
+                "stem": st,
+                "stage": stage_name,
+                "sipsung": ss,
+                "positions": stems_map[st],
+                "label": f"월령 {stage_name} {st}({ss}) {'·'.join(stems_map[st])} 투출",
+            })
+
+    # 타 지지 투출 (년·일·시지 본기 기준)
+    other_branch_keys = ["year", "day"] + ([] if unknown_time else ["hour"])
+    other_tuchul: list[str] = []
+    for bk in other_branch_keys:
+        b_stems = pillars[bk].get("jijanggan", {}).get("stems", [])
+        if len(b_stems) >= 3:
+            main_st = b_stems[2]
+            if main_st in stems_map and all(m["stem"] != main_st for m in month_tuchul):
+                ss = get_sipsung(day_gan_idx, GAN.index(main_st))
+                other_tuchul.append(f"{pillar_labels[bk]}지 본기 {main_st}({ss}) {'·'.join(stems_map[main_st])} 투출")
+
+    active_conditions: list[str] = []
+    if month_tuchul:
+        active_conditions.append("월령(월지)에서 투출할 때")
+        label = " / ".join(m["label"] for m in month_tuchul)
+    else:
+        active_conditions.append("월령 지장간과 음양이 다르거나 타 지지에서 투출할 때")
+        label = (
+            f"월령 미투출 · {', '.join(other_tuchul[:2])}"
+            if other_tuchul
+            else "월령 미투출 (월지 본기 중심 해석)"
+        )
+
+    return {
+        "month_tuchul": month_tuchul,
+        "other_tuchul": other_tuchul,
+        "active_conditions": active_conditions,
+        "label": label,
+    }
+
+
+_SIPSUNG_GROUP_MAP: dict[str, str] = {
+    "비견": "비겁",
+    "겁재": "비겁",
+    "비겁": "비겁",
+    "식신": "식상",
+    "상관": "식상",
+    "편재": "재성",
+    "정재": "재성",
+    "편관": "관성",
+    "정관": "관성",
+    "편인": "인성",
+    "정인": "인성",
+}
+
+
+def _norm_sipsung(name: str | None) -> str:
+    """엔진의 '비겁' 표기를 카드 매칭용 '겁재'로 정규화."""
+    if not name or name in ("-", "일간", "일주", "본인"):
+        return ""
+    return "겁재" if name == "비겁" else name
+
+
+def _compute_sipsung_and_yukchin_profile(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """제5부(15~26장) 십성 분포·주도 십성·17장 육친궁·16장 성별 육친 매핑 계산."""
+    pillars = result.get("pillars", {})
+    gender = str(result.get("input", {}).get("gender", "남"))
+    is_female = gender in ("여", "F", "f", "female")
+
+    # 1) 7개 원국 자리(일간 제외: 년간·월간·시간 + 4지지 본기) 십성 집계 & 가중치 계산
+    slots = [
+        ("year", "gan", 1.2),
+        ("year", "ji", 1.0),
+        ("month", "gan", 2.0),
+        ("month", "ji", 3.0),
+        ("day", "ji", 2.0),
+    ]
+    if not unknown_time:
+        slots.extend([("hour", "gan", 1.2), ("hour", "ji", 1.0)])
+
+    counts_10: dict[str, int] = {}
+    weights_10: dict[str, float] = {}
+    group_counts: dict[str, int] = {"비겁": 0, "식상": 0, "재성": 0, "관성": 0, "인성": 0}
+
+    for p_key, part, w in slots:
+        raw_ss = (pillars.get(p_key, {}).get("sipsung") or {}).get(part)
+        ss = _norm_sipsung(raw_ss)
+        if not ss:
+            continue
+        counts_10[ss] = counts_10.get(ss, 0) + 1
+        weights_10[ss] = weights_10.get(ss, 0.0) + w
+        grp = _SIPSUNG_GROUP_MAP.get(ss)
+        if grp:
+            group_counts[grp] += 1
+
+    # 월령 투출 십성에 가산점 부여 (격국·적성 주도 십성 반영)
+    for mt in result.get("tuchul_summary", {}).get("month_tuchul", []):
+        ss = _norm_sipsung(mt.get("sipsung"))
+        if ss:
+            weights_10[ss] = weights_10.get(ss, 0.0) + 1.5
+
+    dominant_sipsung = [
+        k for k, _ in sorted(weights_10.items(), key=lambda kv: (-kv[1], -counts_10.get(kv[0], 0)))
+    ][:3]
+
+    # 2) 17장 육친궁(六親宮) 매핑 (전통 궁성 + 박주현 신궁성이론)
+    def _p_ss(p_key: str, part: str) -> str:
+        val = (pillars.get(p_key, {}).get("sipsung") or {}).get(part) or "-"
+        return "겁재" if val == "비겁" else val
+
+    yukchin_palaces = {
+        "year": {
+            "palace": "년주궁 (조상·사회궁)",
+            "new_theory": "년간 편재궁 · 년지 정인궁",
+            "actual": f"년간 {_p_ss('year', 'gan')} / 년지 {_p_ss('year', 'ji')}",
+        },
+        "month": {
+            "palace": "월주궁 (부모·직업궁)",
+            "new_theory": "월간 식신궁(표현) · 월지 정관궁(직장·남편)",
+            "actual": f"월간 {_p_ss('month', 'gan')} / 월지 {_p_ss('month', 'ji')}",
+        },
+        "day": {
+            "palace": "일주궁 (본인·배우자궁)",
+            "new_theory": "일간 주체궁 · 일지 정재/정관궁(배우자·신체)",
+            "actual": f"일간 나(日主) / 일지 {_p_ss('day', 'ji')}",
+        },
+        "hour": {
+            "palace": "시주궁 (자식·말년궁)",
+            "new_theory": "시간 편인궁(종교) · 시지 상관궁(자식)",
+            "actual": "시간 미상" if unknown_time else f"시간 {_p_ss('hour', 'gan')} / 시지 {_p_ss('hour', 'ji')}",
+        },
+    }
+
+    # 3) 16장 성별 기준 육친 매핑
+    present_set = set(counts_10.keys())
+    if is_female:
+        gender_map = [
+            ("남편·배우자", ["정관"]),
+            ("이성·애인", ["편관"]),
+            ("자식", ["식신", "상관"]),
+            ("어머니", ["정인"]),
+            ("아버지·시어머니", ["편재"]),
+            ("형제·동업자", ["비견", "겁재"]),
+        ]
+    else:
+        gender_map = [
+            ("처·배우자", ["정재"]),
+            ("아버지·애인", ["편재"]),
+            ("자식·직장", ["정관", "편관"]),
+            ("어머니", ["정인"]),
+            ("장모", ["식신"]),
+            ("형제·동업자", ["비견", "겁재"]),
+        ]
+
+    gender_yukchin = [
+        {
+            "role": role,
+            "sipsung": "·".join(ss_list),
+            "present": any(s in present_set for s in ss_list),
+        }
+        for role, ss_list in gender_map
+    ]
+
+    group_summary = " · ".join(f"{g}{cnt}" for g, cnt in group_counts.items())
+    dom_text = ", ".join(dominant_sipsung) if dominant_sipsung else "-"
+    return {
+        "dominant_sipsung": dominant_sipsung,
+        "counts_10": counts_10,
+        "group_counts": group_counts,
+        "group_summary": group_summary,
+        "yukchin_palaces": yukchin_palaces,
+        "gender_yukchin": gender_yukchin,
+        "label": f"주도 십성: {dom_text} ({group_summary})",
+        "palace_label": (
+            f"년({yukchin_palaces['year']['actual']}) · "
+            f"월({yukchin_palaces['month']['actual']}) · "
+            f"일지({_p_ss('day', 'ji')}=배우자궁)"
+        ),
+    }
+
+
+_OHENG_ORGAN_MAP: dict[str, dict[str, str]] = {
+    "木": {"kr": "목(木)", "organ": "간장·담낭", "trait": "의욕·추진력·스트레스 민감", "care": "과로·분노 조절 및 녹색 채소·스트레칭"},
+    "火": {"kr": "화(火)", "organ": "심장·소장", "trait": "사고력·열정·혈압/수면", "care": "심열·카페인 조절 및 충분한 수면·수분"},
+    "土": {"kr": "토(土)", "organ": "위장·비장", "trait": "소화력·안정감·습기", "care": "규칙적 식사·과식 주의 및 복부 보온"},
+    "金": {"kr": "금(金)", "organ": "폐장·대장", "trait": "호흡기·피부·감성/분위기", "care": "유산소 호흡 운동·건조 방지 및 기분 전환"},
+    "水": {"kr": "수(水)", "organ": "신장·방광", "trait": "회복력·수분·냉기/체온", "care": "하체 보온·수분 섭취 및 야간 휴식 확보"},
+}
+
+
+def _compute_constitution_health_profile(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """2권 제1장(02~07) 오행-오장(五臟) 장기 매핑 + 계절/출생시간 한열 체질 + 대운·세운 건강 조후 분석."""
+    oh_raw = result.get("oh_summary", {})
+    oh_counts = {
+        "木": int(oh_raw.get("木", 0)),
+        "火": int(oh_raw.get("火", 0)),
+        "土": int(oh_raw.get("土", 0)),
+        "金": int(oh_raw.get("金", oh_raw.get("金", 0))),
+        "水": int(oh_raw.get("水", 0)),
+    }
+
+    # 1) 오행 과다(>=3) / 부족(0) → 인체 오장 취약·주의 포인트 매핑
+    organ_alerts: list[dict[str, str]] = []
+    lacking_els: list[str] = []
+    excess_els: list[str] = []
+    for el, cnt in oh_counts.items():
+        meta = _OHENG_ORGAN_MAP[el]
+        if cnt == 0:
+            lacking_els.append(el)
+            organ_alerts.append({
+                "element": el,
+                "status": "부족(0)",
+                "organ": meta["organ"],
+                "note": f"{meta['kr']} 부족 → {meta['organ']} 보완 필요 ({meta['care']})",
+            })
+        elif cnt >= 3:
+            excess_els.append(el)
+            organ_alerts.append({
+                "element": el,
+                "status": f"과다({cnt})",
+                "organ": meta["organ"],
+                "note": f"{meta['kr']} 과다({cnt}) → {meta['organ']} 과부하 주의 ({meta['care']})",
+            })
+
+    # 2) 출생 계절(월지) × 출생 시간대(시지) + 2권 44장 8글자 정량 열조(熱燥)·한습(寒濕) 조후 분석
+    pillars = result.get("pillars", {})
+    month_ji = pillars.get("month", {}).get("ji", "")
+    hour_ji = "" if unknown_time else pillars.get("hour", {}).get("ji", "")
+    day_ganji_kr = pillars.get("day", {}).get("ganji_kr", "")
+
+    warm_stems = {"甲", "乙", "丙", "丁", "戊"}
+    cool_stems = {"己", "庚", "辛", "壬", "癸"}
+    warm_branches = {"寅", "卯", "巳", "午", "未", "戌"}
+    cool_branches = {"申", "酉", "亥", "子", "丑", "辰"}
+    p_keys = ("year", "month", "day") if unknown_time else ("year", "month", "day", "hour")
+    warm_cnt = 0
+    cool_cnt = 0
+    for pk in p_keys:
+        g_ch = pillars.get(pk, {}).get("gan", "")
+        j_ch = pillars.get(pk, {}).get("ji", "")
+        if g_ch in warm_stems:
+            warm_cnt += 1
+        elif g_ch in cool_stems:
+            cool_cnt += 1
+        if j_ch in warm_branches:
+            warm_cnt += 1
+        elif j_ch in cool_branches:
+            cool_cnt += 1
+
+    if warm_cnt - cool_cnt >= 2:
+        johu_balance = f"열조 편중(열조{warm_cnt}:한습{cool_cnt})"
+    elif cool_cnt - warm_cnt >= 2:
+        johu_balance = f"한습 편중(열조{warm_cnt}:한습{cool_cnt})"
+    else:
+        johu_balance = f"한난 균형(열조{warm_cnt}:한습{cool_cnt})"
+
+    season_map = {
+        "寅": "봄(온기)", "卯": "봄(온기)", "辰": "봄(환절)",
+        "巳": "여름(열기)", "午": "여름(열기)", "未": "여름(조열)",
+        "申": "가을(서늘)", "酉": "가을(서늘)", "戌": "가을(건조)",
+        "亥": "겨울(한랭)", "子": "겨울(한랭)", "丑": "겨울(한습)",
+    }
+    season_label = season_map.get(month_ji, "계절")
+    is_summer = month_ji in ("巳", "午", "未")
+    is_winter = month_ji in ("亥", "子", "丑")
+    is_autumn = month_ji in ("申", "酉", "戌")
+    is_midday = hour_ji in ("巳", "午", "未")
+    is_midnight = hour_ji in ("亥", "子", "丑")
+    is_chuksi = hour_ji == "丑"
+
+    active_conditions: list[str] = [
+        "인체 오장(五臟)의 발달과 성격 발현",
+        "10년~12년 주기의 운세 순환",
+        "사주 원국과 대운(행운)의 관계",
+        "인체 내 수(水)와 화(火)의 균형",
+    ]
+    if day_ganji_kr == "무오":
+        active_conditions.append("무오 일주 출생자")
+
+    thermal_notes: list[str] = []
+    if is_summer and is_midday:
+        thermal_type = "열성(여름 한낮)"
+        thermal_notes.append("한여름 한낮 출생으로 열기가 강해 수(水·신장) 수분 보충·열기 분산 필수")
+        active_conditions.extend(["한여름(음력 오뉴월) 한낮 출생", "한여름·대낮에 태어나 사주가 뜨거운 경우"])
+    elif is_winter and is_midnight:
+        thermal_type = "한랭(겨울 한밤중)"
+        thermal_notes.append("한겨울 한밤중 출생으로 냉기가 강해 화(火·심장) 온기 보온·순환 관리 필수")
+        active_conditions.extend(["겨울 한밤중 출생", "추운 겨울·한밤중에 태어나 사주가 찬 경우", "가을·겨울·밤에 태어난 사주가 대운을 만날 때"])
+    elif is_summer:
+        thermal_type = "온열 우세(여름생)"
+        thermal_notes.append("여름 계절의 열기가 우세해 수(水) 기운으로 심열·갈증을 식히는 조후가 유리")
+        if warm_cnt - cool_cnt >= 2:
+            active_conditions.append("한여름·대낮에 태어나 사주가 뜨거운 경우")
+    elif is_winter:
+        thermal_type = "한습 우세(겨울생)"
+        thermal_notes.append("겨울 계절의 냉기가 우세해 화(火)·목(木) 온기로 혈액순환·체온을 높이는 조후가 유리")
+        active_conditions.extend(["추운 겨울·한밤중에 태어나 사주가 찬 경우", "가을·겨울·밤에 태어난 사주가 대운을 만날 때"])
+    else:
+        thermal_type = f"중화({season_label})"
+        thermal_notes.append(f"{season_label} 출생 · 원국 조후 {johu_balance} 기준으로 과다·부족 오장 중심 관리 권장")
+        if is_autumn or is_midnight:
+            active_conditions.append("가을·겨울·밤에 태어난 사주가 대운을 만날 때")
+
+    if is_chuksi:
+        thermal_notes.append("축시(새벽 1~3시) 출생: 하루 중 체온 최저·수기 극성 시간대로 충분한 숙면·보온 중요")
+        active_conditions.append("축시(새벽 1~3시) 출생")
+
+    # 3) 현재 대운 · 올해 세운 오행과 원국 오장/한열·8글자 조후 대조
+    timing = _find_current_daeun_and_saeun(result)
+    luck_health_notes: list[str] = []
+    for layer_name, layer_key in (("현재 대운", "current_daeun"), ("올해 세운", "current_saeun")):
+        layer = timing.get(layer_key) or {}
+        if not layer:
+            continue
+        gj = layer.get("ganji", "")
+        oh_g = layer.get("oh_gan", "")
+        oh_j = layer.get("oh_ji", "")
+        if not oh_g and len(gj) >= 1 and gj[0] in GAN:
+            oh_g = GAN_OH[GAN.index(gj[0])][0]
+        if not oh_j and len(gj) >= 2 and gj[1] in JI:
+            oh_j = JI_OH[JI.index(gj[1])][0]
+        if oh_g == "金":
+            oh_g = "金"
+        if oh_j == "金":
+            oh_j = "金"
+        els = [e for e in (oh_g, oh_j) if e in _OHENG_ORGAN_MAP]
+        for el in dict.fromkeys(els):
+            meta = _OHENG_ORGAN_MAP[el]
+            if el in lacking_els:
+                luck_health_notes.append(f"{layer_name}({gj})의 {meta['kr']}이 원국 부족 장기({meta['organ']})를 보완")
+            elif el in excess_els:
+                luck_health_notes.append(f"{layer_name}({gj})의 {meta['kr']}이 과다 오행과 중첩 → {meta['organ']} 과로·컨디션 주의")
+        # 2권 44장 기준 대운·세운 지지 열조/한습 조후 판정
+        l_ji = gj[1] if len(gj) >= 2 else ""
+        if "한습 편중" in johu_balance and l_ji in warm_branches:
+            luck_health_notes.append(f"{layer_name}({gj}) 열조 지지 유입 → 한습 원국 조후 대길·활력 상승")
+        elif "열조 편중" in johu_balance and l_ji in cool_branches:
+            luck_health_notes.append(f"{layer_name}({gj}) 한습 지지 유입 → 열조 원국 열기 완화·균형 회복")
+        elif ("열성" in thermal_type or "온열" in thermal_type) and "火" in els:
+            luck_health_notes.append(f"{layer_name}({gj}) 화(火) 열기 가중 → 수분·수면·심열 관리 강화")
+        elif ("한랭" in thermal_type or "한습" in thermal_type) and "水" in els:
+            luck_health_notes.append(f"{layer_name}({gj}) 수(水) 냉기 가중 → 보온·온열 운동으로 순환 유지")
+
+    organ_short = ", ".join(f"{a['organ']}({a['status']})" for a in organ_alerts[:3]) if organ_alerts else "오행 오장 고른 분포"
+    label = f"{thermal_type} · {johu_balance} · 관리 장기: {organ_short}"
+
+    return {
+        "thermal_type": thermal_type,
+        "warm_count": warm_cnt,
+        "cool_count": cool_cnt,
+        "johu_balance": johu_balance,
+        "thermal_notes": thermal_notes,
+        "organ_alerts": organ_alerts,
+        "luck_health_notes": luck_health_notes[:4],
+        "active_conditions": active_conditions,
+        "label": label,
+    }
+
+
+def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """11권(명리신론)·13권(사주정설) 기준 만세력 보강 신살 19종 (길신 10종 + 실전 특수살 9종) 정밀 산출."""
+    pillars = result.get("pillars", {})
+    p_keys = ("year", "month", "day") if unknown_time else ("year", "month", "day", "hour")
+    pos_kr = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+
+    stems = {k: pillars.get(k, {}).get("gan", "") for k in p_keys}
+    branches = {k: pillars.get(k, {}).get("ji", "") for k in p_keys}
+    ganjis = {k: pillars.get(k, {}).get("ganji", "") for k in p_keys}
+    all_stems = set(stems.values())
+    all_branches = set(branches.values())
+    all_chars = all_stems | all_branches
+
+    dg = stems.get("day", "")
+    dj = branches.get("day", "")
+    mj = branches.get("month", "")
+    yj = branches.get("year", "")
+    day_gj = ganjis.get("day", "")
+
+    gilsin: list[dict[str, str]] = []
+    special_sal: list[dict[str, str]] = []
+    matched_keys: list[str] = []
+
+    def _add(target_list: list[dict[str, str]], key: str, label: str, where: str) -> None:
+        target_list.append({"key": key, "label": label, "where": where})
+        if key not in matched_keys:
+            matched_keys.append(key)
+
+    def _find_branch_pos(targets: tuple[str, ...] | set[str] | str) -> list[str]:
+        tset = {targets} if isinstance(targets, str) else set(targets)
+        return [pos_kr[k] for k in p_keys if branches.get(k) in tset]
+
+    # --- 길신 9종 ---
+    # 1) 천을귀인 (일간 기준 사지)
+    cheon_eul = {
+        "甲": ("丑", "未"), "戊": ("丑", "未"), "庚": ("丑", "未"),
+        "乙": ("子", "申"), "己": ("子", "申"),
+        "丙": ("亥", "酉"), "丁": ("亥", "酉"),
+        "辛": ("午", "寅"), "壬": ("巳", "卯"), "癸": ("巳", "卯"),
+    }
+    if pos := _find_branch_pos(cheon_eul.get(dg, ())):
+        _add(gilsin, "천을귀인", f"천을귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 2) 월덕귀인 (월지 기준 천간)
+    woldeok = {
+        "亥": "甲", "卯": "甲", "未": "甲",
+        "寅": "丙", "午": "丙", "戌": "丙",
+        "巳": "庚", "酉": "庚", "丑": "庚",
+        "申": "壬", "子": "壬", "辰": "壬",
+    }
+    wd_t = woldeok.get(mj, "")
+    if wd_t and (wpos := [pos_kr[k] for k in p_keys if stems.get(k) == wd_t]):
+        _add(gilsin, "월덕귀인", f"월덕귀인({','.join(wpos)}간)", ",".join(wpos))
+
+    # 3) 천덕귀인 (월지 기준 천간·지지)
+    cheondeok = {
+        "寅": "丁", "卯": "申", "辰": "壬", "巳": "辛", "午": "亥", "未": "甲",
+        "申": "癸", "酉": "寅", "戌": "丙", "亥": "乙", "子": "巳", "丑": "庚",
+    }
+    cd_t = cheondeok.get(mj, "")
+    if cd_t and cd_t in all_chars:
+        _add(gilsin, "천덕귀인", f"천덕귀인({cd_t})", cd_t)
+
+    # 4) 문창귀인 (일간 기준 사지)
+    munchang = {"甲": "巳", "乙": "午", "丙": "申", "戊": "申", "丁": "酉", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}
+    if pos := _find_branch_pos(munchang.get(dg, "")):
+        _add(gilsin, "문창귀인", f"문창귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 5) 금여 (일간 기준 사지)
+    geumyeo = {"甲": "辰", "乙": "巳", "丙": "未", "戊": "未", "丁": "申", "己": "申", "庚": "戌", "辛": "亥", "壬": "丑", "癸": "寅"}
+    if pos := _find_branch_pos(geumyeo.get(dg, "")):
+        _add(gilsin, "금여", f"금여록({','.join(pos)}지)", ",".join(pos))
+
+    # 6) 건록 (일간 기준 임관지)
+    geonrok = {"甲": "寅", "乙": "卯", "丙": "巳", "戊": "巳", "丁": "午", "己": "午", "庚": "申", "辛": "酉", "壬": "亥", "癸": "子"}
+    if pos := _find_branch_pos(geonrok.get(dg, "")):
+        _add(gilsin, "건록", f"건록({','.join(pos)}지)", ",".join(pos))
+
+    # 7) 삼기귀인 (천간 3자 정순 배열: 천상 甲戊庚 / 인중 辛壬癸 / 지하 乙丙丁)
+    stem_seq = [stems.get(k, "") for k in p_keys]
+    for s_name, triple in (("천상삼기", ("甲", "戊", "庚")), ("인중삼기", ("辛", "壬", "癸")), ("지하삼기", ("乙", "丙", "丁"))):
+        for i in range(len(stem_seq) - 2):
+            if tuple(stem_seq[i : i + 3]) == triple:
+                _add(gilsin, "삼기귀인", f"삼기귀인({s_name})", s_name)
+                break
+
+    # 8) 천사일 (월지 계절 기준 일주)
+    cheonsa = {
+        "寅": "戊寅", "卯": "戊寅", "辰": "戊寅",
+        "巳": "甲午", "午": "甲午", "未": "甲午",
+        "申": "戊申", "酉": "戊申", "戌": "戊申",
+        "亥": "甲子", "子": "甲子", "丑": "甲子",
+    }
+    if day_gj and cheonsa.get(mj) == day_gj:
+        _add(gilsin, "천사일", f"천사일({day_gj})", "일주")
+
+    # 9) 천의성 (월지 바로 앞 지지)
+    cheoneui = {
+        "寅": "丑", "卯": "寅", "辰": "卯", "巳": "辰", "午": "巳", "未": "午",
+        "申": "未", "酉": "申", "戌": "酉", "亥": "戌", "子": "亥", "丑": "子",
+    }
+    if pos := _find_branch_pos(cheoneui.get(mj, "")):
+        _add(gilsin, "천의성", f"천의성({','.join(pos)}지)", ",".join(pos))
+
+    # 10) 암록(暗祿): 일간 건록(임관지)과 육합하는 지지 (13권 사주정설 · 보이지 않는 재복·귀인 조력)
+    amrok = {"甲": "亥", "乙": "戌", "丙": "申", "戊": "申", "丁": "未", "己": "未", "庚": "巳", "辛": "辰", "壬": "寅", "癸": "丑"}
+    if pos := _find_branch_pos(amrok.get(dg, "")):
+        _add(gilsin, "암록", f"암록({','.join(pos)}지)", ",".join(pos))
+
+    # 11) 태극귀인 (일간 기준 사지)
+    taegeuk = {
+        "甲": ("子", "午"), "乙": ("子", "午"),
+        "丙": ("卯", "酉"), "丁": ("卯", "酉"),
+        "戊": ("辰", "戌", "丑", "未"), "己": ("辰", "戌", "丑", "未"),
+        "庚": ("寅", "亥"), "辛": ("寅", "亥"),
+        "壬": ("巳", "申"), "癸": ("巳", "申"),
+    }
+    if pos := _find_branch_pos(taegeuk.get(dg, ())):
+        _add(gilsin, "태극귀인", f"태극귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 12) 학당귀인 (일간 기준 사지)
+    hakdang = {"甲": "亥", "乙": "午", "丙": "寅", "丁": "酉", "戊": "寅", "己": "酉", "庚": "巳", "辛": "子", "壬": "申", "癸": "卯"}
+    if pos := _find_branch_pos(hakdang.get(dg, "")):
+        _add(gilsin, "학당귀인", f"학당귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 13) 문곡귀인 (일간 기준 사지)
+    mungok = {"甲": "亥", "乙": "子", "丙": "寅", "丁": "卯", "戊": "寅", "己": "卯", "庚": "巳", "辛": "午", "壬": "申", "癸": "酉"}
+    if pos := _find_branch_pos(mungok.get(dg, "")):
+        _add(gilsin, "문곡귀인", f"문곡귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 14) 천주귀인 (일간 기준 사지 · 식복/재복)
+    cheonju = {"甲": "巳", "乙": "午", "丙": "巳", "丁": "午", "戊": "申", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}
+    if pos := _find_branch_pos(cheonju.get(dg, "")):
+        _add(gilsin, "천주귀인", f"천주귀인({','.join(pos)}지)", ",".join(pos))
+
+    # 15) 복성귀인 (일간 기준 사지 · 수복/평안)
+    bokseong = {"甲": "寅", "乙": "丑", "丙": "子", "丁": "酉", "戊": "申", "己": "未", "庚": "午", "辛": "巳", "壬": "辰", "癸": "卯"}
+    if pos := _find_branch_pos(bokseong.get(dg, "")):
+        _add(gilsin, "복성귀인", f"복성귀인({','.join(pos)}지)", ",".join(pos))
+
+    # --- 실전 특수살 9종 ---
+    # 10) 백호대살 (7개 간지)
+    baekho_set = {"甲辰", "乙未", "丙戌", "丁丑", "戊辰", "壬戌", "癸丑"}
+    if bpos := [pos_kr[k] for k in p_keys if ganjis.get(k) in baekho_set]:
+        _add(special_sal, "백호대살", f"백호대살({','.join(bpos)}주)", ",".join(bpos))
+
+    # 11) 괴강살 (5개 간지)
+    goegang_set = {"庚辰", "庚戌", "壬辰", "壬戌", "戊戌"}
+    if gpos := [pos_kr[k] for k in p_keys if ganjis.get(k) in goegang_set]:
+        _add(special_sal, "괴강살", f"괴강살({','.join(gpos)}주)", ",".join(gpos))
+
+    # 12) 귀문관살 (6쌍 조합)
+    guimun_pairs = ({"子", "酉"}, {"丑", "午"}, {"寅", "未"}, {"卯", "申"}, {"辰", "亥"}, {"巳", "戌"})
+    gm_hits = ["".join(sorted(pair)) for pair in guimun_pairs if pair.issubset(all_branches)]
+    if gm_hits:
+        _add(special_sal, "귀문관살", f"귀문관살({','.join(gm_hits)})", ",".join(gm_hits))
+
+    # 13) 홍염살 (일간 기준 사지)
+    hongyeom = {"甲": "午", "乙": "午", "丙": "寅", "丁": "未", "戊": "辰", "己": "辰", "庚": "戌", "辛": "酉", "壬": "子", "癸": "申"}
+    if pos := _find_branch_pos(hongyeom.get(dg, "")):
+        _add(special_sal, "홍염살", f"홍염살({','.join(pos)}지)", ",".join(pos))
+
+    # 14) 현침살 (甲·申·卯·午·辛 2자 이상 포함 시 표시)
+    hc_chars = [ch for ch in (list(stems.values()) + list(branches.values())) if ch in ("甲", "申", "卯", "午", "辛")]
+    if len(hc_chars) >= 2:
+        _add(special_sal, "현침살", f"현침살({''.join(hc_chars)})", "".join(hc_chars))
+
+    # 15) 고진과숙 (년지·일지 모두 기준 사지)
+    gojin_map = {
+        "寅": ("巳", "丑"), "卯": ("巳", "丑"), "辰": ("巳", "丑"),
+        "巳": ("申", "辰"), "午": ("申", "辰"), "未": ("申", "辰"),
+        "申": ("亥", "未"), "酉": ("亥", "未"), "戌": ("亥", "未"),
+        "亥": ("寅", "戌"), "子": ("寅", "戌"), "丑": ("寅", "戌"),
+    }
+    gj_hits: list[str] = []
+    for base_lbl, base_b in (("년", yj), ("일", dj)):
+        gj_t, gs_t = gojin_map.get(base_b, ("", ""))
+        if gj_t and gj_t in all_branches and f"고진({gj_t})" not in gj_hits:
+            gj_hits.append(f"고진({gj_t})")
+        if gs_t and gs_t in all_branches and f"과숙({gs_t})" not in gj_hits:
+            gj_hits.append(f"과숙({gs_t})")
+    if gj_hits:
+        _add(special_sal, "고진과숙", f"고진과숙({','.join(gj_hits)})", ",".join(gj_hits))
+
+    # 16) 음착양차 (일주 기준)
+    eumchak = {"丁未", "丁丑", "辛卯", "辛酉", "癸巳", "癸亥"}
+    yangcha = {"丙子", "丙午", "戊寅", "戊申", "壬辰", "壬戌"}
+    if day_gj in eumchak:
+        _add(special_sal, "음착양차", f"음착살({day_gj}일)", "일주")
+    elif day_gj in yangcha:
+        _add(special_sal, "음착양차", f"양차살({day_gj}일)", "일주")
+
+    # 17) 천라지망 (戌亥 천라 / 辰巳 지망)
+    cj_hits = []
+    if {"戌", "亥"}.issubset(all_branches):
+        cj_hits.append("천라(戌亥)")
+    if {"辰", "巳"}.issubset(all_branches):
+        cj_hits.append("지망(辰巳)")
+    if cj_hits:
+        _add(special_sal, "천라지망", f"천라지망({','.join(cj_hits)})", ",".join(cj_hits))
+
+    # 18) 탕화살 (일지 기준 사지: 寅→寅巳申, 午→辰午丑, 丑→午戌未)
+    tanghwa = {"寅": {"寅", "巳", "申"}, "午": {"辰", "午", "丑"}, "丑": {"午", "戌", "未"}}
+    if dj in tanghwa:
+        other_b = {branches[k] for k in p_keys if k != "day"}
+        th_hit = tanghwa[dj] & other_b
+        if th_hit:
+            _add(special_sal, "탕화살", f"탕화살({dj}일·{''.join(sorted(th_hit))})", "".join(sorted(th_hit)))
+
+    # 19~21) 원국 실제 발현 양인살 · 원진살 · 공망 (extra 참조 지지 중 실제 4주에 존재하는 경우 특수살 배지 표시)
+    extra = result.get("extra", {}) or {}
+    yi_b = extra.get("yangin")
+    if yi_b and (pos := _find_branch_pos(yi_b)):
+        _add(special_sal, "양인살", f"양인살({','.join(pos)}지·{yi_b})", ",".join(pos))
+    wj_b = extra.get("wonjin")
+    if wj_b and (pos := _find_branch_pos(wj_b)):
+        _add(special_sal, "원진살", f"원진살({','.join(pos)}지·{wj_b})", ",".join(pos))
+    gm_list = extra.get("gongmang") or []
+    if gm_list and (pos := [pos_kr[k] for k in p_keys if k != "day" and branches.get(k) in gm_list]):
+        _add(special_sal, "공망", f"공망({','.join(pos)}지)", ",".join(pos))
+
+    return {
+        "gilsin": gilsin,
+        "special_sal": special_sal,
+        "keys": matched_keys,
+        "gilsin_labels": [x["label"] for x in gilsin],
+        "special_labels": [x["label"] for x in special_sal],
+    }
+
+
+def _compute_gyeokguk_profile(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
+    """12권(자평진전) 정법: 월령 본기·투출 기반 정팔격(8격) + 순용/역용 + 격국별 취운(대운) 키 자동 판정."""
+    pillars = result.get("pillars", {})
+    dg = pillars.get("day", {}).get("gan", "")
+    mj = pillars.get("month", {}).get("ji", "")
+    m_ji_ss = _norm_sipsung((pillars.get("month", {}).get("sipsung") or {}).get("ji"))
+
+    # 1) 양인격 (양간 일간이 월지 제왕지: 甲卯·丙午·戊午·庚酉·壬子) / 건록월겁격 (월지 본기가 비견·겁재)
+    yangin_month = {("甲", "卯"), ("丙", "午"), ("戊", "午"), ("庚", "酉"), ("壬", "子")}
+    ss_to_gyeok = {
+        "정관": ("정관격", "정관격_취운", "4길신(순용)"),
+        "편관": ("편관격", "편관격_취운", "4흉신(역용)"),
+        "정재": ("재격", "재격_취운", "4길신(순용)"),
+        "편재": ("재격", "재격_취운", "4길신(순용)"),
+        "정인": ("인수격", "인수격_취운", "4길신(순용)"),
+        "편인": ("인수격", "인수격_취운", "4길신(순용)"),
+        "식신": ("식신격", "식신격_취운", "4길신(순용)"),
+        "상관": ("상관격", "상관격_취운", "4흉신(역용)"),
+    }
+
+    gyeok_key = ""
+    daeun_key = ""
+    use_mode = ""
+    basis = ""
+
+    if (dg, mj) in yangin_month:
+        gyeok_key, daeun_key, use_mode = "양인격", "양인격_취운", "4흉신(역용)"
+        basis = f"양간({dg}) 월지 제왕지({mj})"
+    elif m_ji_ss in ("비견", "겁재"):
+        gyeok_key, daeun_key, use_mode = "건록월겁격", "건록월겁격_취운", "4흉신(역용)"
+        basis = f"월지({mj}) 본기 {m_ji_ss}"
+    else:
+        # 2) 월령 투출(본기→중기→여기 우선) 중 비견·겁재 외 정격 십성 우선 채택
+        month_tuchul = result.get("tuchul_summary", {}).get("month_tuchul", [])
+        picked_mt = None
+        for mt in month_tuchul:
+            ss = _norm_sipsung(mt.get("sipsung"))
+            if ss in ss_to_gyeok:
+                picked_mt = (ss, mt)
+                break
+        if picked_mt:
+            ss, mt = picked_mt
+            gyeok_key, daeun_key, use_mode = ss_to_gyeok[ss]
+            basis = f"월령 {mt.get('stage', '')} {mt.get('stem', '')}({ss}) 투출"
+        elif m_ji_ss in ss_to_gyeok:
+            gyeok_key, daeun_key, use_mode = ss_to_gyeok[m_ji_ss]
+            basis = f"월령({mj}) 미투출 → 본기 {m_ji_ss} 기준"
+        else:
+            gyeok_key, daeun_key, use_mode = "건록월겁격", "건록월겁격_취운", "4흉신(역용)"
+            basis = f"월지({mj}) 기준"
+
+    return {
+        "gyeok_key": gyeok_key,
+        "gyeok_name": gyeok_key,
+        "daeun_key": daeun_key,
+        "use_mode": use_mode,
+        "basis": basis,
+        "keys": [gyeok_key, daeun_key],
+        "label": f"{gyeok_key} · {use_mode} ({basis})",
+    }
+
+
+def _compute_saeun_detail(
+    result: dict[str, Any],
+    g: int,
+    j: int,
+    daeun_gan_idx: int | None = None,
+    daeun_ji_idx: int | None = None,
+) -> dict[str, Any]:
+    """특정 세운 간지(g, j)에 대한 합·충·형·파·해, 삼형살·금목상전·유일뿌리충파, 대운+세운 이중중첩(시계바늘 일렬), 위험도 경보 상세 판정."""
+    pillars = result["pillars"]
+    dg = pillars["day"]["gan"]
+    dj = pillars["day"]["ji"]
+    mj = pillars["month"]["ji"]
+    yj = pillars["year"]["ji"]
+    day_gan_idx = pillars["day"]["gan_idx"]
+    day_ji_idx = pillars["day"]["ji_idx"]
+    year_ji_idx = pillars["year"]["ji_idx"]
+    p_keys = [k for k in ("year", "month", "day", "hour") if pillars.get(k, {}).get("ji_idx") is not None]
+    natal_branches = {pillars[k]["ji"] for k in p_keys}
+
+    g_ch = GAN[g]
+    j_ch = JI[j]
+    gj = g_ch + j_ch
+
+    # 1) 지지 본기 십성, 12운성, 12신살(년·일지 기준)
+    jjg = get_jijanggan(j, 15)
+    main_st = (jjg.get("stems") or [""])[-1]
+    sipsung_ji = _norm_sipsung(get_sipsung(day_gan_idx, GAN.index(main_st))) if main_st in GAN else "-"
+    un12 = get_un12(day_gan_idx, j)
+    s12_year = get_sinsal12(year_ji_idx, j)
+    s12_day = get_sinsal12(day_ji_idx, j)
+
+    # 2) 원국 대조 합·충·형·파·해 + 삼합·방합·암합·천간합
+    inter = analyze_luck_interaction(result, g, j)
+
+    # 3) 세운 길신(귀인·록) 판정
+    gilsin: list[str] = []
+    cheon_eul = {"甲": ("丑", "未"), "戊": ("丑", "未"), "庚": ("丑", "未"), "乙": ("子", "申"), "己": ("子", "申"), "丙": ("亥", "酉"), "丁": ("亥", "酉"), "辛": ("午", "寅"), "壬": ("巳", "卯"), "癸": ("巳", "卯")}
+    if j_ch in cheon_eul.get(dg, ()):
+        gilsin.append("천을귀인")
+    woldeok = {"亥": "甲", "卯": "甲", "未": "甲", "寅": "丙", "午": "丙", "戌": "丙", "巳": "庚", "酉": "庚", "丑": "庚", "申": "壬", "子": "壬", "辰": "壬"}
+    if g_ch == woldeok.get(mj, ""):
+        gilsin.append("월덕귀인")
+    cheondeok = {"寅": "丁", "卯": "申", "辰": "壬", "巳": "辛", "午": "亥", "未": "甲", "申": "癸", "酉": "寅", "戌": "丙", "亥": "乙", "子": "巳", "丑": "庚"}
+    if cheondeok.get(mj, "") in (g_ch, j_ch):
+        gilsin.append("천덕귀인")
+    for name, tbl in (
+        ("문창귀인", {"甲": "巳", "乙": "午", "丙": "申", "戊": "申", "丁": "酉", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}),
+        ("금여록", {"甲": "辰", "乙": "巳", "丙": "未", "戊": "未", "丁": "申", "己": "申", "庚": "戌", "辛": "亥", "壬": "丑", "癸": "寅"}),
+        ("건록", {"甲": "寅", "乙": "卯", "丙": "巳", "戊": "巳", "丁": "午", "己": "午", "庚": "申", "辛": "酉", "壬": "亥", "癸": "子"}),
+        ("암록", {"甲": "亥", "乙": "戌", "丙": "申", "戊": "申", "丁": "未", "己": "未", "庚": "巳", "辛": "辰", "壬": "寅", "癸": "丑"}),
+        ("학당귀인", {"甲": "亥", "乙": "午", "丙": "寅", "丁": "酉", "戊": "寅", "己": "酉", "庚": "巳", "辛": "子", "壬": "申", "癸": "卯"}),
+        ("문곡귀인", {"甲": "亥", "乙": "子", "丙": "寅", "丁": "卯", "戊": "寅", "己": "卯", "庚": "巳", "辛": "午", "壬": "申", "癸": "酉"}),
+        ("천주귀인", {"甲": "巳", "乙": "午", "丙": "巳", "丁": "午", "戊": "申", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}),
+        ("복성귀인", {"甲": "寅", "乙": "丑", "丙": "子", "丁": "酉", "戊": "申", "己": "未", "庚": "午", "辛": "巳", "壬": "辰", "癸": "卯"}),
+    ):
+        if j_ch == tbl.get(dg, ""):
+            gilsin.append(name)
+    taegeuk = {"甲": ("子", "午"), "乙": ("子", "午"), "丙": ("卯", "酉"), "丁": ("卯", "酉"), "戊": ("辰", "戌", "丑", "未"), "己": ("辰", "戌", "丑", "未"), "庚": ("寅", "亥"), "辛": ("寅", "亥"), "壬": ("巳", "申"), "癸": ("巳", "申")}
+    if j_ch in taegeuk.get(dg, ()):
+        gilsin.append("태극귀인")
+    cheoneui = {"寅": "丑", "卯": "寅", "辰": "卯", "巳": "辰", "午": "巳", "未": "午", "申": "未", "酉": "申", "戌": "酉", "亥": "戌", "子": "亥", "丑": "子"}
+    if j_ch == cheoneui.get(mj, ""):
+        gilsin.append("천의성")
+
+    # 4) 세운 특수살(흉살·변동살) 판정
+    special_sal: list[str] = []
+    if gj in {"甲辰", "乙未", "丙戌", "丁丑", "戊辰", "壬戌", "癸丑"}:
+        special_sal.append("백호대살")
+    if gj in {"庚辰", "庚戌", "壬辰", "壬戌", "戊戌"}:
+        special_sal.append("괴강살")
+    hongyeom = {"甲": "午", "乙": "午", "丙": "寅", "丁": "未", "戊": "辰", "己": "辰", "庚": "戌", "辛": "酉", "壬": "子", "癸": "申"}
+    if j_ch == hongyeom.get(dg, ""):
+        special_sal.append("홍염살")
+    if gj in {"丁未", "丁丑", "辛卯", "辛酉", "癸巳", "癸亥"}:
+        special_sal.append("음착살")
+    elif gj in {"丙子", "丙午", "戊寅", "戊申", "壬辰", "壬戌"}:
+        special_sal.append("양차살")
+    gojin_map = {"寅": ("巳", "丑"), "卯": ("巳", "丑"), "辰": ("巳", "丑"), "巳": ("申", "辰"), "午": ("申", "辰"), "未": ("申", "辰"), "申": ("亥", "未"), "酉": ("亥", "未"), "戌": ("亥", "未"), "亥": ("寅", "戌"), "子": ("寅", "戌"), "丑": ("寅", "戌")}
+    for base_b in (yj, dj):
+        gj_t, gs_t = gojin_map.get(base_b, ("", ""))
+        if j_ch == gj_t and "고진살" not in special_sal:
+            special_sal.append("고진살")
+        if j_ch == gs_t and "과숙살" not in special_sal:
+            special_sal.append("과숙살")
+    if (j_ch == "戌" and "亥" in natal_branches) or (j_ch == "亥" and "戌" in natal_branches):
+        special_sal.append("천라(戌亥)")
+    if (j_ch == "辰" and "巳" in natal_branches) or (j_ch == "巳" and "辰" in natal_branches):
+        special_sal.append("지망(辰巳)")
+    tanghwa = {"寅": {"寅", "巳", "申"}, "午": {"辰", "午", "丑"}, "丑": {"午", "戌", "未"}}
+    if dj in tanghwa and j_ch in tanghwa[dj]:
+        special_sal.append("탕화살")
+    samjae_map = {
+        "申": ("寅", "卯", "辰"), "子": ("寅", "卯", "辰"), "辰": ("寅", "卯", "辰"),
+        "寅": ("申", "酉", "戌"), "午": ("申", "酉", "戌"), "戌": ("申", "酉", "戌"),
+        "巳": ("亥", "子", "丑"), "酉": ("亥", "子", "丑"), "丑": ("亥", "子", "丑"),
+        "亥": ("巳", "午", "未"), "卯": ("巳", "午", "未"), "未": ("巳", "午", "未"),
+    }
+    sj_tuple = samjae_map.get(yj, ())
+    if j_ch in sj_tuple:
+        sj_stage = ("들삼재", "눌삼재", "날삼재")[sj_tuple.index(j_ch)]
+        special_sal.append(f"삼재({sj_stage})")
+    for ev in inter["shinsal"]:
+        if "귀문관" in ev:
+            special_sal.append(ev)
+
+    # 4-b) 20건 실전 블라인드 대조 보강: 삼형살(寅巳申·丑戌未) 3자 완성 · 금목상전 · 유일 통근 뿌리 충파 · 대운+세운 이중중첩(시계바늘 일렬)
+    crisis_signals: list[str] = []
+    double_events: list[str] = []
+    d_ji_ch = JI[daeun_ji_idx] if daeun_ji_idx is not None else None
+    d_gan_ch = GAN[daeun_gan_idx] if daeun_gan_idx is not None else None
+    combined_branches = set(natal_branches) | {j_ch} | ({d_ji_ch} if d_ji_ch else set())
+
+    for sh_set, sh_name in (({"寅", "巳", "申"}, "인사신(寅巳申)"), ({"丑", "戌", "未"}, "축술미(丑戌未)")):
+        if sh_set.issubset(combined_branches) and not sh_set.issubset(natal_branches):
+            if j_ch in sh_set or (d_ji_ch and d_ji_ch in sh_set):
+                tag = f"삼형살 완성({sh_name})"
+                special_sal.append(tag)
+                crisis_signals.append(tag)
+                if d_ji_ch and d_ji_ch in sh_set and j_ch in sh_set and not (sh_set - {j_ch}).issubset(natal_branches):
+                    double_events.append(f"대운({d_ji_ch})·세운({j_ch}) 시계바늘 일렬 {sh_name} 삼형 완성")
+
+    # 금목상전(金木相戰) 감지 (14권 사고·근골격 시그널)
+    natal_stems = {pillars[k]["gan"] for k in p_keys}
+    if (
+        (g_ch in ("庚", "辛") and (natal_stems & {"甲", "乙"}) and j_ch in ("申", "酉", "寅", "卯"))
+        or (g_ch in ("甲", "乙") and (natal_stems & {"庚", "辛"}) and j_ch in ("申", "酉", "寅", "卯"))
+        or (j_ch in ("申", "酉") and (natal_branches & {"寅", "卯"}) and any("충" in h for h in inter["hcp"]))
+        or (j_ch in ("寅", "卯") and (natal_branches & {"申", "酉"}) and any("충" in h for h in inter["hcp"]))
+    ):
+        crisis_signals.append("금목상전(교통·근골격·급변 주의)")
+
+    # 일간 유일 통근 뿌리(1개뿐인 근지) 충파 감지
+    dg_oh_ch = GAN_OH[day_gan_idx][0]
+    root_branches = [pillars[k]["ji"] for k in p_keys if JI_OH[pillars[k]["ji_idx"]][0] == dg_oh_ch]
+    if len(root_branches) == 1:
+        sole_ji_idx = JI.index(root_branches[0])
+        if HAP_CHUNG_PA_HYUNG_HAE[j]["충"] == sole_ji_idx:
+            crisis_signals.append(f"유일 뿌리({root_branches[0]}) 충파(기반·건강 중대 주의)")
+
+    # 대운 + 세운 이중 중첩(시계바늘 일렬 · 복음 · 쌍충)
+    if gj == pillars["day"]["ganji"]:
+        double_events.append(f"일주 복음({gj} 동일): 인생·가정 중대 전환")
+    if d_gan_ch and d_ji_ch:
+        if (d_gan_ch + d_ji_ch) == gj:
+            double_events.append(f"대운·세운 병림 복음({gj} 중첩)")
+        elif d_ji_ch == j_ch:
+            double_events.append(f"대운·세운 지지 복음({j_ch} 중첩)")
+        # 대운 vs 세운 자체 천간충(甲庚·乙辛·丙壬·丁癸) 및 지지충
+        cg_chung_pairs = {frozenset({"甲", "庚"}), frozenset({"乙", "辛"}), frozenset({"丙", "壬"}), frozenset({"丁", "癸"})}
+        is_ds_cg_chung = frozenset({d_gan_ch, g_ch}) in cg_chung_pairs
+        is_ds_ji_chung = HAP_CHUNG_PA_HYUNG_HAE[j]["충"] == daeun_ji_idx
+        if is_ds_cg_chung and is_ds_ji_chung:
+            double_events.append(f"대운·세운 천극지충({d_gan_ch}{d_ji_ch}↔{gj})")
+        elif is_ds_cg_chung:
+            double_events.append(f"대운·세운 천간충({d_gan_ch}{g_ch} 충돌)")
+        elif is_ds_ji_chung:
+            double_events.append(f"대운·세운 지지충({d_ji_ch}{j_ch} 충돌)")
+        d_inter = analyze_luck_interaction(result, daeun_gan_idx, daeun_ji_idx)
+        d_chung_targets = {h.split(" ")[0] for h in d_inter["hcp"] if "충" in h}
+        s_chung_targets = {h.split(" ")[0] for h in inter["hcp"] if "충" in h}
+        both_chung = d_chung_targets & s_chung_targets
+        if both_chung:
+            double_events.append(f"대운·세운 쌍충({','.join(sorted(both_chung))} 이중 타격)")
+
+    # 5) 공망 · 양인 · 원진 · 명궁 · 태원 해당 여부
+    extra = result.get("extra", {}) or {}
+    is_gongmang = j_ch in (extra.get("gongmang") or [])
+    is_yangin = bool(extra.get("yangin") and j_ch == extra.get("yangin"))
+    is_wonjin = bool(extra.get("wonjin") and j_ch == extra.get("wonjin"))
+
+    # 6) 종합 위험도 점수 & 경보 등급 (안정·순조 / 주의·점검 / 중대 위기 경보)
+    risk_score = 0
+    if any("천극지충" in h for h in inter["hcp"]):
+        risk_score += 32
+        crisis_signals.append("천극지충(직접 충돌·급변)")
+    if any("일지 충" in h or "월지 충" in h for h in inter["hcp"]):
+        risk_score += 18
+    elif any("충(" in h for h in inter["hcp"]):
+        risk_score += 10
+    if any("삼형살" in c for c in crisis_signals):
+        risk_score += 28
+    if any("유일 뿌리" in c for c in crisis_signals):
+        risk_score += 26
+    if any("금목상전" in c for c in crisis_signals):
+        risk_score += 14
+    if double_events:
+        risk_score += 22
+    for s_tag in special_sal:
+        if any(k in s_tag for k in ("백호", "괴강", "탕화", "삼재", "음착", "양차")):
+            risk_score += 8
+    if is_gongmang:
+        risk_score += 8
+    if is_yangin:
+        risk_score += 10
+    if is_wonjin:
+        risk_score += 8
+    # 원국 자체 취약성(극단 한습/열조 또는 신약 무근) 가중
+    c_lbl = str((result.get("constitution_summary") or {}).get("label", ""))
+    if any(tok in c_lbl for tok in ("열조1:", "한습1)", "열조2:", "한습2)", "한랭(겨울")):
+        if risk_score >= 16:
+            risk_score += 10
+
+    if risk_score >= 44:
+        risk_level = "중대 위기 경보"
+        risk_summary = "건강 정밀검진·안전 관리·대형 계약/투자 보류가 최우선인 고비 시기입니다."
+    elif risk_score >= 22:
+        risk_level = "주의·점검 시기"
+        risk_summary = "인간관계·재정·컨디션에 변동 변수가 있으므로 무리한 확장보다 점검이 유리합니다."
+    else:
+        risk_level = "안정·순조"
+        risk_summary = "큰 돌발 악재 없이 본래 계획대로 추진하기 무난한 시기입니다."
+
+    def _palace_rel(palace_gj: str | None) -> str:
+        if not palace_gj or len(palace_gj) < 2 or palace_gj[1] not in JI:
+            return "해당 없음"
+        p_ji = JI.index(palace_gj[1])
+        rels: list[str] = []
+        if gj == palace_gj:
+            rels.append(f"복음({palace_gj} 동일)")
+        elif j == p_ji:
+            rels.append(f"지지 동일({palace_gj})")
+        emap = HAP_CHUNG_PA_HYUNG_HAE[j]
+        if emap["합"] == p_ji:
+            rels.append(f"육합({j_ch}{palace_gj[1]})")
+        if emap["충"] == p_ji:
+            rels.append(f"충({j_ch}{palace_gj[1]})")
+        if emap["형"] == p_ji and j != p_ji:
+            rels.append(f"형({j_ch}{palace_gj[1]})")
+        if emap["파"] == p_ji:
+            rels.append(f"파({j_ch}{palace_gj[1]})")
+        if emap["해"] == p_ji:
+            rels.append(f"해({j_ch}{palace_gj[1]})")
+        return ", ".join(rels) if rels else "해당 없음"
+
+    return {
+        "sipsung_ji": sipsung_ji,
+        "un12": un12,
+        "sinsal12_year": s12_year,
+        "sinsal12_day": s12_day,
+        "cheongan_hap": inter["cheongan_hap"],
+        "samhap": inter["samhap"],
+        "banghap": inter["banghap"],
+        "amhap": inter["amhap"],
+        "hcp": inter["hcp"],
+        "gilsin": gilsin,
+        "special_sal": special_sal,
+        "gongmang": f"해당 ({j_ch} 공망)" if is_gongmang else "해당 없음",
+        "is_gongmang": is_gongmang,
+        "yangin": f"해당 ({j_ch} 양인)" if is_yangin else "해당 없음",
+        "is_yangin": is_yangin,
+        "wonjin": f"해당 ({j_ch} 원진)" if is_wonjin else "해당 없음",
+        "is_wonjin": is_wonjin,
+        "myunggung": _palace_rel(extra.get("muyng_goong")),
+        "myunggung_gj": extra.get("muyng_goong") or "-",
+        "taewon": _palace_rel(extra.get("taewon")),
+        "taewon_gj": extra.get("taewon") or "-",
+        "crisis_signals": list(dict.fromkeys(crisis_signals)),
+        "double_events": list(dict.fromkeys(double_events)),
+        "risk_score": risk_score,
+        "risk_level": risk_level,
+        "risk_summary": risk_summary,
+    }
+
+
+def _compute_saeun_80(result: dict[str, Any]) -> dict[str, Any]:
+    """1대운(대운수 세)부터 시작하는 8대운 × 10년 = 80년 세운 매트릭스 (십성·12운성·12신살·대운중첩·위험도 경보 포함)."""
+    start_age: int = result["daeun"]["start_age"]
+    birth_year: int = result["input"]["solar"]["year"]
+    year_gan: int = result["pillars"]["year"]["gan_idx"]
+    year_ji: int = result["pillars"]["year"]["ji_idx"]
+    day_gan: int = result["pillars"]["day"]["gan_idx"]
+    daeun_pillars = result["daeun"].get("pillars", [])
+
+    # 세로축 나이 끝자리 10개 (1대운 시작 나이의 일의 자리부터 순환)
+    age_digits: list[int] = [(start_age + r) % 10 for r in range(10)]
+
+    # 1대운 시작 연도 = 출생년 + (대운수 - 1) (한국 나이 기준)
+    offset = start_age - 1
+    i_gan = (year_gan + offset) % 10
+    i_ji = (year_ji + offset) % 12
+    start_solar_year = birth_year + offset
+
+    columns: list[list[dict[str, Any]]] = []
+    for col in range(8):
+        col_items: list[dict[str, Any]] = []
+        d_item = daeun_pillars[col] if col < len(daeun_pillars) else None
+        d_g = GAN.index(d_item["gan"]) if d_item and d_item.get("gan") in GAN else None
+        d_j = JI.index(d_item["ji"]) if d_item and d_item.get("ji") in JI else None
+        for row in range(10):
+            idx = col * 10 + row
+            g = (i_gan + idx) % 10
+            j = (i_ji + idx) % 12
+            cal_year = start_solar_year + idx
+            korean_age = cal_year - birth_year + 1
+            detail = _compute_saeun_detail(result, g, j, daeun_gan_idx=d_g, daeun_ji_idx=d_j)
+            col_items.append(
+                {
+                    "index": idx,
+                    "solar_year": cal_year,
+                    "korean_age": korean_age,
+                    "is_before_birth": cal_year < birth_year,
+                    "ganji": GAN[g] + JI[j],
+                    "ganji_kr": GAN_KR[g] + JI_KR[j],
+                    "gan": GAN[g],
+                    "ji": JI[j],
+                    "sipsung": _norm_sipsung(get_sipsung(day_gan, g)),
+                    "sipsung_ji": detail["sipsung_ji"],
+                    "un12": detail["un12"],
+                    "sinsal12_year": detail["sinsal12_year"],
+                    "sinsal12_day": detail["sinsal12_day"],
+                    "oh_gan": GAN_OH[g][0],
+                    "oh_ji": JI_OH[j][0],
+                    "detail": detail,
+                }
+            )
+        columns.append(col_items)
+
+    return {
+        "age_digits": age_digits,
+        "columns": columns,
+    }
+
+
+def _select_interpretation_cards(saju_data: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """공식/명식작성법 카드를 제외하고 실전 해석에 쓸 지식 카드를 선별."""
+    keys = extract_keys_from_saju(saju_data)
+    all_matched = KB.match_cards(keys, condition_filter=None)
+
+    filtered = [
+        c for c in all_matched
+        if c.get("source_file") not in EXCLUDED_SOURCE_FILES
+        and c.get("target_key") not in EXCLUDED_TARGET_KEYS
+    ]
+
+    # 기본 카드(condition == "없음") + 천간합·삼합 조건부 카드 + 직업/학과/인간/정신/물질/육친궁 조건 카드 선별
+    base_cards = [c for c in filtered if c.get("condition") == "없음"]
+    cheongan_conds = set(saju_data.get("cheongan_hap_summary", {}).get("active_conditions", []))
+    samhap_conds = set(saju_data.get("samhap_summary", {}).get("active_conditions", []))
+    amhap_conds = set(saju_data.get("amhap_summary", {}).get("active_conditions", []))
+    tonggeun_conds = set(saju_data.get("tonggeun_summary", {}).get("active_conditions", []))
+    tuchul_conds = set(saju_data.get("tuchul_summary", {}).get("active_conditions", []))
+    const_conds = set(saju_data.get("constitution_summary", {}).get("active_conditions", []))
+    yukchung_conds: set[str] = set()
+    hapchung_conds: set[str] = set()
+
+    if "진술충" in keys or "축미충" in keys:
+        yukchung_conds.add("고지(진술축미)가 충을 받거나 토가 뿌리 역할을 할 때")
+    if "합충관계" in keys:
+        hapchung_conds.add("원국에 합과 충이 함께 엉켜 있을 때")
+
+    timing_now = _find_current_daeun_and_saeun(saju_data)
+    has_luck_cgc = False
+    has_luck_chung_or_hap = False
+    for layer_key in ("current_daeun", "current_saeun", "current_wolun", "current_ilun"):
+        layer = timing_now.get(layer_key) or {}
+        inter = layer.get("interactions") or {}
+        if inter.get("samhap"):
+            samhap_conds.add("행운(대운·세운)에 의한 삼합 성립 및 파괴")
+        for ev in inter.get("hcp", []):
+            if "천극지충" in ev:
+                has_luck_cgc = True
+            if "충(" in ev or "육합(" in ev:
+                has_luck_chung_or_hap = True
+            if any(x in ev for x in ("辰戌", "戌辰", "丑未", "未丑")):
+                yukchung_conds.add("고지(진술축미)가 충을 받거나 토가 뿌리 역할을 할 때")
+
+    if has_luck_chung_or_hap and (
+        saju_data.get("cheongan_hap_summary", {}).get("matches")
+        or saju_data.get("samhap_summary", {}).get("matches")
+        or saju_data.get("hap_chung_pa_hyung_hae_summary", {}).get("matches")
+    ):
+        hapchung_conds.add("충이 합을 해소하거나 합이 충을 해소할 때")
+
+    if has_luck_cgc and "천극지충" not in keys:
+        keys.append("천극지충")
+        all_matched = KB.match_cards(keys, condition_filter=None)
+        filtered = [
+            c for c in all_matched
+            if c.get("source_file") not in EXCLUDED_SOURCE_FILES
+            and c.get("target_key") not in EXCLUDED_TARGET_KEYS
+        ]
+        base_cards = [c for c in filtered if c.get("condition") == "없음"]
+
+    if hapchung_conds and "합충관계" not in keys:
+        keys.append("합충관계")
+        all_matched = KB.match_cards(keys, condition_filter=None)
+        filtered = [
+            c for c in all_matched
+            if c.get("source_file") not in EXCLUDED_SOURCE_FILES
+            and c.get("target_key") not in EXCLUDED_TARGET_KEYS
+        ]
+
+    interaction_cond_cards = [
+        c for c in filtered
+        if (c.get("target_key") == "천간합" and c.get("condition") in cheongan_conds)
+        or (c.get("target_key") == "삼합" and c.get("condition") in samhap_conds)
+        or (c.get("target_key") == "암합" and c.get("condition") in amhap_conds)
+        or (c.get("target_key") == "육충" and c.get("condition") in yukchung_conds)
+        or (c.get("target_key") == "합충관계" and c.get("condition") in hapchung_conds)
+        or (c.get("target_key") in ("통근", "자좌통근", "계절통근") and c.get("condition") in tonggeun_conds)
+        or (c.get("target_key") == "투출" and c.get("condition") in tuchul_conds)
+        or (c.get("target_key") in ("오행", "대운", "무오", "축토", "화", "수", "조후", "수화") and c.get("condition") in const_conds)
+    ]
+
+    # 제5부(16~22장) 주도 십성·성별 기반 사항별 풀이 카드 전용 슬롯 보장
+    sp_profile = saju_data.get("sipsung_profile") or _compute_sipsung_and_yukchin_profile(
+        saju_data, bool(saju_data.get("input", {}).get("unknown_time", False))
+    )
+    dominant_ss = sp_profile.get("dominant_sipsung") or []
+    gender = str(saju_data.get("input", {}).get("gender", "남"))
+    is_female = gender in ("여", "F", "f", "female")
+    gender_prefix = "여자의 " if is_female else "남자의 "
+    opposite_prefix = "남자의 " if is_female else "여자의 "
+
+    def _pick_domain(chapter_substr: str, limit: int, *, prefer_dominant: bool = True, filter_gender: bool = False) -> list[dict[str, Any]]:
+        pool = [
+            c for c in filtered
+            if chapter_substr in str(c.get("chapter", ""))
+            and c.get("condition") != "없음"
+        ]
+        if filter_gender:
+            pool = [c for c in pool if opposite_prefix not in str(c.get("condition", ""))]
+            pool.sort(key=lambda c: (0 if gender_prefix in str(c.get("condition", "")) else 1))
+        if prefer_dominant and dominant_ss:
+            dom_rank = {ss: idx for idx, ss in enumerate(dominant_ss)}
+            pool.sort(key=lambda c: (dom_rank.get(c.get("target_key", ""), 99), 0 if gender_prefix in str(c.get("condition", "")) else 1))
+        return pool[:limit]
+
+    part5_domain_cards: list[dict[str, Any]] = []
+    part5_domain_cards.extend(_pick_domain("2. 인간 주변의 十星", 3, prefer_dominant=False, filter_gender=True))
+    part5_domain_cards.extend(_pick_domain("3. 육친궁(六親宮)의 대입", 3, prefer_dominant=False))
+    part5_domain_cards.extend(_pick_domain("6. 精神 주변의 十星", 2, prefer_dominant=True))
+    part5_domain_cards.extend(_pick_domain("7. 학과(學科) 주변의 十星", 2, prefer_dominant=True))
+    part5_domain_cards.extend(_pick_domain("8. 직업 주변의 十星", 2, prefer_dominant=True))
+    part5_domain_cards.extend(_pick_domain("5. 物質주변의 十星", 1, prefer_dominant=True))
+
+    # 2권 제2장(09~23) 보강 전용 슬롯: 1권에 없는 10천간 성정·양인/괴강/백호/12신살·세부 형살/천간충/간여지동·개별 12운성
+    b2_ch2_enrichment: list[dict[str, Any]] = []
+    b2_ilgan = [c for c in filtered if str(c.get("id", "")).startswith("book02_") and c.get("category") == "ilgan"]
+    b2_shinsal = [
+        c for c in filtered
+        if str(c.get("id", "")).startswith("book02_")
+        and c.get("target_key") in ("양인살", "괴강살", "백호대살", "도화살", "연살", "역마살", "화개살")
+    ]
+    b2_special = [
+        c for c in filtered
+        if str(c.get("id", "")).startswith("book02_")
+        and c.get("target_key") in ("인사신삼형", "축술미삼형", "자묘형", "자형살", "천간충", "간여지동", "오행과다반극")
+    ]
+    b2_unsung = [
+        c for c in filtered
+        if str(c.get("id", "")).startswith("book02_")
+        and c.get("category") == "unsung"
+        and c.get("target_key") in ("절", "태", "양", "목욕", "관대", "제왕", "쇠")
+    ]
+    b2_ch2_enrichment.extend(b2_ilgan[:2])
+    b2_ch2_enrichment.extend(b2_shinsal[:2])
+    b2_ch2_enrichment.extend(b2_special[:2])
+    b2_ch2_enrichment.extend(b2_unsung[:2])
+
+    # 3권~6권 균형 보강 전용 슬롯 (3권 심리·부부 3장 / 4권 용신·격국·신살 3장 / 5권 오행변화론 2장 / 6권 천간·지지 각론 3장)
+    dom_rank_all = {ss: idx for idx, ss in enumerate(dominant_ss)}
+
+    def _pick_book_slots(book_prefix: str, limit: int, prefer_keys: set[str] | None = None) -> list[dict[str, Any]]:
+        pool = [c for c in filtered if str(c.get("id", "")).startswith(book_prefix)]
+        pool.sort(key=lambda c: (
+            0 if (prefer_keys and c.get("target_key") in prefer_keys) else 1,
+            dom_rank_all.get(c.get("target_key", ""), 99),
+            0 if c.get("condition") == "없음" else 1,
+        ))
+        return pool[:limit]
+
+    b3_to_b6_enrichment: list[dict[str, Any]] = []
+    spouse_key = "남편성" if is_female else "처성"
+    b3_to_b6_enrichment.extend(_pick_book_slots("book03_", 3, prefer_keys={spouse_key, *dominant_ss}))
+    b3_to_b6_enrichment.extend(_pick_book_slots("book04_", 3, prefer_keys={"천을귀인", "용신", "억부용신", "조후용신", *dominant_ss}))
+    b3_to_b6_enrichment.extend(_pick_book_slots("book05_", 2, prefer_keys={"오행과다반극", "목_과다", "화_과다", "토_과다", "금_과다", "수_과다"}))
+    b6_ilgan = [c for c in filtered if str(c.get("id", "")).startswith("book06_") and c.get("category") == "ilgan"][:2]
+    b6_branch = [c for c in filtered if str(c.get("id", "")).startswith("book06_") and c.get("category") == "oheng"][:2]
+    b3_to_b6_enrichment.extend(b6_ilgan + b6_branch)
+    # 7권(용신분석·21대 용신격 3장) · 8권(입문편 1장) · 9권(녹현사주 2장) · 10권(녹현실례 2장) 보강 슬롯
+    b3_to_b6_enrichment.extend(_pick_book_slots("book07_", 3, prefer_keys={"용신", "억부용신", "조후용신", "병약용신", "통관용신", "개운법", *dominant_ss}))
+    b3_to_b6_enrichment.extend(_pick_book_slots("book08_", 1, prefer_keys=set(dominant_ss)))
+
+    # 9권(녹현방정식)·10권(녹현실례)는 복합 개념 target_key를 사용하므로 원국 핵심 키 부분 매칭으로 정밀 선별
+    match_tokens = set(dominant_ss) | {
+        k for k in keys if k in ("관살", "식상", "비겁", "재성", "인성", "조후", "대운", "천간합", "육충", "백호살")
+    }
+    if sp_profile.get("group_counts", {}).get("관성", 0) == 0:
+        match_tokens.add("무관")
+    if is_female:
+        match_tokens.add("여성")
+
+    def _pick_compound_book(book_prefix: str, limit: int) -> list[dict[str, Any]]:
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for c in KB.cards:
+            if not str(c.get("id", "")).startswith(book_prefix):
+                continue
+            hay = f"{c.get('target_key', '')} {c.get('condition', '')}"
+            score = sum(2 if tok in c.get("target_key", "") else 1 for tok in match_tokens if tok in hay)
+            if score > 0:
+                scored.append((score, c))
+        scored.sort(key=lambda x: -x[0])
+        return [c for _, c in scored[:limit]]
+
+    b3_to_b6_enrichment.extend(_pick_compound_book("book09_", 2))
+    b3_to_b6_enrichment.extend(_pick_compound_book("book10_", 2))
+    # 11권(명리신론-홍정: 33대 신살·정통 격국·오행총론 4장) 보강 슬롯
+    ext_shinsal_keys = set(saju_data.get("extended_shinsal", {}).get("keys", []))
+    b3_to_b6_enrichment.extend(_pick_book_slots("book11_", 4, prefer_keys=ext_shinsal_keys | set(dominant_ss)))
+
+    # 12권(자평진전: 월령 정팔격 + 격국별 취운(대운) + 성패/구응 3장) 전용 슬롯
+    gyeok_keys = set(saju_data.get("gyeokguk_summary", {}).get("keys", []))
+    b12_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book12_") and c.get("target_key") in gyeok_keys]
+    b12_sub = [
+        c for c in KB.cards
+        if str(c.get("id", "")).startswith("book12_")
+        and c not in b12_exact
+        and any(gk.replace("_취운", "") in str(c.get("target_key", "")) for gk in gyeok_keys)
+    ]
+    b3_to_b6_enrichment.extend((b12_exact + b12_sub)[:3])
+
+    # 13권(사주정설: 암록·비인·격각·대운 7:3·실전 조후·격국 총론 2장) 보강 슬롯
+    b13_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book13_") and c.get("target_key") in (ext_shinsal_keys | set(keys))]
+    b13_comp = [c for c in _pick_compound_book("book13_", 3) if c not in b13_exact]
+    b3_to_b6_enrichment.extend((b13_exact + b13_comp)[:2])
+
+    # 14권(명리학교실-홍정: 십간 물상·궁합3조·사건예지·직업/질병 실전 2장) 보강 슬롯
+    b14_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book14_") and any(tok in str(c.get("target_key", "")) for tok in (set(keys) | set(dominant_ss)))]
+    b14_comp = [c for c in _pick_compound_book("book14_", 3) if c not in b14_exact]
+    b3_to_b6_enrichment.extend((b14_exact + b14_comp)[:2])
+
+    # 15권(술술 통달 사주학: 5신 체계·가종격·진술축미 토 대운·시계바늘 일렬·지장간 육친 2장) 보강 슬롯
+    b15_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book15_") and any(tok in str(c.get("target_key", "")) for tok in (set(keys) | set(dominant_ss)))]
+    b15_comp = [c for c in _pick_compound_book("book15_", 3) if c not in b15_exact]
+    b3_to_b6_enrichment.extend((b15_exact + b15_comp)[:2])
+
+    # 16권(보강팩: 내 60갑자 일주 체질 1장 + 내 띠별 성질 1장 + 부족 오행 5미 음식요법 1장 = 3장 1:1 확정 매칭)
+    p_day_gj = saju_data.get("pillars", {}).get("day", {}).get("ganji", "")
+    p_year_ji = saju_data.get("pillars", {}).get("year", {}).get("ji", "")
+    oh_norm_map = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+    oh_cnts = {"목": 0, "화": 0, "토": 0, "금": 0, "수": 0}
+    for ok, ov in (saju_data.get("oh_summary") or {}).items():
+        nk = oh_norm_map.get(ok)
+        if nk:
+            oh_cnts[nk] += int(ov)
+    weakest_oh = min(oh_cnts, key=lambda x: oh_cnts[x])
+    b16_targets = {f"{p_day_gj}_체질", f"{p_year_ji}_띠별성질", f"{weakest_oh}_음식요법"}
+    b16_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book16_") and c.get("target_key") in b16_targets]
+    b3_to_b6_enrichment.extend(b16_exact[:3])
+
+    # 17권(해람강의록: 일지·월지 12지지 정밀 상호작용 2장 확정 매칭)
+    p_day_ji = saju_data.get("pillars", {}).get("day", {}).get("ji", "")
+    p_mon_ji = saju_data.get("pillars", {}).get("month", {}).get("ji", "")
+    b17_targets = {f"{p_day_ji}_지지상호작용", f"{p_mon_ji}_지지상호작용"}
+    b17_exact = [c for c in KB.cards if str(c.get("id", "")).startswith("book17_") and c.get("target_key") in b17_targets]
+    b3_to_b6_enrichment.extend(b17_exact[:2])
+
+    # 18권(특성사주연구: 5군 육신 중 3자 이상 편중된 그룹 자동 감지 → 해당 편중 카드 확정 매칭)
+    grp_cnts = sp_profile.get("group_counts") or {}
+    grp_key_map = {"비겁": "비겁_편중", "식상": "식상_편중", "재성": "재성_편중", "관성": "관살_편중", "인성": "인성_편중"}
+    b18_targets = {grp_key_map[g] for g, cnt in grp_cnts.items() if int(cnt) >= 3 and g in grp_key_map}
+    if b18_targets:
+        b18_exact = [
+            c for c in KB.cards
+            if str(c.get("id", "")).startswith("book18_")
+            and (c.get("target_key") in b18_targets or any(t in str(c.get("target_key", "")) for t in b18_targets))
+        ]
+        b3_to_b6_enrichment.extend(b18_exact[:2])
+
+    # 핵심 조건부 카드 + 2~18권 균형 보강 카드 + 제5부 사항별 카드 + 기본 카드 순으로 병합 (중복 제거, 75장 상한)
+    merged: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for c in interaction_cond_cards + b2_ch2_enrichment + b3_to_b6_enrichment + part5_domain_cards + base_cards:
+        cid = c.get("id") or f"{c.get('target_key')}_{c.get('condition')}"
+        if cid not in seen_ids:
+            seen_ids.add(cid)
+            merged.append(c)
+
+    selected = merged[:75]
+    return keys, selected
+
+
+_CHAT_PART5_TOPIC_RULES: list[tuple[str, tuple[str, ...]]] = [
+    ("2. 인간 주변의 十星", ("가족", "부모", "어머니", "엄마", "아버지", "아빠", "연애", "결혼", "배우자", "남편", "아내", "와이프", "처", "애인", "남자친구", "여자친구", "자식", "아들", "딸", "동업", "상사", "부하", "친구", "형제", "시어머니", "시누이", "장모", "인간관계", "대인관계")),
+    ("3. 육친궁(六親宮)의 대입", ("궁성", "육친궁", "년주", "월주", "일주", "시주", "배우자궁", "직업궁", "자식궁", "부모궁", "조상", "말년")),
+    ("4. 自然에서의 十星", ("자연", "여행", "풍경", "음식", "과일", "고기", "동물", "식물", "산", "바다", "힐링", "환경")),
+    ("5. 物質주변의 十星", ("물질", "재물", "돈", "쇼핑", "물건", "운동기구", "레포츠", "건강식품", "병원", "약", "기계", "도구", "발명", "오락")),
+    ("6. 精神 주변의 十星", ("정신", "성격", "심리", "기질", "가치관", "사상", "스트레스", "멘탈", "내면", "마음", "성향")),
+    ("7. 학과(學科) 주변의 十星", ("학과", "전공", "대학", "진학", "공부", "시험", "자격증", "유학", "학업", "입시")),
+    ("8. 직업 주변의 十星", ("직업", "진로", "취업", "이직", "창업", "사업", "적성", "직장", "업종", "부업", "프리랜서", "커리어", "일")),
+    ("9. 서적의 십성분류", ("책", "서적", "독서", "도서", "출판", "장르")),
+    ("10. 그림의 십성분류", ("그림", "미술", "예술", "디자인", "인테리어", "화풍", "전시")),
+    ("11. 영화의 십성분류", ("영화", "드라마", "영상", "콘텐츠", "넷플릭스", "유튜브", "미디어")),
+    ("12. 컴퓨터의 십성분류", ("컴퓨터", "it", "IT", "개발", "코딩", "프로그래밍", "AI", "인공지능", "게임", "소프트웨어", "앱", "디지털")),
+]
+
+
+def _select_chat_domain_cards(saju_data: dict[str, Any], message: str) -> tuple[list[str], list[dict[str, Any]]]:
+    """1:1 AI 상담 질문 키워드를 감지해 제5부(16~26장) 해당 상황의 내 십성 카드를 동적으로 추출."""
+    msg = (message or "").strip()
+    matched_chapters: list[str] = []
+    for ch_substr, kw_tuple in _CHAT_PART5_TOPIC_RULES:
+        if any(kw in msg for kw in kw_tuple):
+            matched_chapters.append(ch_substr)
+
+    if not matched_chapters:
+        return [], []
+
+    keys = extract_keys_from_saju(saju_data)
+    all_matched = KB.match_cards(keys, condition_filter=None)
+    sp_profile = saju_data.get("sipsung_profile") or _compute_sipsung_and_yukchin_profile(
+        saju_data, bool(saju_data.get("input", {}).get("unknown_time", False))
+    )
+    dominant_ss = sp_profile.get("dominant_sipsung") or []
+    dom_rank = {ss: idx for idx, ss in enumerate(dominant_ss)}
+    gender = str(saju_data.get("input", {}).get("gender", "남"))
+    is_female = gender in ("여", "F", "f", "female")
+    opposite_prefix = "남자의 " if is_female else "여자의 "
+    gender_prefix = "여자의 " if is_female else "남자의 "
+
+    picked: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for ch_substr in matched_chapters:
+        pool = [
+            c for c in all_matched
+            if ch_substr in str(c.get("chapter", ""))
+            and c.get("source_file") not in EXCLUDED_SOURCE_FILES
+            and c.get("target_key") not in EXCLUDED_TARGET_KEYS
+        ]
+        if "2. 인간 주변의 十星" in ch_substr:
+            pool = [c for c in pool if opposite_prefix not in str(c.get("condition", ""))]
+            pool.sort(key=lambda c: (0 if gender_prefix in str(c.get("condition", "")) else 1, dom_rank.get(c.get("target_key", ""), 99)))
+        else:
+            pool.sort(key=lambda c: (dom_rank.get(c.get("target_key", ""), 99), 0 if c.get("condition") != "없음" else 1))
+
+        for c in pool[:4]:
+            cid = c.get("id") or f"{c.get('target_key')}_{c.get('condition')}"
+            if cid not in seen_ids:
+                seen_ids.add(cid)
+                picked.append(c)
+
+    return matched_chapters, picked[:10]
+
+
+def _select_compatibility_cards(saju_a: dict[str, Any], saju_b: dict[str, Any], relation_type: str) -> list[dict[str, Any]]:
+    """궁합(연애·배우자 / 직장·동업) 분석용 제5부 16장(인간)·17장(육친궁) 카드 선별."""
+    keys_a = extract_keys_from_saju(saju_a)
+    keys_b = extract_keys_from_saju(saju_b)
+    combined_keys = list(dict.fromkeys(keys_a + keys_b))
+    all_matched = KB.match_cards(combined_keys, condition_filter=None)
+
+    picked: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for c in all_matched:
+        ch = str(c.get("chapter", ""))
+        cond = str(c.get("condition", ""))
+        tk = str(c.get("target_key", ""))
+        take = False
+        if relation_type == "business":
+            if "2. 인간 주변의 十星" in ch and "사회·직장 관계" in cond:
+                take = True
+            elif "3. 육친궁(六親宮)의 대입" in ch and tk in ("월주궁", "육친궁"):
+                take = True
+        else:
+            if "2. 인간 주변의 十星" in ch and any(x in cond for x in ("배우자", "남편", "애인", "여자친구")):
+                take = True
+            elif "3. 육친궁(六親宮)의 대입" in ch and tk in ("일주궁", "육친궁"):
+                take = True
+        if take:
+            cid = c.get("id") or f"{tk}_{cond}"
+            if cid not in seen_ids:
+                seen_ids.add(cid)
+                picked.append(c)
+    return picked[:8]
+
+
+def _find_current_daeun_and_saeun(saju_data: dict[str, Any]) -> dict[str, Any]:
+    """현재 시점 기준 4중 행운(현재 대운 · 올해 년운 · 이번달 월운 · 오늘 일운)과 원국 상호작용 산출."""
+    today = datetime.date.today()
+    today_year = today.year
+    birth_year = saju_data.get("input", {}).get("solar", {}).get("year")
+    korean_age = (today_year - birth_year + 1) if birth_year else None
+
+    current_daeun = None
+    for item in saju_data.get("daeun", {}).get("pillars", []):
+        if korean_age is not None and item.get("start_age", -1) <= korean_age <= item.get("end_age", -1):
+            g_idx = GAN.index(item["gan"])
+            j_idx = JI.index(item["ji"])
+            s_age = item.get("start_age", 0)
+            e_age = item.get("end_age", s_age + 9)
+            offset = max(0, korean_age - s_age)
+            is_first_half = offset < 5
+            halves = score_daeun_halves(saju_data, g_idx, j_idx)
+            current_daeun = {
+                "age_range": item.get("age_range"),
+                "start_age": s_age,
+                "end_age": e_age,
+                "first_half_age_range": f"{s_age}~{s_age + 4}",
+                "second_half_age_range": f"{s_age + 5}~{e_age}",
+                "year_in_daeun": offset + 1,
+                "phase": "상반기" if is_first_half else "하반기",
+                "phase_label": (
+                    f"10년 중 {offset + 1}년 차 · 상반기 5년(천간 70% · 지지 30% 주도)"
+                    if is_first_half
+                    else f"10년 중 {offset + 1}년 차 · 하반기 5년(천간 30% · 지지 70% 주도)"
+                ),
+                "stem_weight": 0.7 if is_first_half else 0.3,
+                "branch_weight": 0.3 if is_first_half else 0.7,
+                "ganji": item.get("ganji"),
+                "ganji_kr": f"{item.get('gan_kr', '')}{item.get('ji_kr', '')}",
+                "sipsung": item.get("sipsung") or "초운",
+                "branch_sipsung": halves["branch_sipsung"],
+                "un12": item.get("un12") or "-",
+                "half_analysis": halves,
+                "interactions": analyze_luck_interaction(saju_data, g_idx, j_idx),
+            }
+            break
+
+    # 오늘 날짜 만세력으로 올해 년운(세운)·이번달 월운·오늘 일운(일진) 동시 산출
+    now_chart = calculate_saju(
+        year=today.year,
+        month=today.month,
+        day=today.day,
+        hour=12,
+        minute=0,
+        gender="남",
+        daeun_count=5,
+    )
+    np = now_chart["pillars"]
+    yr_inter = analyze_luck_interaction(saju_data, np["year"]["gan_idx"], np["year"]["ji_idx"])
+    mo_inter = analyze_luck_interaction(saju_data, np["month"]["gan_idx"], np["month"]["ji_idx"])
+    dy_inter = analyze_luck_interaction(saju_data, np["day"]["gan_idx"], np["day"]["ji_idx"])
+
+    current_saeun = {
+        "year": today_year,
+        "korean_age": korean_age,
+        "ganji": np["year"]["ganji"],
+        "ganji_kr": np["year"]["ganji_kr"],
+        "sipsung": yr_inter["sipsung"],
+        "interactions": yr_inter,
+    }
+    current_wolun = {
+        "year": today.year,
+        "month": today.month,
+        "ganji": np["month"]["ganji"],
+        "ganji_kr": np["month"]["ganji_kr"],
+        "sipsung": mo_inter["sipsung"],
+        "interactions": mo_inter,
+    }
+    current_ilun = {
+        "date": today.isoformat(),
+        "ganji": np["day"]["ganji"],
+        "ganji_kr": np["day"]["ganji_kr"],
+        "sipsung": dy_inter["sipsung"],
+        "interactions": dy_inter,
+    }
+
+    return {
+        "current_year": today_year,
+        "current_date": today.isoformat(),
+        "korean_age": korean_age,
+        "current_daeun": current_daeun,
+        "current_saeun": current_saeun,
+        "current_wolun": current_wolun,
+        "current_ilun": current_ilun,
+    }
+
+
+def _build_local_fallback_interpretation(
+    saju_data: dict[str, Any],
+    cards: list[dict[str, Any]],
+    notice: str | None = None,
+    tone: str = "modern",
+) -> dict[str, Any]:
+    """18권(1,490장 지식 카드 + 197건 임상 사례) 기반 무료·즉시 프리미엄 로컬 정밀 풀이 엔진."""
+    p = saju_data.get("pillars", {})
+    inp = saju_data.get("input", {})
+    raw_name = str(inp.get("name") or "").strip()
+    has_real_name = bool(raw_name and raw_name not in ("나", "본인", "의뢰인", "테스트"))
+    name = f"{raw_name}님" if has_real_name else "당신"
+    name_subj = f"{raw_name}님은" if has_real_name else "당신은"
+    name_poss = f"{raw_name}님의" if has_real_name else "당신의"
+    gender = inp.get("gender", "남")
+    oh = saju_data.get("oh_summary", {})
+    timing = _find_current_daeun_and_saeun(saju_data)
+
+    day_gj = p.get("day", {}).get("ganji", "")
+    day_gj_kr = p.get("day", {}).get("ganji_kr", "")
+    day_ji = p.get("day", {}).get("ji", "")
+    mon_ji = p.get("month", {}).get("ji", "")
+    year_ji = p.get("year", {}).get("ji", "")
+    pillars_str = (
+        f"{p.get('year', {}).get('ganji', '')}년 "
+        f"{p.get('month', {}).get('ganji', '')}월 "
+        f"{day_gj}일 "
+        f"{p.get('hour', {}).get('ganji', '')}시"
+    )
+
+    oh_norm = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+    oh_cnt = {"목": 0, "화": 0, "토": 0, "금": 0, "수": 0}
+    for ok, ov in oh.items():
+        nk = oh_norm.get(ok)
+        if nk:
+            oh_cnt[nk] += int(ov)
+    weakest_oh = min(oh_cnt, key=lambda x: oh_cnt[x])
+    strongest_oh = max(oh_cnt, key=lambda x: oh_cnt[x])
+    oh_spread = oh_cnt[strongest_oh] - oh_cnt[weakest_oh]
+
+    oh_lucky_meta = {
+        "목": ("포레스트 그린 · 청록", "동쪽 방향 · 식물/우드 인테리어 · 숲 산책", "신맛 음식(사과·오미자·부추·보리) & 아침 스트레칭"),
+        "화": ("버건디 · 코랄 · 웜오렌지", "남쪽 방향 · 따뜻한 조명 · 활기찬 소통 공간", "쓴맛 음식(쑥·더덕·도라지·해바라기씨) & 유산소 운동"),
+        "토": ("샌드 베이지 · 머스타드 · 테라코타", "정돈된 중심 공간 · 도자기/자연 소재", "단맛 음식(단호박·대추·고구마·양배추) & 규칙적 식사"),
+        "금": ("화이트 · 실버 · 라이트그레이", "서쪽 방향 · 미니멀한 책상 · 메탈 포인트", "매운맛 음식(현미·마늘·양파·배·무) & 호흡 명상"),
+        "수": ("딥 네이비 · 차콜 · 블랙", "북쪽 방향 · 조용한 서재 · 물가 산책", "짠맛 음식(검은콩·미역·다시마·메밀) & 충분한 수분·수면"),
+    }
+    l_color, l_space, l_diet = oh_lucky_meta[weakest_oh]
+
+    tg = saju_data.get("tonggeun_summary") or {}
+    tc = saju_data.get("tuchul_summary") or {}
+    gk = saju_data.get("gyeokguk_summary") or {}
+    sp = saju_data.get("sipsung_profile") or {}
+    const = saju_data.get("constitution_summary") or {}
+    ext_ss = saju_data.get("extended_shinsal") or {}
+    gilsin_labels = ext_ss.get("gilsin_labels") or []
+    special_labels = ext_ss.get("special_labels") or []
+    grp_cnts = sp.get("group_counts") or {}
+    dom_ss = sp.get("dominant_sipsung") or []
+    gender_yc = sp.get("gender_yukchin") or []
+    cg_matches = [m["label"] for m in (saju_data.get("cheongan_hap_summary") or {}).get("matches", [])]
+    sh_matches = [m["label"] for m in (saju_data.get("samhap_summary") or {}).get("matches", [])]
+    am_matches = [m["label"] for m in (saju_data.get("amhap_summary") or {}).get("matches", [])]
+    hcp_matches = [m["label"] for m in (saju_data.get("hap_chung_pa_hyung_hae_summary") or {}).get("matches", [])]
+
+    card_ilju = next((c for c in cards if c.get("target_key") == f"{day_gj}_체질"), None)
+    card_tti = next((c for c in cards if c.get("target_key") == f"{year_ji}_띠별성질"), None)
+    card_diet = next((c for c in cards if c.get("target_key") == f"{weakest_oh}_음식요법"), None)
+    cards_haeram = [c for c in cards if str(c.get("id", "")).startswith("book17_")]
+    cards_bias = [c for c in cards if str(c.get("id", "")).startswith("book18_")]
+    matched_cases = KB.match_case_studies(extract_keys_from_saju(saju_data), limit=2)
+
+    def _pick(domain: str, limit: int = 3) -> list[dict[str, Any]]:
+        matched = [c for c in cards if domain in c.get("domains", [])]
+        return matched[:limit] if matched else cards[:limit]
+
+    pers = _pick("성격", 3)
+    wealth = _pick("재물", 3)
+    career = _pick("직업", 3)
+    love = _pick("연애", 3)
+    rel = _pick("대인관계", 3)
+    health = _pick("건강", 3)
+    advice = _pick("개운법", 4)
+
+    cd = timing.get("current_daeun")
+    cs = timing.get("current_saeun")
+
+    this_yr_detail = None
+    for col in (saju_data.get("saeun_80") or {}).get("columns", []):
+        for it in col:
+            if it.get("solar_year") == timing.get("current_year"):
+                this_yr_detail = it
+                break
+
+    def _clamp(v: int) -> int:
+        return max(38, min(95, v))
+
+    has_chung = any("충" in x for x in hcp_matches)
+    has_hap = bool(cg_matches or sh_matches or any("육합" in x for x in hcp_matches))
+    tg_lbl = str(tg.get("label", ""))
+    c_lbl = str(const.get("label", ""))
+    is_weak = "신약" in tg_lbl
+    is_rootless = "0점" in tg_lbl or ("자좌" in tg_lbl and " 0" in tg_lbl)
+    jaeda_sinyak = is_weak and grp_cnts.get("재성", 0) >= 3
+    extreme_thermal = any(tok in c_lbl for tok in ("열조1:", "한습1)", "열조2:", "한습2)", "열조6:", "한습6)", "한랭(겨울"))
+    baekho_label = next((s for s in special_labels if "백호" in s), "")
+    baekho_multi = "," in baekho_label
+
+    sc_pers = _clamp(
+        74 + min(10, len(gilsin_labels) * 2)
+        + (5 if grp_cnts.get("비겁", 0) >= 2 else 0)
+        + (4 if grp_cnts.get("식상", 0) >= 1 else 0)
+        - (6 if is_weak and is_rootless else 0)
+        - (5 if len(cards_bias) >= 2 else 0)
+    )
+    sc_wealth = _clamp(
+        72 + min(12, grp_cnts.get("재성", 0) * 4)
+        + (5 if grp_cnts.get("식상", 0) >= 1 and grp_cnts.get("재성", 0) >= 1 else 0)
+        + (5 if any(k in "".join(gilsin_labels) for k in ("암록", "금여", "천주")) else 0)
+        - (18 if jaeda_sinyak else 0)
+        - (10 if is_weak and is_rootless else 0)
+        - (6 if grp_cnts.get("재성", 0) >= 4 else 0)
+        - (6 if any("공망" in s for s in special_labels) else 0)
+    )
+    sc_career = _clamp(
+        74 + (6 if gk.get("gyeok_name") else 0)
+        + min(9, (grp_cnts.get("관성", 0) + grp_cnts.get("인성", 0)) * 3)
+        + (5 if any(k in "".join(gilsin_labels) for k in ("천을", "문창", "학당", "문곡")) else 0)
+        - (10 if is_weak and grp_cnts.get("관성", 0) >= 3 else 0)
+        - (6 if is_weak and is_rootless else 0)
+    )
+    sc_love = _clamp(
+        74 + (5 if has_hap else 0)
+        - (8 if has_chung else 0)
+        + (4 if any(g.get("present") for g in gender_yc[:1]) else -5)
+        - (6 if any("고진" in s or "과숙" in s for s in special_labels) else 0)
+        - (7 if any("음착" in s or "양차" in s for s in special_labels) else 0)
+        - (5 if any("원진" in s for s in special_labels) else 0)
+    )
+    sc_rel = _clamp(
+        74 + min(10, len(gilsin_labels) * 2)
+        + (4 if has_hap else 0)
+        - (6 if any("원진" in s or "귀문" in s for s in special_labels) else 0)
+        - (5 if has_chung else 0)
+    )
+    sc_health = _clamp(
+        82 - oh_spread * 4
+        - (12 if extreme_thermal else 0)
+        - (10 if is_weak and is_rootless else 0)
+        - (12 if baekho_multi else (7 if baekho_label else 0))
+        - (6 if any("탕화" in s for s in special_labels) else 0)
+        - (6 if has_chung else 0)
+        + (4 if any("천의성" in g or "복성" in g for g in gilsin_labels) else 0)
+    )
+
+    all_strengths: list[str] = []
+    all_cautions: list[str] = []
+    for c in ([card_ilju, card_tti] + cards_bias + pers + career):
+        if not c:
+            continue
+        for s in c.get("strengths", []):
+            if s and s not in all_strengths:
+                all_strengths.append(s)
+        for ca in c.get("cautions", []):
+            if ca and ca not in all_cautions:
+                all_cautions.append(ca)
+
+    power_modes = {
+        "high_spec": {
+            "title": f"{day_gj}({day_gj_kr}) 일주 고사양 모드",
+            "trigger": f"주도 십성({', '.join(dom_ss[:2]) or '일간'})의 강점이 살아나고 부족 오행({weakest_oh})이 보완되는 환경",
+            "traits": (all_strengths[:3] or ["주도적 실행력과 집중력 극대화", "핵심 전문 분야에서 높은 신뢰 확보", "길신 조력으로 귀인·기회 연결"]),
+        },
+        "low_spec": {
+            "title": "에너지 방전 · 저사양 주의 모드",
+            "trigger": (
+                f"과다 오행({strongest_oh} {oh_cnt[strongest_oh]}자)"
+                + (f" 및 {', '.join(c['target_key'] for c in cards_bias)}" if cards_bias else "")
+                + " 에너지가 과열되거나 원국 충·스트레스가 겹칠 때"
+            ),
+            "traits": (all_cautions[:2] + [f"리셋 해법: {l_diet}"])[:3],
+        },
+    }
+
+    bias_note = (
+        " 특히 " + ", ".join(f"{c['target_key']}({c['core_meaning'][:75]})" for c in cards_bias[:2])
+        if cards_bias else ""
+    )
+    case_note = (
+        f" [유사 임상 사례 학습: {matched_cases[0]['title']}] {matched_cases[0].get('ai_learning_rule', '')}"
+        if matched_cases else ""
+    )
+
+    # 일반인용(modern) 자연어 번역 사전 — 본문에서 한자·명리 용어(인오 반합, 일지, 파, 양차살 등) 완전 제거
+    sipsung_plain = {
+        "비견": "스스로 중심을 잡고 밀고 나가는 독립적인 기운",
+        "겁재": "나를 도와주는 든든한 동료 기운과 동시에 미묘한 경쟁 구도",
+        "식신": "꾸준한 집중력과 아이디어를 현실로 만들어내는 실행력",
+        "상관": "재치 있는 표현력과 기존 틀을 깨는 돌파력",
+        "편재": "활동 반경이 넓어지며 새로운 사업·재정 기회가 열리는 흐름",
+        "정재": "성실한 노력만큼 안정적인 수입과 실속이 쌓이는 흐름",
+        "편관": "강한 책임감과 어려운 과제를 정면 돌파하는 추진력",
+        "정관": "신뢰와 원칙을 바탕으로 사회적 지위와 평판이 높아지는 흐름",
+        "편인": "깊은 통찰력과 남다른 직관이 빛나는 사색의 기운",
+        "정인": "주변의 따뜻한 도움과 배움의 기회가 자연스럽게 들어오는 흐름",
+    }
+    un12_plain = {
+        "장생": "새로운 시작과 성장의 활력이 돋아나는 시기",
+        "목욕": "매력과 변화가 커지며 새로운 환경에 눈을 뜨는 시기",
+        "관대": "자신감이 붙고 사회적으로 존재감을 드러내는 시기",
+        "건록": "체력과 실행력이 탄탄하게 자리 잡아 자력으로 성과를 내는 시기",
+        "제왕": "에너지와 주도권이 정점에 올라 크게 도약하는 시기",
+        "쇠": "무리한 확장보다 지금까지 이룬 것을 안정적으로 다지는 시기",
+        "병": "감수성과 배려심이 깊어지며 컨디션 관리가 중요한 시기",
+        "사": "외부 활동보다 내면 정리와 전문성 심화에 집중하기 좋은 시기",
+        "묘": "실속을 차분히 모아두고 다음 도약을 준비하는 축적의 시기",
+        "절": "이전의 낡은 흐름을 정리하고 새로운 전환점을 맞이하는 시기",
+        "태": "새로운 구상과 씨앗이 조용히 잉태되는 준비기",
+        "양": "차근차근 힘을 기르며 안정적인 기반을 다지는 시기",
+    }
+    gilsin_plain_map = {
+        "천을귀인": "어려울 때 결정적인 도움을 주는 귀인",
+        "월덕귀인": "갈등을 부드럽게 풀어주고 덕망을 높여주는 기운",
+        "천덕귀인": "예상치 못한 위기를 무사히 넘기게 돕는 보호의 기운",
+        "문창귀인": "글·기획·시험·자격 분야에서 두각을 나타내는 총명함",
+        "금여록": "안정적인 생활 기반과 배우자·가정의 복을 돕는 기운",
+        "건록": "스스로의 실력으로 탄탄한 자리를 잡는 자립의 복",
+        "암록": "겉으로 드러나지 않아도 결정적 순간에 채워지는 숨은 재복과 조력",
+        "태극귀인": "어려운 일을 끝까지 마무리하고 전환시키는 복",
+        "학당귀인": "배움과 연구, 전문 지식을 쌓는 데 유리한 기운",
+        "문곡귀인": "언어·예술·표현 감각이 돋보이는 재능",
+        "천주귀인": "먹을 복과 실질적인 재정적 도움을 주는 귀인",
+        "복성귀인": "마음의 평안과 무난한 순조로움을 돕는 복",
+        "천의성": "건강 회복과 타인을 돌보고 치유하는 감각",
+    }
+    special_plain_map = {
+        "백호대살": "급한 성격이나 과로로 인한 돌발 사고·무리수를 조심해야 하는 흐름",
+        "괴강살": "강한 카리스마만큼 고집이 세져 주변과 부딪힐 수 있는 흐름",
+        "홍염살": "매력이 돋보이는 만큼 감정 기복이나 이성 관계의 경계 관리가 필요한 흐름",
+        "귀문관": "생각이 너무 깊어져 예민해지거나 사소한 일에 집착하기 쉬운 흐름",
+        "고진살": "가까운 사람과 있어도 문득 외로움을 느끼며 혼자 해결하려는 성향",
+        "과숙살": "마음을 쉽게 열지 못해 가까운 관계에서 거리감이 생기기 쉬운 흐름",
+        "음착살": "가까운 가족·배우자 사이에 사소한 오해로 마음이 엇갈리기 쉬운 흐름",
+        "양차살": "서로의 입장 차이와 표현 방식 차이로 가까운 관계가 어긋나기 쉬운 흐름",
+        "천라": "생각이 복잡해져 결정이 늦어지고 답답함을 느끼기 쉬운 흐름",
+        "지망": "주변 상황 때문에 발이 묶인 듯한 답답함을 느끼기 쉬운 흐름",
+        "탕화살": "순간적인 화나 조급함 때문에 후회할 선택을 하기 쉬운 흐름",
+        "삼재": "크게 벌이기보다 건강·계약·인간관계를 한 번 더 점검하며 지키는 것이 유리한 흐름",
+    }
+
+    def _explain_inter_plain(tags: list[str]) -> tuple[list[str], list[str]]:
+        """원국 대조 합·충·파·형·해 태그를 명리 용어 없는 자연어 긍정/주의 문장으로 번역."""
+        pos_notes: list[str] = []
+        caut_notes: list[str] = []
+        palace_who = {"년": "윗사람·사회적 환경", "월": "직장·부모·주된 활동 무대", "일": "배우자나 가장 가까운 파트너", "시": "자식이나 아랫사람·미래 계획"}
+        for t in tags:
+            who = next((v for k, v in palace_who.items() if t.startswith(k)), "주변 환경")
+            if "삼합" in t or "반합" in t or "방합" in t:
+                pos_notes.append("주변의 힘과 뜻이 하나로 크게 모이며 추진력이 배가되는 흐름")
+            elif "천간합" in t or "육합" in t:
+                pos_notes.append(f"{who}와 마음이 잘 맞아 협력과 계약이 순조롭게 이어지는 흐름")
+            elif "천극지충" in t or "충(" in t:
+                caut_notes.append(f"{who}와의 관계나 생활 환경에 예상치 못한 변화와 부딪힘이 생길 수 있는 흐름")
+            elif "파(" in t:
+                caut_notes.append(f"{who}와의 관계에서 사소한 오해나 약속 어긋남으로 작은 균열이 생길 수 있는 흐름")
+            elif "형(" in t or "해(" in t:
+                caut_notes.append(f"{who}와의 사이에서 말실수나 서운함이 쌓여 갈등으로 번지지 않도록 조율이 필요한 흐름")
+        return list(dict.fromkeys(pos_notes)), list(dict.fromkeys(caut_notes))
+
+    is_modern = (tone != "expert")
+
+    # ⑦ 대운 내용 구성 (쉬운 현대어 모드 vs 전문가 모드 분리)
+    if cd and cd.get("half_analysis"):
+        ha = cd["half_analysis"]
+        cd_pos, cd_caut = _explain_inter_plain(cd.get("interactions", {}).get("all_tags", []))
+        if is_modern:
+            phase_plain = "앞 5년(상반기)" if cd["phase"] == "상반기" else "뒤 5년(하반기)"
+            lead_plain = sipsung_plain.get(cd["sipsung"], "새로운 변화의 기운") if cd["phase"] == "상반기" else sipsung_plain.get(cd.get("branch_sipsung", ""), "현실 기반을 다지는 기운")
+            trend_plain = (
+                "초반에 기반을 다질수록 후반으로 갈수록 성과가 크게 살아나는 흐름" if ha["score_diff"] >= 8
+                else "초반에 추진력과 성과가 빠르게 올라오니, 후반부 변동에 대비해 미리 실속을 챙겨두는 것이 좋은 흐름" if ha["score_diff"] <= -8
+                else "10년 전반에 걸쳐 큰 기복 없이 안정적으로 이어지는 흐름"
+            )
+            daeun_content = (
+                f"현재 {timing.get('korean_age', '-')}세는 10년 주기의 큰 흐름({cd['age_range']}세) 중 {cd['year_in_daeun']}년 차인 {phase_plain}에 들어와 있습니다. "
+                f"지금 시기는 {lead_plain}이 중심이 되며, 전체 10년은 {trend_plain}입니다. "
+                + (f"특히 {cd_pos[0]}이 함께 열려 있어 기회를 잡기 좋습니다. " if cd_pos else "")
+                + (f"다만 {cd_caut[0]}에는 미리 대비해 두는 편이 안전합니다." if cd_caut else "큰 충돌 없이 차분하게 계획을 실행하기 좋은 환경입니다.")
+            )
+            daeun_highlights = [
+                f"앞 5년 흐름({cd['first_half_age_range']}세 · {ha['first_half_score']}점): {sipsung_plain.get(cd['sipsung'], '대외 활동과 명분을 세우는 시기')}",
+                f"뒤 5년 흐름({cd['second_half_age_range']}세 · {ha['second_half_score']}점): {sipsung_plain.get(cd.get('branch_sipsung', ''), '현실 기반과 실속을 다지는 시기')}",
+                f"현재 컨디션: {un12_plain.get(cd['un12'], '차분히 힘을 모으는 시기')}",
+            ]
+        else:
+            daeun_content = (
+                f"현재 {timing.get('korean_age', '-')}세는 {cd['age_range']}세 {cd['ganji']}({cd['ganji_kr']}) 대운의 {cd['phase_label']}에 해당합니다. "
+                f"13권(사주정설) 상·하반기 7:3 배분 원리 기준, 앞 5년({cd['first_half_age_range']}세 · 천간 {cd['sipsung']} 주도)은 {ha['first_half_score']}점, "
+                f"뒤 5년({cd['second_half_age_range']}세 · 지지 {cd['branch_sipsung']} 주도)은 {ha['second_half_score']}점으로 '{ha['trend_label']}' 흐름을 보입니다. "
+                + (f"원국과의 주요 상호작용: {', '.join(cd['interactions'].get('all_tags', [])[:4])}." if cd.get("interactions", {}).get("all_tags") else "원국과의 큰 충돌 없이 안정적으로 대운 기운을 흡수하는 구간입니다.")
+            )
+            daeun_highlights = [
+                f"상반기({cd['first_half_age_range']}세, 천간7:지지3): {ha['first_half_score']}점 — {', '.join(ha.get('stem_reasons') or ['천간 ' + cd['sipsung'] + ' 기운 주도'])}",
+                f"하반기({cd['second_half_age_range']}세, 천간3:지지7): {ha['second_half_score']}점 — {', '.join(ha.get('branch_reasons') or ['지지 ' + cd['branch_sipsung'] + ' 환경 변화'])}",
+                f"대운 방향: {saju_data.get('daeun', {}).get('direction', '-')} (대운수 {saju_data.get('daeun', {}).get('start_age', '-')}) · 12운성 {cd['un12']}",
+            ]
+    else:
+        daeun_content = "10년 단위로 삶의 무대가 바뀌는 큰 흐름입니다. 앞 5년은 대외 활동과 기획, 뒤 5년은 현실 기반과 실속 중심으로 전략을 나누어 세우십시오."
+        daeun_highlights = [f"대운 방향: {saju_data.get('daeun', {}).get('direction', '-')} / 대운수: {saju_data.get('daeun', {}).get('start_age', '-')}"]
+
+    # ⑧ 올해 세운 내용 구성 (쉬운 현대어 모드 vs 전문가 모드 분리)
+    if this_yr_detail and this_yr_detail.get("detail"):
+        sd = this_yr_detail["detail"]
+        sd_inter = sd.get("cheongan_hap", []) + sd.get("samhap", []) + sd.get("banghap", []) + sd.get("hcp", [])
+        if is_modern:
+            sd_pos, sd_caut = _explain_inter_plain(sd_inter)
+            g_plain = [v for k, v in gilsin_plain_map.items() if any(k in g for g in (sd.get("gilsin") or []))][:2]
+            s_plain = [v for k, v in special_plain_map.items() if any(k in s for s in (sd.get("special_sal") or []))][:2]
+            stem_p = sipsung_plain.get(this_yr_detail["sipsung"], "새로운 변화의 기운")
+            ji_p = sipsung_plain.get(sd.get("sipsung_ji", ""), "현실 기반을 다지는 기운")
+            u12_p = un12_plain.get(sd.get("un12", ""), "꾸준히 실행력을 발휘하는 시기")
+            no_major_risk = (not sd.get("is_gongmang")) and (not sd.get("is_yangin")) and (not sd.get("is_wonjin")) and (sd.get("myunggung") == "해당 없음")
+            risk_parts = []
+            if sd.get("is_gongmang"):
+                risk_parts.append("문서·계약이 허무하게 지연될 수 있는 시기")
+            if sd.get("is_yangin"):
+                risk_parts.append("승부욕과 추진력이 지나치게 강해져 무리하기 쉬운 시기")
+            if sd.get("is_wonjin"):
+                risk_parts.append("가까운 사람과 이유 없이 감정이 예민해지기 쉬운 시기")
+            if sd.get("myunggung") and sd.get("myunggung") != "해당 없음":
+                risk_parts.append("삶의 큰 방향과 거취에 중요한 변화가 들어오는 시기")
+
+            saeun_content = (
+                f"올해 {this_yr_detail['solar_year']}년({this_yr_detail['korean_age']}세)은 {u12_p}로, "
+                f"{stem_p}과 {ji_p}이 함께 작용하는 해입니다. "
+                + (f"{sd_pos[0]}이 더해져 미뤄두었던 일을 힘 있게 밀어붙이기 좋습니다. " if sd_pos else "")
+                + (f"특히 {', '.join(g_plain)}이 뒤를 받쳐주어 노력한 만큼 실질적인 보상이 따르기 쉽습니다. " if g_plain else "")
+                + (f"다만 {', '.join(sd_caut[:2])}에 더해, " if sd_caut else "다만 ")
+                + (f"{', '.join(s_plain)}이 겹칠 수 있으니 " if s_plain else ("큰 충돌은 없으나 " if not sd_caut else ""))
+                + ("가까운 사람과의 대화에서 한 템포 여유를 두고 중요한 결정은 사전에 충분히 합의하는 것이 좋습니다." if (sd_caut or s_plain) else "차분히 계획을 실행해 나가면 안정적인 성과를 거둘 수 있습니다.")
+            )
+            saeun_highlights = [
+                f"올해의 강점: {u12_p}" + (f" · {g_plain[0]}" if g_plain else ""),
+                f"관계·실행 주의점: {(sd_caut[0] if sd_caut else (s_plain[0] if s_plain else '큰 갈등 변수 없이 무난한 흐름'))}",
+                "전반적 안정도: " + ("돌발 악재나 큰 흔들림이 적어 스스로의 페이스를 지키기 좋은 해입니다." if no_major_risk else " · ".join(risk_parts)),
+            ]
+        else:
+            saeun_content = (
+                f"올해 {this_yr_detail['solar_year']}년({this_yr_detail['korean_age']}세)은 {this_yr_detail['ganji']}({this_yr_detail['ganji_kr']})년으로 "
+                f"천간 {this_yr_detail['sipsung']} · 지지 {sd.get('sipsung_ji', '-')} 기운이 들어오며, 12운성 {sd.get('un12', '-')}, 12신살(년/일) {sd.get('sinsal12_year', '-')}/{sd.get('sinsal12_day', '-')}에 해당합니다. "
+                + (f"원국 대조 작용으로 {', '.join(sd_inter[:4])}이(가) 활성화됩니다. " if sd_inter else "원국과 큰 충극 없이 차분히 실행할 수 있는 해입니다. ")
+                + (f"세운 길신: {', '.join(sd['gilsin'])}. " if sd.get("gilsin") else "")
+                + (f"주의 신살: {', '.join(sd['special_sal'])}." if sd.get("special_sal") else "")
+            )
+            saeun_highlights = [
+                f"세운 구조: {this_yr_detail['ganji']}({this_yr_detail['sipsung']}/{sd.get('sipsung_ji', '-')}) · 12운성 {sd.get('un12', '-')}",
+                f"원국 합충·신살: {', '.join((sd_inter + sd.get('gilsin', []) + sd.get('special_sal', []))[:4]) or '특이 충극 없음'}",
+                f"핵심 체크: 공망({sd['gongmang']}) · 양인({sd['yangin']}) · 원진({sd['wonjin']}) · 명궁({sd['myunggung']})",
+            ]
+    else:
+        saeun_content = "올해는 큰 흐름 안에서 우선순위를 정해 핵심 목표를 분기별로 점검하는 것이 유리합니다."
+        saeun_highlights = [f"올해 세운: {cs['ganji']}({cs['ganji_kr']}, {cs['sipsung']})" if cs else "80년 세운표 참고"]
+
+    oh_kor_word = {"목": "나무(성장)", "화": "불(열정)", "토": "흙(안정)", "금": "쇠(결단)", "수": "물(지혜)"}
+
+    def _clean_modern(text: str) -> str:
+        """쉬운 현대어 모드용 최종 문장 정제: 괄호 한자·대괄호 태그·명리 한자를 자연 한국어로 치환해 주어 탈락 방지."""
+        if not text or not is_modern:
+            return text
+        out = str(text)
+        # 1) [17권 해람 ...], [편관], [甲子_체질] 등 대괄호 태그 제거
+        out = re.sub(r"\[[^\]]*\]\s*", "", out)
+        # 2) (甲木), (午卯破), (일지), (시지) 등 한자·궁위 괄호 제거
+        out = re.sub(r"\([^)]*[\u4e00-\u9fff][^)]*\)", "", out)
+        out = re.sub(r"\((?:일지|월지|년지|시지|일간|월간|년간|시간|일주|월주|년주|시주)\)", "", out)
+        # 3) 한자를 무조건 지우면 앞 주어가 날아가 "은/는"으로 시작하므로, 먼저 자연 한국어로 치환
+        hanja_phrase_map = (
+            ("生木", "성장하는 나무 기운"),
+            ("死木", "단단하게 가공된 나무 기운"),
+            ("財物", "재물"),
+            ("財星", "재물 흐름"),
+            ("官星", "책임과 지위"),
+            ("印星", "배움과 조력"),
+            ("食傷", "표현과 실행력"),
+            ("比劫", "동료와 자존심"),
+            ("日干", "타고난 본성"),
+            ("日柱", "이 사주"),
+            ("月令", "계절 환경"),
+            ("大運", "대운"),
+            ("歲運", "세운"),
+            ("身強", "주관이 뚜렷한 성향"),
+            ("身弱", "섬세하고 유연한 성향"),
+            ("陰陽", "음양의 균형"),
+            ("五行", "오행"),
+            ("甲木", "큰 나무 기운"),
+            ("乙木", "유연한 풀·화초 기운"),
+            ("丙火", "밝은 태양 기운"),
+            ("丁火", "따뜻한 촛불 기운"),
+            ("戊土", "든든한 큰 산 기운"),
+            ("己土", "비옥한 대지 기운"),
+            ("庚金", "단단한 원석 기운"),
+            ("辛金", "섬세한 보석 기운"),
+            ("壬水", "넓은 바다 기운"),
+            ("癸水", "맑은 빗물 기운"),
+        )
+        for src_h, dst_h in hanja_phrase_map:
+            out = out.replace(src_h, dst_h)
+        # 60갑자 2글자 한자(예: 乙卯, 丙午) → 조사 보존을 위해 "이 사주"로 치환
+        out = re.sub(r"[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]", "이 사주", out)
+        # 남은 한자 뒤에 바로 조사가 붙어 있으면 주어 대명사로 치환해 주어 탈락 방지
+        out = re.sub(r"[\u4e00-\u9fff]+(?=(?:은|는|이|가|을|를|에|에서|에는|에서는|의|와|과|로|으로)(?:\s|$|[.,!?]))", "이 기운", out)
+        # 그 외 본문에 남은 단독 한자 정리
+        out = re.sub(r"[\u4e00-\u9fff]+", "", out)
+        # 4) 핵심 명리 전문용어 → 일반인이 바로 이해하는 자연 한국어 치환
+        replacements = (
+            ("배우자궁", "배우자와의 관계"),
+            ("자식궁", "자식·아랫사람과의 관계"),
+            ("부모궁", "부모·직장 환경"),
+            ("조상궁", "초년·가정 배경"),
+            ("일지", "배우자 자리"),
+            ("시지", "자식·말년 자리"),
+            ("월지", "직장·사회 무대"),
+            ("년지", "초년·주변 환경"),
+            ("신강", "자기 주관이 뚜렷한 성향"),
+            ("신약", "주변 환경에 민감하고 섬세한 성향"),
+            ("비겁", "동료·자존심 기운"),
+            ("겁재", "경쟁과 동료 기운"),
+            ("비견", "독립심과 주체성"),
+            ("식상", "표현력과 실행력"),
+            ("식신", "꾸준한 실무·창작력"),
+            ("상관", "순발력과 표현력"),
+            ("재성", "재물·현실 감각"),
+            ("정재", "안정적 수입·관리력"),
+            ("편재", "넓은 활동력·사업 감각"),
+            ("관살", "책임감과 사회적 압박"),
+            ("관성", "책임감과 사회적 지위"),
+            ("정관", "신뢰와 원칙·조직운"),
+            ("편관", "강한 추진력과 돌파력"),
+            ("인성", "배움과 주변 조력"),
+            ("정인", "따뜻한 도움과 학업운"),
+            ("편인", "직관과 깊은 통찰력"),
+            ("용신", "핵심 보완 기운"),
+            ("희신", "도움이 되는 기운"),
+            ("기신", "주의해야 할 기운"),
+            ("합충파형해", "관계의 조화와 갈등"),
+            ("합충", "관계의 결합과 충돌"),
+            ("충극", "부딪힘과 변동"),
+            ("입묘", "기운이 잠겨 답답해지는 흐름"),
+            ("천을귀인", "결정적 도움을 주는 귀인"),
+            ("천주귀인", "먹을 복과 실속을 돕는 귀인"),
+            ("문창귀인", "글·기획·시험운을 돕는 기운"),
+            ("학당귀인", "배움과 전문성을 돕는 기운"),
+            ("문곡귀인", "언어·표현 감각을 돕는 기운"),
+            ("태극귀인", "어려움을 반전시키는 복"),
+            ("복성귀인", "마음의 평안을 돕는 복"),
+            ("월덕귀인", "갈등을 풀어주는 덕망"),
+            ("천덕귀인", "위기를 막아주는 보호 기운"),
+            ("암록", "숨은 재복과 조력"),
+            ("금여록", "생활 안정과 가정의 복"),
+            ("건록", "자력 성취의 기반"),
+            ("양차살", "입장 차이로 관계가 어긋나기 쉬운 흐름"),
+            ("음착살", "사소한 오해로 마음이 엇갈리기 쉬운 흐름"),
+            ("백호대살", "과로나 급한 성격으로 인한 돌발 변수"),
+            ("괴강살", "강한 고집과 카리스마"),
+            ("귀문관살", "생각이 깊어져 예민해지는 성향"),
+            ("고진과숙", "가까운 관계에서 문득 느끼는 외로움"),
+            ("탕화살", "순간적인 화나 조급함"),
+            ("홍염살", "돋보이는 매력과 감정 기복"),
+            ("공망", "기대가 잠시 비거나 지연되는 흐름"),
+            ("양인살", "지나치게 강해지는 승부욕"),
+            ("원진살", "가까운 사이에서 예민해지는 감정"),
+        )
+        for src_w, dst_w in replacements:
+            out = out.replace(src_w, dst_w)
+        out = re.sub(r"\s{2,}", " ", out).replace(" .", ".").replace(" ,", ",").strip()
+        return out
+
+    health_parts = []
+    if const.get("label"):
+        health_parts.append(f"타고난 체질과 장기 균형을 보면 {_clean_modern(const['label']) if is_modern else const['label']}.")
+    if const.get("luck_health_notes"):
+        health_parts.append(_clean_modern(" ".join(const["luck_health_notes"][:2])))
+    if card_ilju:
+        health_parts.append(_clean_modern(card_ilju["core_meaning"]) if is_modern else f"[{day_gj} 일주 체질] {card_ilju['core_meaning']}")
+    if card_diet:
+        health_parts.append(_clean_modern(card_diet["core_meaning"]) if is_modern else f"[부족 오행({weakest_oh}) 5미 음식요법] {card_diet['core_meaning']}")
+    elif health:
+        health_parts.append(_clean_modern(health[0]["core_meaning"]))
+
+    yc_summary = ", ".join(f"{g['role']}({g['sipsung']})" for g in gender_yc[:3]) or "원국 균형형"
+    gilsin_plain_list = [v for k, v in gilsin_plain_map.items() if any(k in g for g in gilsin_labels)]
+    special_plain_list = [v for k, v in special_plain_map.items() if any(k in s for s in special_labels)]
+
+    # 고사양 / 저사양 모드도 modern 모드 시 완전 자연어 정제
+    if is_modern:
+        power_modes = {
+            "high_spec": {
+                "title": "최고의 성과가 날 때 (고사양 모드)",
+                "trigger": f"나만의 핵심 강점({sipsung_plain.get(dom_ss[0], '주체적 실행력') if dom_ss else '주체적 실행력'})이 살아나고 부족한 {oh_kor_word[weakest_oh]} 기운이 채워지는 환경",
+                "traits": [_clean_modern(t) for t in power_modes["high_spec"]["traits"]],
+            },
+            "low_spec": {
+                "title": "에너지가 방전될 때 (저사양 주의 모드)",
+                "trigger": f"지나치게 강한 {oh_kor_word[strongest_oh]} 에너지가 과열되거나 가까운 관계의 스트레스가 쌓일 때",
+                "traits": [_clean_modern(t) for t in power_modes["low_spec"]["traits"]],
+            },
+        }
+
+    sections = [
+        {
+            "id": "summary",
+            "group": "core",
+            "number": "①",
+            "title": "사주 총평 & 핵심 성향" if is_modern else "사주 총평 & 원국 핵심 구조",
+            "headline": (
+                f"{name_subj} {sipsung_plain.get(dom_ss[0], '스스로 길을 여는 에너지') if dom_ss else '스스로 길을 여는 에너지'}가 중심이 되는 성향입니다"
+                if is_modern else
+                f"{name}({gender}) · {day_gj}({day_gj_kr}) 일주" + (f" · {gk['gyeok_name']}" if gk.get("gyeok_name") else "")
+            ),
+            "basis": [x for x in [f"원국 {pillars_str}", tg.get("label", "")[:28], gk.get("gyeok_name", ""), f"주도십성 {','.join(dom_ss[:2])}" if dom_ss else ""] if x][:4],
+            "content": (
+                (
+                    f"{name_subj} 타고난 오행(목·화·토·금·수 다섯 기운) 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족한 편입니다. "
+                    f"삶 전반에서는 {sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력'}이 잘 드러납니다. "
+                    + (f"특히 {_clean_modern(cards_bias[0]['core_meaning'])} " if cards_bias else "")
+                    + (f"비슷한 실제 상담 사례에 비추어 볼 때, {_clean_modern(matched_cases[0].get('ai_learning_rule', ''))}" if matched_cases else "")
+                ).strip()
+                if is_modern else
+                (
+                    f"{name_poss} 원국은 {pillars_str}이며 오행 분포는 목({oh_cnt['목']})·화({oh_cnt['화']})·토({oh_cnt['토']})·금({oh_cnt['금']})·수({oh_cnt['수']})입니다. "
+                    f"{tg.get('label', '')} {tc.get('label', '')} "
+                    + (f"자평진전 격국은 {gk['label']}입니다." if gk.get("label") else "")
+                    + bias_note
+                    + case_note
+                ).strip()
+            ),
+            "highlights": (
+                [
+                    f"타고난 조력 복: {', '.join(gilsin_plain_list[:2]) or '스스로 길을 개척하는 자립형 에너지'}",
+                    f"살펴야 할 변수: {special_plain_list[0] if special_plain_list else '큰 돌발 변수 없이 안정적인 바탕'}",
+                    f"균형 포인트: 부족한 {oh_kor_word[weakest_oh]} 기운을 채우고 강한 {oh_kor_word[strongest_oh]} 기운을 부드럽게 조절",
+                ]
+                if is_modern else
+                [
+                    f"강점 길신: {', '.join(gilsin_labels[:5]) or '원국 오행 균형 중심'}",
+                    f"주의 특수살: {', '.join(special_labels[:5]) or '특이 흉살 없음'}",
+                    f"핵심 보완 오행: {weakest_oh}({oh_cnt[weakest_oh]}자) 보완 · {strongest_oh}({oh_cnt[strongest_oh]}자) 조절",
+                ]
+            ),
+            "action_tip": (
+                f"부족한 {oh_kor_word[weakest_oh]} 기운을 채우는 {l_color} 소품이나 {l_space} 습관 1가지를 오늘 일정에 바로 넣어 보세요."
+                if is_modern else
+                _clean_modern(matched_cases[0].get("ai_learning_rule") if matched_cases else f"부족한 {oh_kor_word[weakest_oh]} 기운을 일상 루틴으로 채우고 나만의 강점에 집중하세요.")
+            ),
+        },
+        {
+            "id": "personality",
+            "group": "core",
+            "number": "②",
+            "title": "타고난 기질과 내면 심리",
+            "headline": "겉으로 드러나는 매력과 속마음의 진짜 동기" if is_modern else f"{day_gj}({day_gj_kr}) 일주 본성 · {year_ji} 띠 기질 · 내면 심리",
+            "basis": [x for x in [f"{day_gj}_체질", f"{year_ji}_띠별성질", *(c["target_key"] for c in cards_bias[:1]), *(am_matches[:1])] if x],
+            "content": " ".join(
+                x for x in [
+                    _clean_modern(card_ilju["core_meaning"]) if card_ilju else (_clean_modern(pers[0]["core_meaning"]) if pers else ""),
+                    (_clean_modern(card_tti["core_meaning"]) if is_modern else f"[띠 기질] {card_tti['core_meaning']}") if card_tti else "",
+                    ("겉으로 다 드러내지 않아도 내면의 정서적 몰입과 애착이 깊은 편입니다." if is_modern else f"[숨은 내면 암합] {', '.join(am_matches[:2])} — 겉으로 드러나지 않는 내면의 욕구와 정서적 몰입력이 깊습니다.") if am_matches else "",
+                ] if x
+            ),
+            "highlights": [_clean_modern(x) for x in ((all_strengths[:2] + all_cautions[:1])[:3] or ["고유한 리듬과 주체적 판단력 보유"])],
+            "action_tip": _clean_modern(card_ilju["modern_advice"] if card_ilju else (pers[0]["modern_advice"] if pers else "자신의 고유한 리듬을 지키며 강점을 발휘하십시오.")),
+        },
+        {
+            "id": "wealth",
+            "group": "career",
+            "number": "③",
+            "title": "재물운과 자산 관리 전략",
+            "headline": "돈이 모이는 나만의 방식과 재정 관리 포인트" if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 기반 자산 형성 구조",
+            "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
+            "content": _clean_modern(" ".join(c["core_meaning"] for c in wealth[:2])) + (
+                (" 결정적인 순간에 예상치 못한 재정적 도움이나 실속 있는 수익 흐름이 열리는 복이 뒷받침되어 있습니다." if is_modern else " 원국에 암록·금여·천주귀인 등 재복 길신이 있어 위기 시 숨은 조력이나 실속형 현금흐름을 만들기 유리합니다.")
+                if any(k in "".join(gilsin_labels) for k in ("암록", "금여", "천주")) else ""
+            ),
+            "highlights": (
+                [
+                    f"수입 구조: {_clean_modern(wealth[0]['strengths'][0])}" if (wealth and wealth[0].get("strengths")) else "꾸준한 실력과 신용을 쌓을수록 수입이 안정되는 구조입니다.",
+                    f"관리 주의: {_clean_modern(wealth[0]['cautions'][0])}" if (wealth and wealth[0].get("cautions")) else "충동 지출이나 보증·공동 투자에는 명확한 기준이 필요합니다.",
+                    f"자산 포인트: {_clean_modern(wealth[1]['modern_advice'])}" if len(wealth) > 1 else "현금흐름과 비상자금을 먼저 확보한 뒤 투자 비중을 늘리는 편이 안전합니다.",
+                ]
+                if is_modern else
+                [f"[{c['target_key']}] {c['modern_advice']}" for c in wealth[:3]]
+            ),
+            "action_tip": _clean_modern(wealth[0]["modern_advice"] if wealth else "단기 투기보다 본인 성향에 맞는 안정적 현금흐름과 분산 원칙을 세우세요."),
+        },
+        {
+            "id": "career",
+            "group": "career",
+            "number": "④",
+            "title": "직업 적성과 사회적 성공 공식",
+            "headline": "실력이 가장 빛나는 분야와 커리어 성장 전략" if is_modern else f"{gk.get('gyeok_name') or (dom_ss[0] if dom_ss else '일간')} 중심 커리어 확장 전략",
+            "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
+            "content": _clean_modern(" ".join(c["core_meaning"] for c in career[:2])) + (
+                (" 배움과 기획·자격 취득에 유리한 재능이 뒷받침되어 전문직·기획·교육·컨설팅 분야에서 두각을 나타내기 좋습니다." if is_modern else f" 학문·자격 길신({', '.join(g for g in gilsin_labels if any(k in g for k in ('문창', '학당', '문곡', '태극')))})이 뒷받침되어 전문 자격·기획·교육·연구 분야에서 강점을 발휘하기 좋습니다.")
+                if any(k in "".join(gilsin_labels) for k in ("문창", "학당", "문곡", "태극")) else ""
+            ),
+            "highlights": (
+                [
+                    f"핵심 강점: {_clean_modern(career[0]['strengths'][0])}" if (career and career[0].get("strengths")) else "전문성을 깊게 파고들수록 인정받는 커리어 구조입니다.",
+                    f"주의할 점: {_clean_modern(career[0]['cautions'][0])}" if (career and career[0].get("cautions")) else "역할과 성과 기준을 분명히 해두면 불필요한 소모를 줄일 수 있습니다.",
+                    f"성장 전략: {_clean_modern(career[1]['modern_advice'])}" if len(career) > 1 else "대표 포트폴리오나 자격 1가지를 중심축으로 삼아 확장해 보세요.",
+                ]
+                if is_modern else
+                [f"[{c['target_key']}] {c['modern_advice']}" for c in career[:3]]
+            ),
+            "action_tip": _clean_modern(career[0]["modern_advice"] if career else "자신의 강점이 가장 잘 쓰이는 전문 영역을 장기 커리어 축으로 삼으세요."),
+        },
+        {
+            "id": "love",
+            "group": "relation",
+            "number": "⑤",
+            "title": "연애 스타일과 배우자·결혼운",
+            "headline": "사랑을 표현하는 방식과 오래가는 파트너십의 비결" if is_modern else f"일지({day_ji}) 배우자궁 · {gender}성 핵심 육친 분석",
+            "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
+            "content": " ".join(
+                x for x in [
+                    _clean_modern(" ".join(c["core_meaning"] for c in love[:2])),
+                    (_clean_modern(card_ilju["modern_advice"]) if is_modern else f"[{day_gj} 일주 궁합 포인트] {card_ilju['modern_advice']}") if card_ilju else "",
+                ] if x
+            ),
+            "highlights": (
+                [
+                    f"관계 강점: {_clean_modern(love[0]['strengths'][0])}" if (love and love[0].get("strengths")) else "서로의 리듬을 존중하는 솔직한 대화가 핵심입니다.",
+                    "관계 안정도: " + ("서로 마음이 잘 통하는 바탕이 강해 신뢰를 쌓기 좋습니다." if has_hap and not has_chung else "감정이 격해질 때 한 박자 쉬어가는 대화 규칙이 도움이 됩니다."),
+                    f"유지 포인트: {_clean_modern(card_ilju['cautions'][0])}" if (card_ilju and card_ilju.get("cautions")) else "사소한 오해는 미루지 말고 바로 풀어내는 것이 좋습니다.",
+                ]
+                if is_modern else
+                [
+                    f"성별 핵심 육친: {yc_summary}",
+                    f"[{love[0]['target_key']}] {love[0]['modern_advice']}" if love else "서로의 리듬을 존중하는 소통이 핵심입니다.",
+                    f"원국 관계 변수: {', '.join((cg_matches + hcp_matches)[:2]) or '큰 충극 없이 안정적'}",
+                ]
+            ),
+            "action_tip": _clean_modern(love[0]["modern_advice"] if love else "서운한 점은 쌓아두지 말고 '나는 이렇게 느꼈어' 형태로 부드럽게 먼저 전해 보세요."),
+        },
+        {
+            "id": "relationships",
+            "group": "relation",
+            "number": "⑥",
+            "title": "대인관계·귀인운과 갈등 포인트",
+            "headline": "나를 돕는 귀인 유형과 인간관계 조율법" if is_modern else f"귀인 {len(gilsin_labels)}종 · 일지({day_ji})/월지({mon_ji}) 지지 상호작용",
+            "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
+            "content": " ".join(
+                x for x in [
+                    _clean_modern(rel[0]["core_meaning"]) if rel else "",
+                    (_clean_modern(cards_haeram[0]["core_meaning"]) if is_modern else f"[17권 해람 지지 상호작용] {cards_haeram[0]['core_meaning']}") if cards_haeram else "",
+                ] if x
+            ),
+            "highlights": (
+                [
+                    f"주변 귀인 복: {', '.join(gilsin_plain_list[:2]) or '스스로 신뢰를 쌓아 인맥을 넓히는 스타일'}",
+                    f"협업 강점: {_clean_modern(rel[0]['strengths'][0])}" if (rel and rel[0].get("strengths")) else "약속과 신뢰를 지키는 태도가 오랜 인연으로 이어집니다.",
+                    f"갈등 예방: {_clean_modern(rel[0]['cautions'][0])}" if (rel and rel[0].get("cautions")) else "서로의 영역과 역할을 미리 합의할수록 갈등이 줄어듭니다.",
+                ]
+                if is_modern else
+                [
+                    f"귀인·길신 조력: {', '.join(gilsin_labels[:4]) or '자수성가형'}",
+                    f"원국 합·충: {', '.join((cg_matches + sh_matches + hcp_matches)[:3]) or '원만한 배치'}",
+                    f"[{rel[0]['target_key']}] {rel[0]['modern_advice']}" if rel else "신뢰 기반 장기 파트너십을 구축하세요.",
+                ]
+            ),
+            "action_tip": _clean_modern(cards_haeram[0]["modern_advice"] if cards_haeram else (rel[0]["modern_advice"] if rel else "중요한 협업이나 약속은 구두로만 넘기지 말고 역할과 기한을 짧게 메모해 공유하세요.")),
+        },
+        {
+            "id": "daeun_flow",
+            "group": "timing",
+            "number": "⑦",
+            "title": "현재 10년 대운의 상·하반기 흐름" if is_modern else "현재 대운(10년) 상·하반기 흐름과 인생 전환기",
+            "headline": (
+                f"현재 {timing.get('korean_age', '-')}세 · 10년 흐름({cd['age_range']}세) 중 {cd['year_in_daeun']}년 차 ({'앞 5년' if cd['phase']=='상반기' else '뒤 5년'})"
+                if (is_modern and cd) else
+                (f"현재 {timing.get('korean_age', '-')}세 · {cd['age_range']}세 대운 {cd['ganji']}({cd['ganji_kr']}) · {cd.get('phase_label', cd['sipsung'])}" if cd else "10년 주기 대운 환경 분석")
+            ),
+            "basis": [cd["ganji"], f"{cd['phase']} 7:3 배분", f"천간 {cd['sipsung']} / 지지 {cd.get('branch_sipsung', '-')}"] if cd else ["대운 흐름"],
+            "content": daeun_content,
+            "highlights": daeun_highlights,
+            "action_tip": (
+                f"지금은 10년 흐름의 {cd['year_in_daeun']}년 차({'앞 5년' if cd['phase']=='상반기' else '뒤 5년'})이므로 "
+                + ("대외 활동·새로운 기획·명분 쌓기에 힘을 실어 보세요." if cd["phase"] == "상반기" else "실질적인 성과와 재정·생활 기반을 단단히 다지는 데 집중하세요.")
+                if cd else "10년 주기의 큰 방향성에 맞춰 중장기 마일스톤을 설계하십시오."
+            ),
+        },
+        {
+            "id": "saeun_year",
+            "group": "timing",
+            "number": "⑧",
+            "title": f"올해({timing['current_year']}년) 운세 흐름과 전략" if is_modern else f"올해({timing['current_year']}년) 세운과 상·하반기 전략",
+            "headline": (
+                f"{cs['year']}년은 {sipsung_plain.get(cs['sipsung'], '새로운 흐름')}이 중심이 되는 해입니다"
+                if (is_modern and cs) else
+                (f"{cs['year']}년 {cs['ganji']}({cs['ganji_kr']})년 · 천간 {cs['sipsung']} 흐름" if cs else f"{timing['current_year']}년 세운 흐름")
+            ),
+            "basis": [f"{cs['year']}년 {cs['ganji']}", f"천간 {cs['sipsung']}"] if cs else ["올해 세운"],
+            "content": saeun_content,
+            "highlights": saeun_highlights,
+            "action_tip": "② 오늘·12개월 월운 탭의 가장 좋은 달에 중요한 결정을 배치하고, 주의할 달에는 점검과 휴식을 우선하세요.",
+        },
+        {
+            "id": "health",
+            "group": "health",
+            "number": "⑨",
+            "title": "건강 체질과 컨디션 관리",
+            "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완 · 맞춤 식단과 회복 루틴" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
+            "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
+            "content": " ".join(health_parts),
+            "highlights": [
+                f"체질 균형: 부족한 {oh_kor_word[weakest_oh]} 기운을 채우고 강한 {oh_kor_word[strongest_oh]} 기운의 과열을 식혀주는 것이 핵심" if is_modern else f"오행 분포: 목{oh_cnt['목']} · 화{oh_cnt['화']} · 토{oh_cnt['토']} · 금{oh_cnt['금']} · 수{oh_cnt['수']}",
+                f"추천 맞춤 식단: {l_diet}",
+                f"올해 컨디션 주의: {_clean_modern((const.get('luck_health_notes') or ['계절 변화에 맞춘 수면·체온 관리 권장'])[0])}",
+            ],
+            "action_tip": _clean_modern(card_diet["modern_advice"] if card_diet else f"{l_diet}을 일상 루틴에 꾸준히 반영하십시오."),
+        },
+        {
+            "id": "advice",
+            "group": "health",
+            "number": "⑩",
+            "title": "맞춤형 개운 액션 플랜",
+            "headline": "일상에서 바로 실천해 운의 흐름을 높이는 3가지" if is_modern else f"부족 오행({weakest_oh}) 보완 + 18권 지식 DB 핵심 실행 3선",
+            "basis": [f"{weakest_oh} 보완", *(c["target_key"] for c in advice[:2])],
+            "content": (
+                f"타고난 균형을 살리려면 부족한 {oh_kor_word[weakest_oh]} 기운은 일상에 자주 들이고, 지나치게 강한 {oh_kor_word[strongest_oh]} 기운은 한 템포 식혀주는 습관이 가장 효과적입니다. "
+                f"거창한 변화보다 매일 반복하는 공간·색상·식습관 세 가지만 바꿔도 컨디션과 판단력이 눈에 띄게 안정됩니다. "
+                f"아래 세 가지 영역 중 오늘 바로 실행할 수 있는 한 가지부터 가볍게 시작해 보세요."
+                if is_modern else
+                _clean_modern(" ".join(c["modern_advice"] for c in advice[:3]))
+            ),
+            "highlights": (
+                [
+                    f"환경·컬러 보완: {l_color} 소품과 {l_space} 활용으로 부족한 기운 채우기",
+                    f"일상 리듬 습관: {l_diet}과 규칙적인 수면·휴식 루틴 유지하기",
+                    f"피해야 할 패턴: {_clean_modern(all_cautions[0]) if all_cautions else '과로와 조급한 즉흥 결정 줄이기'}",
+                ]
+                if is_modern else
+                [f"[{c['target_key']}] {c['modern_advice']}" for c in advice[:3]]
+            ),
+            "action_tip": f"오늘 바로 책상이나 자주 쓰는 물건에 {l_color} 포인트를 더하고, {l_diet}으로 컨디션을 챙겨 보세요.",
+        },
+    ]
+
+    # tone-softening-rules.md (10대 규칙) + 3·4·5·6순위 통합 후처리
+    _postprocess_sections(sections, is_modern=is_modern)
+
+    # 6순위: 점수 카드 근거 + 75점 미만 항목 보완법 자동 첨부
+    score_rows = [
+        {
+            "label": "성격·추진력",
+            "score": sc_pers,
+            "comment": "자기 중심과 실행 에너지가 살아나는 구조입니다." if is_modern else f"{tg.get('level', '원국')} · 주도 십성({', '.join(dom_ss[:2]) or '균형'}) 기반",
+            "boost_tip": "작은 목표를 정해 완수하는 루틴을 만들면 추진력이 빠르게 살아납니다." if sc_pers < 75 else "",
+        },
+        {
+            "label": "재물·자산",
+            "score": sc_wealth,
+            "comment": "수입 흐름과 현실적 자산 관리 역량을 반영한 점수입니다." if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 흐름",
+            "boost_tip": "단기 투자보다 자동 저축과 지출 기록으로 현금흐름을 먼저 단단히 지키세요." if sc_wealth < 75 else "",
+        },
+        {
+            "label": "직업·성취",
+            "score": sc_career,
+            "comment": "전문성을 살릴수록 인정받기 좋은 구조입니다." if is_modern else (gk.get("gyeok_name") or f"관인 {grp_cnts.get('관성', 0) + grp_cnts.get('인성', 0)}자 역량"),
+            "boost_tip": "자격·포트폴리오처럼 눈에 보이는 전문 근거를 하나씩 쌓아가면 유리합니다." if sc_career < 75 else "",
+        },
+        {
+            "label": "연애·배우자",
+            "score": sc_love,
+            "comment": "가까운 파트너와의 호흡과 관계 안정도를 반영했습니다." if is_modern else f"일지({day_ji}) 배우자궁 · 합충 밸런스",
+            "boost_tip": "감정이 쌓이기 전에 부드럽게 생각을 나누고, 서로의 개인 시간을 존중해 주세요." if sc_love < 75 else "",
+        },
+        {
+            "label": "대인·귀인",
+            "score": sc_rel,
+            "comment": "주변의 도움과 협업 시너지를 반영한 점수입니다." if is_modern else f"길신 {len(gilsin_labels)}종 조력 및 원국 교류",
+            "boost_tip": "넓은 인맥보다 신뢰할 수 있는 소수의 파트너와 깊게 소통하는 편이 좋습니다." if sc_rel < 75 else "",
+        },
+        {
+            "label": "건강·컨디션",
+            "score": sc_health,
+            "comment": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완과 체력 밸런스를 반영했습니다." if is_modern else f"부족 오행({weakest_oh}) 보완 · 한열 조후",
+            "boost_tip": f"무리한 일정을 줄이고 {l_diet}으로 기본 컨디션을 꾸준히 채워주세요." if sc_health < 75 else "",
+        },
+    ]
+
+    # 6순위: 리포트 맨 아래 마무리 한 문단 (올해 핵심 조언 3가지)
+    yr_now = timing.get("current_year", 2026)
+    closing_summary = {
+        "title": f"마무리 · {yr_now}년 꼭 챙겨야 할 핵심 조언 3가지",
+        "paragraph": _polish_tone_text(
+            f"{name_poss} 사주는 {oh_kor_word[strongest_oh]}의 강점을 살리면서 부족한 {oh_kor_word[weakest_oh]} 기운을 채워줄 때 가장 편안하게 빛납니다. "
+            f"올해({yr_now}년)는 욕심을 한꺼번에 부리기보다 아래 세 가지 원칙만 지켜도 흐름이 훨씬 단단해집니다."
+        ),
+        "tips": [
+            _polish_tone_text(f"① 흐름 활용: 대운(10년 단위로 바뀌는 큰 흐름)과 올해 세운(그해의 흐름)에 맞춰 중요한 결정은 컨디션이 좋은 달에 집중하세요."),
+            _polish_tone_text(f"② 관계·재정 조율: 가까운 사람과의 약속이나 큰 금전 결정은 혼자 밀어붙이기보다 한 번 더 상의하고 문서로 확인하세요."),
+            _polish_tone_text(f"③ 일상 개운 루틴: {l_color} 포인트와 {l_diet}을 생활 속에 자연스럽게 녹여 체력과 마음의 여유를 지키세요."),
+        ],
+    }
+
+    kw_list = (
+        [oh_kor_word[strongest_oh].split("(")[0] + "에너지", oh_kor_word[weakest_oh].split("(")[0] + "보완", *(g.split(" ")[0] for g in gilsin_plain_list[:2]), "균형성장"][:5]
+        if is_modern else
+        list(dict.fromkeys([day_gj + "일주", *(dom_ss[:2]), gk.get("gyeok_name") or (weakest_oh + "보완"), *(g.split("(")[0] for g in gilsin_labels[:2])]))[:5]
+    )
+
+    persona_title = (
+        _polish_tone_text(f"{sipsung_plain.get(dom_ss[0], '자신만의 리듬으로 길을 여는 성향') if dom_ss else '자신만의 리듬으로 길을 여는 성향'}")
+        if is_modern else
+        f"{day_gj}({day_gj_kr}) 일주 · " + (f"{gk['gyeok_name']} 기반 " if gk.get("gyeok_name") else "") + (f"{dom_ss[0]} 주도의 " if dom_ss else "") + "정밀 명조"
+    )
+    if has_real_name and is_modern:
+        persona_title = f"{name} · {persona_title}"
+
+    return {
+        "mode": "local_db_pro",
+        "tone": tone,
+        "model": "명리 원서 18권 · 실제 상담 사례 기반",
+        "notice": notice,
+        "matched_card_count": len(cards),
+        "matched_cards": [
+            {
+                "id": c.get("id"),
+                "category": c.get("category"),
+                "target_key": c.get("target_key"),
+                "condition": c.get("condition"),
+            }
+            for c in cards
+        ],
+        "persona": {
+            "title": persona_title,
+            "subtitle": f"{name_poss} 타고난 기질과 올해 흐름을 명리 원서 18권과 실제 상담 사례로 정리했습니다.",
+            "keywords": kw_list,
+        },
+        "power_modes": {
+            "high_spec": {
+                "title": _polish_tone_text(power_modes["high_spec"]["title"]),
+                "trigger": _polish_tone_text(power_modes["high_spec"]["trigger"]),
+                "traits": [_polish_tone_text(t) for t in power_modes["high_spec"]["traits"]],
+            },
+            "low_spec": {
+                "title": _polish_tone_text(power_modes["low_spec"]["title"]),
+                "trigger": _polish_tone_text(power_modes["low_spec"]["trigger"]),
+                "traits": [_polish_tone_text(t) for t in power_modes["low_spec"]["traits"]],
+            },
+        },
+        "scores": score_rows,
+        "lucky_profile": {
+            "color": f"{l_color} ({oh_kor_word[weakest_oh]} 기운 보완)" if is_modern else f"{l_color} ({weakest_oh} 오행 보완)",
+            "space": l_space,
+            "habit": l_diet,
+            "avoid": _polish_tone_text(_clean_modern(all_cautions[0])[:65] if all_cautions else f"과열된 {oh_kor_word[strongest_oh]} 에너지와 무리한 일정"),
+        },
+        "closing_summary": closing_summary,
+        "timing": timing,
+        "sections": sections,
+    }
+
+
+def _call_gemini(
+    system_prompt: str,
+    user_prompt: str,
+    api_key: str,
+    *,
+    json_mode: bool = True,
+    temperature: float = 0.75,
+) -> tuple[str, str]:
+    """공통 Gemini 호출기 (빠른 타임아웃 + 모델 자동 폴백)."""
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=45000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+    preferred_model = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
+    candidate_models = [preferred_model] + [
+        m for m in ("gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash")
+        if m != preferred_model
+    ]
+
+    cfg_kwargs: dict[str, Any] = {
+        "system_instruction": system_prompt,
+        "temperature": temperature,
+    }
+    if json_mode:
+        cfg_kwargs["response_mime_type"] = "application/json"
+
+    last_exc: Exception | None = None
+    for idx, model_name in enumerate(candidate_models):
+        max_tries = 2 if idx == 0 else 1
+        for attempt in range(max_tries):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(**cfg_kwargs),
+                )
+                return resp.text, model_name
+            except Exception as exc:
+                last_exc = exc
+                print(f"[Gemini] {model_name} (try {attempt+1}) failed: {type(exc).__name__}: {str(exc)[:140]}", flush=True)
+                if attempt + 1 < max_tries and "503" in str(exc):
+                    time.sleep(2.0)
+                    continue
+                break
+    raise last_exc or RuntimeError("Gemini 모델 호출에 실패했습니다.")
+
+
+def _compact_saju_summary(saju_data: dict[str, Any]) -> dict[str, Any]:
+    p = saju_data.get("pillars", {})
+    inp = saju_data.get("input", {})
+    daeun = saju_data.get("daeun", {})
+    hcp = saju_data.get("hap_chung_pa_hyung_hae_summary", {})
+    timing = _find_current_daeun_and_saeun(saju_data)
+    return {
+        "이름": inp.get("name") or "미입력",
+        "성별": inp.get("gender"),
+        "양력": inp.get("solar"),
+        "음력": inp.get("lunar"),
+        "시간모름": inp.get("unknown_time", False),
+        "사주4주": {
+            k: {
+                "간지": f"{p[k]['ganji']}({p[k]['ganji_kr']})",
+                "십성": p[k].get("sipsung"),
+                "지장간": p[k].get("jijanggan", {}).get("stems"),
+                "사령지장간": p[k].get("jijanggan", {}).get("dominant_stem"),
+                "12운성": p[k].get("un12"),
+                "12신살": p[k].get("sinsal12"),
+            }
+            for k in ("year", "month", "day", "hour")
+            if k in p
+        },
+        "오행분포": saju_data.get("oh_summary"),
+        "오행장기_한열체질_대운세운건강": saju_data.get("constitution_summary"),
+        "십성분포_주도십성": saju_data.get("sipsung_profile", {}).get("label"),
+        "육친궁_배치": saju_data.get("sipsung_profile", {}).get("yukchin_palaces"),
+        "성별_핵심육친": saju_data.get("sipsung_profile", {}).get("gender_yukchin"),
+        "일간_통근강약": saju_data.get("tonggeun_summary", {}).get("label"),
+        "월령_투출": saju_data.get("tuchul_summary", {}).get("label"),
+        "자평진전_월령격국": saju_data.get("gyeokguk_summary", {}).get("label"),
+        "원국_천간합": [m["label"] for m in saju_data.get("cheongan_hap_summary", {}).get("matches", [])],
+        "원국_삼합반합": [m["label"] for m in saju_data.get("samhap_summary", {}).get("matches", [])],
+        "원국_암합": [m["label"] for m in saju_data.get("amhap_summary", {}).get("matches", [])],
+        "원국_특수배열": [m["label"] for m in saju_data.get("special_adjacency_summary", {}).get("matches", [])],
+        "원국_합충파형해": [m["label"] for m in hcp.get("matches", [])],
+        "보강신살_길신": saju_data.get("extended_shinsal", {}).get("gilsin_labels", []),
+        "보강신살_특수살": saju_data.get("extended_shinsal", {}).get("special_labels", []),
+        "부가신살": saju_data.get("extra"),
+        "대운": {
+            "방향": daeun.get("direction"),
+            "대운수": daeun.get("start_age"),
+            "흐름": [
+                f"{item['age_range']}세 {item['ganji']}({item.get('gan_kr', '')}{item.get('ji_kr', '')}, {item.get('sipsung') or '초운'})"
+                for item in daeun.get("pillars", [])[:8]
+            ],
+        },
+        "현재시점_운세": timing,
+    }
+
+
+TONE_SOFTENING_RULES_BLOCK = """[문장 다듬기 규칙 — 반드시 지킬 것]
+
+1. 말투는 부드러운 존댓말 하나로 통일한다. "~입니다", "~해요", "~하세요"만 쓴다.
+   "~이다", "~하라", "~하십시오", "~할 것" 같은 말투는 쓰지 않는다.
+
+2. 단정하지 말고 경향으로 말한다.
+   - 나쁜 예: "올해 이별수가 있다."
+   - 좋은 예: "올해는 관계에서 거리감이 생기기 쉬운 흐름이에요. 평소보다 먼저 마음을 표현하면 도움이 됩니다."
+   - 나쁜 예: "재물운이 나쁘다."
+   - 좋은 예: "올해는 지출이 늘기 쉬운 시기라, 큰 결정은 한 번 더 살펴보는 편이 좋아요."
+
+3. 사람을 평가하는 거친 단어는 쓰지 않는다. 행동과 흐름으로 바꿔 말한다.
+   - 안일무사, 나태 → "쉬고 싶어지는 흐름이 강해질 수 있어요"
+   - 고집이 세다 → "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"
+   - 변덕스럽다 → "관심사가 자주 바뀌며 새로운 자극을 찾는 편이에요"
+   - 마마보이 등 비하·조롱 표현 → 삭제하고, 필요하면 "가족의 의견을 중요하게 여기는 편이에요"로 바꾼다.
+
+4. 부정적인 내용을 말할 때는 반드시 같은 문단 안에 대처법을 함께 붙인다.
+   겁주는 문장으로 문단을 끝내지 않는다.
+   구조: [흐름 설명] → [그래서 생길 수 있는 일] → [이렇게 하면 도움이 됩니다]
+
+5. 건강은 진단처럼 쓰지 않는다. 특정 장기의 병을 단정하지 않는다.
+   - 나쁜 예: "간장·담낭이 과로한다."
+   - 좋은 예: "피로가 쌓이기 쉬운 시기이니, 수면과 휴식을 평소보다 챙기세요."
+   - 건강 섹션 마지막에는 다음 문장을 넣는다:
+     "건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요."
+
+6. 전문용어는 처음 나올 때 괄호로 쉬운 설명을 붙인다.
+   예: 대운(10년 단위로 바뀌는 큰 흐름), 세운(그해의 흐름), 오행(목·화·토·금·수 다섯 가지 기운)
+   설명을 붙일 수 없는 용어는 쉬운 말로 바꾸거나 뺀다.
+
+7. 같은 문장을 반복하지 않는다.
+   본문에서 한 말을 bullet이나 실천 팁에 그대로 다시 쓰지 않는다.
+   - 본문: 왜 그런지 설명
+   - bullet: 핵심만 한 줄로 요약 (본문과 다른 표현으로)
+   - 실천 팁: 오늘 할 수 있는 행동만
+
+8. 호칭 규칙: 이름이 있으면 "○○님", 없으면 호칭을 생략하거나 "당신"으로 쓴다.
+   "나님" 같은 표현은 쓰지 않는다.
+
+9. 내부 근거 태그, 해시태그, 개발용 표시(예: 근거: OO_체질, #인성_편중, 로컬 DB, 계산 시간)는
+   출력에 절대 포함하지 않는다.
+
+10. 문단 길이는 3~4문장 이내로 끊는다. 한 문장이 60자를 넘으면 둘로 나눈다."""
+
+HEALTH_DISCLAIMER_LINE = "건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요."
+
+_PLAIN_BASIS_MAP: dict[str, list[str]] = {
+    "summary": ["타고난 기질과 균형", "실제 상담 사례 기준"],
+    "personality": ["타고난 성격과 내면 성향"],
+    "wealth": ["재물이 모이는 흐름과 관리 성향"],
+    "career": ["강점이 빛나는 직업 적성"],
+    "love": ["가까운 관계와 파트너십 패턴"],
+    "relationships": ["주변 귀인과 대인관계 조율"],
+    "daeun_flow": ["대운(10년 단위로 바뀌는 큰 흐름) 분석"],
+    "saeun_year": ["세운(그해의 흐름) 분석"],
+    "health": ["체질과 컨디션 균형 (참고용)"],
+    "advice": ["일상에서 바로 실천할 개운 습관"],
+}
+
+_NEGATIVE_END_KEYWORDS = (
+    "주의", "경계", "갈등", "충돌", "균열", "위기", "손실", "손재", "위험", "고비",
+    "피로", "스트레스", "약해", "불안", "어려움", "거리감", "누수", "소모", "흔들",
+    "부담", "예민", "다툼", "오해", "지출이 늘", "과열", "냉각", "방전",
+    "가볍게 여기", "외화내빈", "인색", "부족", "기복", "위축",
+)
+_COPING_CUES = (
+    "도움이 됩니다", "좋습니다", "좋아요", "하세요", "보세요", "챙기세요", "추천",
+    "예방", "지킬 수", "넘길 수", "줄일 수", "완화", "관리하면", "점검하면",
+    "참고용", "안전합니다", "유리합니다", "편안하게", "리셋", "습관", "균형",
+)
+
+
+def _polish_tone_text(text: str) -> str:
+    """tone-softening-rules.md 1·2·3·5·8·9번 규칙을 모든 출력 문장에 일관 적용."""
+    if not text:
+        return text
+    out = str(text)
+
+    # 9번: 내부 근거 태그·해시태그·개발용 표시 제거
+    out = re.sub(r"#[가-힣A-Za-z0-9_]+", "", out)
+    out = re.sub(r"근거\s*:\s*[^\s,.)]+_[^\s,.)]+", "", out)
+    out = re.sub(r"로컬\s*DB", "명리 원서 기준", out)
+    out = re.sub(r"계산\s*\d+\s*ms", "", out)
+
+    # 1·2·3·5·8번: 거친/단정/진단형/비하/반말·명령조 표현 순화
+    soft_map = (
+        # 8번 호칭
+        ("의뢰인님", "당신"),
+        ("나님", "당신"),
+        # 2·3번 단정·평가 표현 → 경향·행동 표현
+        ("안일무사하고 나태한 흐름이다.", "쉬고 싶어지는 흐름이 강해질 수 있는 시기예요. 작은 목표를 정해두면 리듬을 유지하기 좋습니다."),
+        ("안일무사", "쉬고 싶어지는 흐름이 강해질 수 있어요"),
+        ("나태", "쉬고 싶어지는 흐름"),
+        ("고집이 세다.", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요."),
+        ("고집이 세다", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"),
+        ("고집이 강하다.", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요."),
+        ("고집이 강하다", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"),
+        ("고집이 셉니다", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"),
+        ("고집이 강합니다", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"),
+        ("변덕스럽다.", "관심사가 자주 바뀌며 새로운 자극을 찾는 편이에요."),
+        ("변덕스럽다", "관심사가 자주 바뀌며 새로운 자극을 찾는 편이에요"),
+        ("변덕스럽습니다", "관심사가 자주 바뀌며 새로운 자극을 찾는 편이에요"),
+        ("마마보이", "가족의 의견을 중요하게 여기는 편이에요"),
+        ("이별수가 강하다.", "관계에서 거리감이 생기기 쉬운 흐름이에요. 서운한 일이 있으면 미루지 말고 부드럽게 전해보세요."),
+        ("이별수가 있다.", "관계에서 거리감이 생기기 쉬운 흐름이에요. 평소보다 먼저 마음을 표현하면 도움이 됩니다."),
+        ("이별수", "관계에서 거리감이 생기기 쉬운 흐름"),
+        ("재물운이 나쁘다.", "지출이 늘기 쉬운 시기라, 큰 결정은 한 번 더 살펴보는 편이 좋아요."),
+        ("재물운이 나쁘다", "지출이 늘기 쉬운 시기라 큰 결정은 한 번 더 살펴보는 편이 좋아요"),
+        ("통근이 약하다.", "타고난 기운의 뿌리가 약한 편이라, 환경이 바뀌면 적응에 시간이 걸릴 수 있어요."),
+        ("통근이 약하다", "타고난 기운의 뿌리가 약한 편이라 환경이 바뀌면 적응에 시간이 걸릴 수 있어요"),
+        ("파산", "재정적 큰 변동"),
+        ("패가망신", "재정 관리에 큰 주의가 필요한 흐름"),
+        ("사망", "건강과 안전을 최우선으로 챙겨야 하는 고비"),
+        ("불구", "신체 무리를 각별히 피해야 하는 시기"),
+        # 5번 건강 진단형 표현 순화
+        ("간장·담낭이 과로한다.", "피로가 쌓이기 쉬운 시기이니, 수면과 휴식을 평소보다 챙기세요."),
+        ("간장·담낭이 과로하니 주의하라.", "피로가 쌓이기 쉬운 시기이니 수면과 휴식을 챙기세요."),
+        ("간장·담낭 과로", "피로가 쌓이기 쉬우니 충분한 휴식을 챙기세요"),
+        ("간·담 과로", "피로가 쌓이기 쉬우니 휴식을 챙기세요"),
+        ("폐·대장 질환", "호흡기와 장 컨디션 관리가 필요해요"),
+        ("신장·방광 질환", "수분 섭취와 하체 보온을 챙기는 게 좋아요"),
+        ("심장·소장 질환", "과도한 긴장과 열기를 식혀주는 휴식이 좋아요"),
+        ("위장 질환", "규칙적인 식사와 소화기 관리가 중요해요"),
+        # 조사 보정
+        ("기운가 ", "기운이 "),
+        ("계획와", "계획과"),
+        ("환경와", "환경과"),
+        ("무대와", "무대와"),
+        # 1번 말투 통일 (~하십시오 / ~하라 / ~할 것 / ~이다)
+        ("하십시오.", "하세요."),
+        ("하십시오", "하세요"),
+        ("보십시오.", "보세요."),
+        ("보십시오", "보세요"),
+        ("삼으십시오.", "삼으세요."),
+        ("세우십시오.", "세우세요."),
+        ("집중하십시오.", "집중하세요."),
+        ("유지하십시오.", "유지하세요."),
+        ("반영하십시오.", "반영하세요."),
+        ("활용하십시오.", "활용하세요."),
+        ("구축하십시오.", "구축하세요."),
+        ("설계하십시오.", "설계하세요."),
+        ("점검하십시오.", "점검하세요."),
+        ("주의하라.", "주의하세요."),
+        ("주의하라", "주의하세요"),
+        ("피하라.", "피하세요."),
+        ("피하라", "피하세요"),
+        ("챙겨라.", "챙기세요."),
+        ("조언할 것.", "조언해 드려요."),
+        ("주의할 것.", "주의하세요."),
+        ("피할 것.", "피하는 편이 좋아요."),
+        ("할 것.", "하세요."),
+        ("이다.", "입니다."),
+        ("한다.", "합니다."),
+        ("된다.", "됩니다."),
+        ("있다.", "있습니다."),
+        ("없다.", "없습니다."),
+        ("좋다.", "좋습니다."),
+        ("나쁘다.", "아쉬운 편이에요."),
+        ("크다.", "큽니다."),
+        ("강하다.", "강합니다."),
+        ("약하다.", "약합니다."),
+        ("높다.", "높습니다."),
+        ("낮다.", "낮습니다."),
+        ("쉽다.", "쉽습니다."),
+        ("어렵다.", "어렵습니다."),
+        ("많다.", "많습니다."),
+        ("적다.", "적습니다."),
+        ("유리하다.", "유리합니다."),
+        ("불리하다.", "불리합니다."),
+        ("필요하다.", "필요합니다."),
+        ("중요하다.", "중요합니다."),
+        ("나타난다.", "나타납니다."),
+        ("작용한다.", "작용합니다."),
+        ("발휘한다.", "발휘합니다."),
+        ("경향이 있다", "경향이 있습니다"),
+    )
+    for src_w, dst_w in soft_map:
+        out = out.replace(src_w, dst_w)
+
+    # 명령조·평서형 반말 어미 정규식 정리 (~하라 / ~해라 / ~마라 / ~이다 / ~하다 / ~한다 / ~된다 / ~있다 / ~없다 / ~할 것)
+    out = re.sub(r"([가-힣])하라(?=[.!?]|\s|$)", r"\1하세요", out)
+    out = re.sub(r"([가-힣])해라(?=[.!?]|\s|$)", r"\1하세요", out)
+    out = re.sub(r"([가-힣])마라(?=[.!?]|\s|$)", r"\1마세요", out)
+    out = re.sub(r"([가-힣])하십시오(?=[.!?]|\s|$)", r"\1하세요", out)
+    out = re.sub(r"([가-힣])시오(?=[.!?]|\s|$)", r"\1세요", out)
+    out = re.sub(r"할\s*것(?=[.!?]|$)", "하세요", out)
+    out = re.sub(r"일\s*것(?=[.!?]|$)", "일 거예요", out)
+    out = re.sub(r"([가-힣])이다(?=[.!?]|$)", r"\1입니다", out)
+    out = re.sub(r"([가-힣])하다(?=[.!?]|$)", r"\1합니다", out)
+    out = re.sub(r"([가-힣])한다(?=[.!?]|$)", r"\1합니다", out)
+    out = re.sub(r"([가-힣])된다(?=[.!?]|$)", r"\1됩니다", out)
+    out = re.sub(r"([가-힣])있다(?=[.!?]|$)", r"\1있습니다", out)
+    out = re.sub(r"([가-힣])없다(?=[.!?]|$)", r"\1없습니다", out)
+    out = re.sub(r"([가-힣])좋다(?=[.!?]|$)", r"\1좋습니다", out)
+    out = re.sub(r"([가-힣])크다(?=[.!?]|$)", r"\1큽니다", out)
+    out = re.sub(r"([가-힣])높다(?=[.!?]|$)", r"\1높습니다", out)
+    out = re.sub(r"([가-힣])낮다(?=[.!?]|$)", r"\1낮습니다", out)
+    out = re.sub(r"([가-힣])많다(?=[.!?]|$)", r"\1많습니다", out)
+    out = re.sub(r"([가-힣])적다(?=[.!?]|$)", r"\1적습니다", out)
+    out = re.sub(r"([가-힣])쉽다(?=[.!?]|$)", r"\1쉽습니다", out)
+    out = re.sub(r"([가-힣])어렵다(?=[.!?]|$)", r"\1어렵습니다", out)
+    out = re.sub(r"([가-힣])드물다(?=[.!?]|$)", r"\1드뭅니다", out)
+    out = re.sub(r"([가-힣])는다(?=[.!?]|$)", r"\1습니다", out)
+
+    # 문장 앞 주어가 잘려 "은/는/이/가/을/를/에/의" 등으로 시작하는 경우 자동 복구
+    def _fix_dangling_lead(s: str) -> str:
+        lead_map = (
+            (r"^은\s+", "이 사주는 "),
+            (r"^는\s+", "이 사주는 "),
+            (r"^이\s+", "이 흐름이 "),
+            (r"^가\s+", "이 기운이 "),
+            (r"^을\s+", "이 흐름을 "),
+            (r"^를\s+", "이 기운을 "),
+            (r"^에는\s+", "이 시기에는 "),
+            (r"^에서는\s+", "이 흐름에서는 "),
+            (r"^에\s+", "이 흐름에 "),
+            (r"^의\s+", "이 사주의 "),
+            (r"^와\s+", "이 기운과 "),
+            (r"^과\s+", "이 기운과 "),
+            (r"^로\s+", "이 기운으로 "),
+            (r"^으로\s+", "이 기운으로 "),
+        )
+        for pat, rep in lead_map:
+            if re.match(pat, s):
+                return re.sub(pat, rep, s, count=1)
+        return s
+
+    sents_fixed = [_fix_dangling_lead(s.strip()) for s in re.split(r"(?<=[.!?])\s+", out) if s.strip()]
+    out = " ".join(sents_fixed) if sents_fixed else _fix_dangling_lead(out)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    return out
+
+
+def _split_long_korean_sentences(sents: list[str], max_len: int = 65) -> list[str]:
+    """10번 규칙: 60~65자를 넘는 긴 문장을 자연스러운 한국어 접속·서술 경계에서 둘로 분리."""
+    result: list[str] = []
+    # 안전한 문장 분리 패턴 (문법이 깨지지 않는 경계만 사용)
+    safe_splits = (
+        (r"이며,\s+", "입니다. "),
+        (r"이며\s+", "입니다. "),
+        (r"이고,\s+", "입니다. "),
+        (r"이고\s+", "입니다. "),
+        (r",\s+하지만\s+", ". 하지만 "),
+        (r"\s+하지만\s+", ". 하지만 "),
+        (r",\s+그러나\s+", ". 그러나 "),
+        (r"\s+그러나\s+", ". 그러나 "),
+        (r",\s+다만\s+", ". 다만 "),
+        (r"\s+다만\s+", ". 다만 "),
+        (r",\s+또한\s+", ". 또한 "),
+        (r"\s+또한\s+", ". 또한 "),
+        (r",\s+동시에\s+", ". 동시에 "),
+        (r"\s+동시에\s+", ". 동시에 "),
+        (r",\s+반면\s+", ". 반면 "),
+        (r"\s+반면\s+", ". 반면 "),
+    )
+    for s in sents:
+        s = s.strip()
+        if not s:
+            continue
+        if len(s) <= max_len or HEALTH_DISCLAIMER_LINE in s:
+            result.append(s)
+            continue
+        did_split = False
+        for pat, rep in safe_splits:
+            m = re.search(pat, s)
+            if m and 18 <= m.start() <= len(s) - 15:
+                parts = re.split(pat, s, maxsplit=1)
+                if len(parts) == 2:
+                    left = parts[0].rstrip(", ") + rep.split(" ")[0]
+                    right = (" ".join(rep.split(" ")[1:]) + " " if len(rep.split(" ")) > 1 else "") + parts[1].strip()
+                    result.append(left.strip())
+                    result.append(right.strip())
+                    did_split = True
+                    break
+        if not did_split:
+            result.append(s)
+    return result
+
+
+def _ensure_coping_ending(sents: list[str]) -> list[str]:
+    """4번 규칙: 부정적·주의 문장으로 문단이 끝나지 않도록 대처법 문장 보강."""
+    if not sents:
+        return sents
+    last = sents[-1]
+    if any(k in last for k in _NEGATIVE_END_KEYWORDS) and not any(c in last for c in _COPING_CUES):
+        sents.append("평소보다 한 템포 여유를 두고 미리 점검하시면 충분히 편안하게 넘길 수 있어요.")
+    return sents
+
+
+def _annotate_first_terms(text: str, explained_terms: set[str]) -> str:
+    """6번 규칙: 전문용어가 처음 등장할 때 괄호로 쉬운 설명을 1회만 자동 부착."""
+    term_defs = (
+        ("대운", "대운(10년 단위로 바뀌는 큰 흐름)"),
+        ("세운", "세운(그해의 흐름)"),
+        ("오행", "오행(목·화·토·금·수 다섯 가지 기운)"),
+    )
+    out = text
+    for term, expanded in term_defs:
+        if term in explained_terms:
+            continue
+        # 이미 괄호 설명이 붙어 있으면 기록만 하고 통과
+        if f"{term}(" in out:
+            explained_terms.add(term)
+            continue
+        if term in out:
+            out = out.replace(term, expanded, 1)
+            explained_terms.add(term)
+    return out
+
+
+_SECTION_CONCRETE_TIPS: dict[str, str] = {
+    "summary": "오늘 일정 중 가장 중요한 일 1가지를 오전 시간대에 먼저 마무리하고, 나머지는 우선순위를 나누어 진행해 보세요.",
+    "personality": "감정이 올라오거나 결정이 흔들릴 때 10분만 산책하거나 메모로 생각을 정리한 뒤 답해 보세요.",
+    "wealth": "이번 달 고정 지출과 변동 지출을 5분만 점검하고, 큰 금액의 결정은 하루 이상 숙고한 뒤 확정하세요.",
+    "career": "지금 맡은 일에서 나만의 강점이 드러나는 핵심 과제 1가지를 정해 이번 주 대표 결과물로 완성해 보세요.",
+    "love": "가까운 사람에게 고마웠던 점 1가지를 오늘 먼저 표현하고, 서운한 일은 미루지 말고 부드럽게 대화를 열어 보세요.",
+    "relationships": "중요한 협업이나 약속은 구두로만 넘기지 말고 역할과 일정을 짧게 문자로 공유해 오해를 미리 줄여 보세요.",
+    "daeun_flow": "향후 1~2년 안에 이루고 싶은 핵심 목표 1가지를 종이에 적고, 이번 달에 실행할 첫 단계를 바로 시작하세요.",
+    "saeun_year": "② 오늘·12개월 월운 탭에서 컨디션이 좋은 달을 미리 표시해 두고, 중요한 계약과 결정은 그 시기에 배치하세요.",
+    "health": "오늘 밤 취침 시간을 30분만 앞당기고, 따뜻한 물 한 잔과 가벼운 스트레칭으로 몸의 긴장을 풀어 주세요.",
+    "advice": "오늘 책상이나 자주 쓰는 물건에 나에게 맞는 포인트를 더하고, 무리한 일정 1가지를 덜어내는 것부터 시작해 보세요.",
+}
+
+
+def _strip_label_prefix(text: str) -> str:
+    """'강점: ...', '올해 컨디션 주의: ...' 같은 앞 라벨을 떼고 핵심 본문만 추출."""
+    if ":" in text[:20]:
+        return text.split(":", 1)[1].strip()
+    return text.strip()
+
+
+def _is_duplicate_text(candidate: str, seen_texts: list[str]) -> bool:
+    """정규화 부분일치 + 단어 집합 유사도(55% 이상)로 본문·bullet·실천팁 간 반복 문장 정밀 차단."""
+    core = _strip_label_prefix(candidate)
+    norm_c = re.sub(r"[^가-힣A-Za-z0-9]", "", core)
+    if len(norm_c) < 6:
+        return False
+    tokens_c = set(re.findall(r"[가-힣A-Za-z0-9]{2,}", core))
+    for prev in seen_texts:
+        norm_p = re.sub(r"[^가-힣A-Za-z0-9]", "", prev)
+        if not norm_p:
+            continue
+        # 앞부분 일치 또는 포함 관계
+        if norm_c[:28] == norm_p[:28] or (len(norm_c) >= 16 and norm_c in norm_p) or (len(norm_p) >= 16 and norm_p in norm_c):
+            return True
+        if tokens_c:
+            tokens_p = set(re.findall(r"[가-힣A-Za-z0-9]{2,}", prev))
+            if tokens_p:
+                overlap = len(tokens_c & tokens_p) / min(len(tokens_c), len(tokens_p))
+                if overlap >= 0.58:
+                    return True
+    return False
+
+
+def _has_broken_orphan_particle(sentence: str) -> bool:
+    """한자 탈락 등으로 문장 중간에 주어가 빠진 조사 덩어리('으로 는', '에는 ')가 남았는지 검출."""
+    if re.match(r"^(?:은|는|이|가|을|를|에|에서|에는|에서는|의|와|과|로|으로)\s+", sentence):
+        return True
+    if re.search(r"\s(?:은|는|을|를|에는|에서는)\s+", sentence):
+        return True
+    return False
+
+
+def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True) -> None:
+    """tone-softening-rules.md 1~10번 규칙을 10개 리포트 섹션 전체에 일괄 적용."""
+    seen_texts: list[str] = []
+    explained_terms: set[str] = set()
+
+    for sec in sections:
+        sec_id = sec.get("id", "")
+        if not sec.get("plain_basis"):
+            sec["plain_basis"] = _PLAIN_BASIS_MAP.get(sec_id, ["명리 분석 기준"])
+        sec["headline"] = _polish_tone_text(sec.get("headline", ""))
+
+        # 1·2·3·5·8·9번 정제 + 6번 전문용어 첫 등장 설명
+        raw_content = _polish_tone_text(sec.get("content", ""))
+        if is_modern:
+            raw_content = _annotate_first_terms(raw_content, explained_terms)
+
+        # 7번: 섹션 간·내부 중복 문장 제거 + 주어 탈락 파손 문장 필터링
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_content) if s.strip()]
+        dedup_sents: list[str] = []
+        for s in sents:
+            if is_modern and _has_broken_orphan_particle(s):
+                continue
+            if not _is_duplicate_text(s, seen_texts):
+                seen_texts.append(_strip_label_prefix(s))
+                dedup_sents.append(s)
+        if not dedup_sents and raw_content:
+            clean_fallback = [s for s in sents if not (is_modern and _has_broken_orphan_particle(s))]
+            dedup_sents = clean_fallback[:2] if clean_fallback else [_SECTION_CONCRETE_TIPS.get(sec_id, raw_content)]
+
+        # 10번: 65자 초과 긴 문장 분리 + 문단 길이 3~4문장 제한
+        if is_modern:
+            dedup_sents = _split_long_korean_sentences(dedup_sents, max_len=65)
+            # 5번: 건강 섹션 마지막 고지 문장 확보
+            if sec_id == "health":
+                dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
+                dedup_sents = dedup_sents[:3]
+                dedup_sents.append(HEALTH_DISCLAIMER_LINE)
+            else:
+                dedup_sents = dedup_sents[:4]
+                # 4번: 겁주는 문장으로 끝나면 대처법 부착 (최대 4문장 유지)
+                if dedup_sents:
+                    last = dedup_sents[-1]
+                    if any(k in last for k in _NEGATIVE_END_KEYWORDS) and not any(c in last for c in _COPING_CUES):
+                        if len(dedup_sents) >= 4:
+                            dedup_sents = dedup_sents[:3]
+                        dedup_sents = _ensure_coping_ending(dedup_sents)
+        sec["content"] = " ".join(dedup_sents)
+
+        # 7번: bullet은 본문 복사 금지 + 짧고 중복 없는 핵심만
+        new_hl: list[str] = []
+        for h in sec.get("highlights", []):
+            hp = _polish_tone_text(h)
+            if not hp or (is_modern and _has_broken_orphan_particle(_strip_label_prefix(hp))):
+                continue
+            if _is_duplicate_text(hp, seen_texts):
+                continue
+            seen_texts.append(_strip_label_prefix(hp))
+            new_hl.append(hp)
+        sec["highlights"] = new_hl[:3]
+
+        # 7번 + 구체 행동 팁: bullet/본문과 겹치면 섹션별 맞춤 구체 행동으로 교체 (템플릿 문구 완전 제거)
+        tip = _polish_tone_text(sec.get("action_tip", ""))
+        if not tip or _is_duplicate_text(tip, seen_texts) or (is_modern and _has_broken_orphan_particle(tip)):
+            tip = _SECTION_CONCRETE_TIPS.get(sec_id, "오늘 일정에서 가장 중요한 한 가지를 정해 집중해 보세요.")
+        seen_texts.append(_strip_label_prefix(tip))
+        sec["action_tip"] = tip
+
+
+def _format_cards_compact(cards: list[dict[str, Any]]) -> str:
+    """1~18권 매칭 지식 카드를 핵심 위주 1줄 압축 포맷으로 변환해 Gemini 응답 속도·안정성 확보."""
+    trimmed = cards[:45]
+    lines = [f"[매칭 사주 지식 카드 핵심 {len(trimmed)}장 (전체 {len(cards)}장 중 1~18권 균형 선별)]"]
+    for i, c in enumerate(trimmed, 1):
+        tk = c.get("target_key", "")
+        cond = c.get("condition", "없음")
+        core = str(c.get("core_meaning", "")).replace("\n", " ").strip()[:95]
+        adv = str(c.get("modern_advice", "")).replace("\n", " ").strip()[:60]
+        cond_tag = f"({cond})" if cond and cond != "없음" else ""
+        lines.append(f"{i}. [{tk}{cond_tag}] {core} / 조언: {adv}")
+    return "\n".join(lines)
+
+
+def _generate_gemini_interpretation(
+    saju_data: dict[str, Any],
+    cards: list[dict[str, Any]],
+    api_key: str,
+    tone: str = "modern",
+) -> dict[str, Any]:
+    """Gemini API로 프리미엄 대시보드 + 고사양/저사양 매뉴얼 + Citation 근거 + 10개 심층 섹션 생성."""
+    timing = _find_current_daeun_and_saeun(saju_data)
+    compact_saju = _compact_saju_summary(saju_data)
+    cards_text = _format_cards_compact(cards)
+    matched_cases = KB.match_case_studies(extract_keys_from_saju(saju_data), limit=2)
+    cases_text = format_case_studies_for_prompt(matched_cases)
+
+    if tone == "expert":
+        tone_instruction = (
+            "풀이 톤은 [정통 명리 전문가 모드]로 작성하십시오. "
+            "천간·지지·지장간 사령·통근·투출·합충파형해·십성 상호작용 등 명리학적 원리와 구조를 명확히 짚어주며, "
+            "매칭된 지식 카드의 핵심 명리 규칙을 논리적으로 연결해 해설하십시오."
+        )
+    else:
+        tone_instruction = (
+            "풀이 톤은 [쉬운 현대 라이프 코칭 모드]로 작성하세요. "
+            "본문(content)·제목(headline)·하이라이트(highlights)·실천팁(action_tip)에서는 "
+            "괄호 한자나 사주 전문용어(예: 인오 반합, 일지, 시지, 午卯破, 겁재·비견, 천주귀인, 양차살, 건록 등)를 직접 쓰지 말고, "
+            "반드시 일반인이 단번에 이해할 수 있는 자연스러운 일상 한국어 의미로 풀어서 서술하세요. "
+            "(예: '천주귀인' → '먹을 복과 실질적 도움을 주는 귀인', '시지 파·양차살' → '자식이나 아랫사람과의 관계에서 사소한 오해와 입장 차이로 균열이 생길 수 있는 흐름'). "
+            "명리학 원문 용어는 오직 각 섹션의 basis 배열(근거 배지)에만 표기하세요.\n\n"
+            f"{TONE_SOFTENING_RULES_BLOCK}"
+        )
+
+    system_prompt = (
+        "당신은 정통 자평명리학 기반의 프리미엄 사주 컨설턴트입니다. "
+        "제공된 만세력 데이터(원국·오행·오행장기/한열체질·합충파형해·현재 대운·올해 세운)와 사주 지식 카드를 깊이 있게 종합하여, "
+        "유료 프리미엄 리포트 수준의 입체적인 10개 섹션 풀이를 작성하세요. "
+        "특히 대운(⑦)·세운(⑧)·건강 체질(⑨) 섹션에서는 오행-오장(간·심·위·폐·신) 과다/부족, 출생 계절·시간대 한열 체질, "
+        "현재 대운의 상·하반기 7:3 배분 원리(앞 5년 천간 70%·지지 30% vs 뒤 5년 천간 30%·지지 70%, 현재 몇 년 차인지 명시), "
+        "그리고 현재 대운·올해 세운 오행이 체질·장기 균형에 미치는 조후 영향을 반드시 종합 판단해 반영하세요. "
+        f"{tone_instruction}\n"
+        "근거 없는 미신·공포 조장은 배제하고 반드시 지정된 JSON 스키마로만 응답하세요."
+    )
+    user_prompt = f"""아래 만세력 데이터와 매칭된 지식 카드를 바탕으로 프리미엄 사주 리포트를 작성해 주세요.
+
+[만세력 데이터]
+{json.dumps(compact_saju, ensure_ascii=False, indent=2)}
+
+{cards_text}
+
+{cases_text}
+
+[출력 JSON 스키마]
+{{
+  "persona": {{
+    "title": "사주를 상징하는 인상적인 1줄 페르소나 타이틀 (20자 내외)",
+    "subtitle": "원국의 핵심 특징을 담은 부제 (45자 내외)",
+    "keywords": ["핵심키워드1", "핵심키워드2", "핵심키워드3", "핵심키워드4", "핵심키워드5"]
+  }},
+  "power_modes": {{
+    "high_spec": {{
+      "title": "나의 고사양 모드 (최고의 성과가 날 때)",
+      "trigger": "강점이 극대화되는 환경·조건 (1문장)",
+      "traits": ["고사양 발현 특징 1", "고사양 발현 특징 2", "고사양 발현 특징 3"]
+    }},
+    "low_spec": {{
+      "title": "나의 저사양 모드 (에너지가 방전될 때)",
+      "trigger": "스트레스·실수가 터지는 함정 조건 (1문장)",
+      "traits": ["저사양 경고 신호 1", "저사양 경고 신호 2", "즉시 리셋 해법"]
+    }}
+  }},
+  "scores": [
+    {{"label": "성격·추진력", "score": 85, "comment": "15~25자 핵심 근거"}},
+    {{"label": "재물·자산", "score": 78, "comment": "15~25자 핵심 근거"}},
+    {{"label": "직업·성취", "score": 88, "comment": "15~25자 핵심 근거"}},
+    {{"label": "연애·배우자", "score": 74, "comment": "15~25자 핵심 근거"}},
+    {{"label": "대인·귀인", "score": 80, "comment": "15~25자 핵심 근거"}},
+    {{"label": "건강·컨디션", "score": 72, "comment": "15~25자 핵심 근거"}}
+  ],
+  "lucky_profile": {{
+    "color": "부족/용신 오행을 보완하는 추천 색상과 이유 (간결히)",
+    "space": "운기를 살리는 추천 환경/활동 공간",
+    "habit": "사주 균형을 맞추는 핵심 개운 습관",
+    "avoid": "반드시 경계해야 할 습관/선택 패턴"
+  }},
+  "sections": [
+    {{"id": "summary", "group": "core", "number": "①", "title": "사주 총평 & 원국 핵심 구조", "headline": "한 줄 핵심 요약", "basis": ["근거1(예: 일주/오행)", "근거2(예: 합충/통근)"], "content": "3~4문장 깊이 있는 해석", "highlights": ["핵심1", "핵심2", "핵심3"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "personality", "group": "core", "number": "②", "title": "타고난 기질과 내면 심리", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "겉성격·속마음·스트레스 패턴(원국 암합이 있으면 감추어진 진짜 성향·욕구 포함) 3~4문장", "highlights": ["강점1", "강점2", "주의1"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "wealth", "group": "career", "number": "③", "title": "재물운과 자산 관리 전략", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "수입 구조·재물 누수·투자 성향 3~4문장", "highlights": ["재물강점", "주의포인트", "추천전략"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "career", "group": "career", "number": "④", "title": "직업 적성과 사회적 성공 공식", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "추천 직무 TOP3·조직형 vs 독립형 3~4문장", "highlights": ["추천직무1", "추천직무2", "성공열쇠"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "love", "group": "relation", "number": "⑤", "title": "연애 스타일과 배우자·결혼운", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "연애 패턴·어울리는 파트너·유지법 3~4문장", "highlights": ["연애강점", "이상적파트너", "관계주의점"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "relationships", "group": "relation", "number": "⑥", "title": "대인관계·귀인운과 갈등 포인트", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "귀인 유형·협업 스타일·갈등 예방 3~4문장", "highlights": ["귀인유형", "협업강점", "갈등주의"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "daeun_flow", "group": "timing", "number": "⑦", "title": "현재 대운(10년) 상·하반기 흐름과 인생 전환기", "headline": "한 줄 핵심 요약", "basis": ["현재대운간지·상하반기단계", "천간/지지십성작용"], "content": "현재 대운이 상반기(앞 5년 천간 70%·지지 30%)인지 하반기(뒤 5년 천간 30%·지지 70%)인지 명시하고, 앞 5년과 뒤 5년의 흐름 차이 및 전략 3~4문장", "highlights": ["상반기(앞5년·천간주도)포인트", "하반기(뒤5년·지지주도)포인트", "현재시점핵심전략"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "saeun_year", "group": "timing", "number": "⑧", "title": "올해({timing['current_year']}년) 세운과 상·하반기 전략", "headline": "한 줄 핵심 요약", "basis": ["올해세운간지", "십성작용"], "content": "올해 세운 작용·상하반기 행동 포커스 3~4문장", "highlights": ["올해핵심키워드", "상반기포커스", "하반기포커스"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "health", "group": "health", "number": "⑨", "title": "건강 체질과 컨디션 관리", "headline": "한 줄 핵심 요약", "basis": ["오행과다/부족", "합충근거"], "content": "오행 기반 체질·취약 부위·회복 루틴 3~4문장", "highlights": ["체질특징", "취약포인트", "추천루틴"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "advice", "group": "health", "number": "⑩", "title": "맞춤형 개운 액션 플랜", "headline": "한 줄 핵심 요약", "basis": ["핵심용신/보완오행"], "content": "직장·재무·관계 개운 전략 3~4문장", "highlights": ["액션1(직장)", "액션2(재무)", "액션3(관계)"], "action_tip": "오늘 당장 시작할 1가지 행동"}}
+  ]
+}}
+"""
+
+    raw_text, used_model = _call_gemini(system_prompt, user_prompt, api_key, json_mode=True, temperature=0.75)
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    parsed = json.loads(cleaned)
+    sections = parsed.get("sections", [])
+    if len(sections) < 5:
+        raise ValueError("Gemini 응답 섹션 수가 부족합니다.")
+
+    # Gemini 응답에도 tone-softening-rules.md (10대 규칙) 후처리 보장
+    is_modern = (tone != "expert")
+    _postprocess_sections(sections, is_modern=is_modern)
+
+    persona = parsed.get("persona", {})
+    if is_modern and isinstance(persona, dict):
+        persona["title"] = _polish_tone_text(persona.get("title", ""))
+        persona["subtitle"] = _polish_tone_text(persona.get("subtitle", ""))
+
+    scores = parsed.get("scores", [])
+    if isinstance(scores, list):
+        for sc in scores:
+            if isinstance(sc, dict):
+                sc["comment"] = _polish_tone_text(sc.get("comment", ""))
+                if int(sc.get("score", 80) or 80) < 75 and not sc.get("boost_tip"):
+                    sc["boost_tip"] = "무리하게 서두르기보다 작은 루틴부터 차근차근 쌓아가면 흐름이 안정적으로 올라옵니다."
+
+    lucky_profile = parsed.get("lucky_profile", {})
+    if is_modern and isinstance(lucky_profile, dict):
+        for k in ("color", "space", "habit", "avoid"):
+            if lucky_profile.get(k):
+                lucky_profile[k] = _polish_tone_text(lucky_profile[k])
+
+    closing_tips = [s.get("action_tip", "") for s in sections if s.get("id") in ("saeun_year", "wealth", "health") and s.get("action_tip")]
+    closing_summary = parsed.get("closing_summary") or {
+        "title": f"{timing['current_year']}년 핵심 조언 3가지",
+        "tips": closing_tips[:3],
+    }
+
+    return {
+        "mode": "gemini",
+        "tone": tone,
+        "model": used_model,
+        "notice": None,
+        "matched_card_count": len(cards),
+        "matched_cards": [
+            {
+                "id": c.get("id"),
+                "category": c.get("category"),
+                "target_key": c.get("target_key"),
+                "condition": c.get("condition"),
+            }
+            for c in cards
+        ],
+        "persona": persona,
+        "power_modes": parsed.get("power_modes", {}),
+        "scores": scores,
+        "lucky_profile": lucky_profile,
+        "timing": timing,
+        "sections": sections,
+        "closing_summary": closing_summary,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+@app.get("/", response_class=HTMLResponse)
+async def serve_index() -> HTMLResponse:
+    """메인 SPA HTML 페이지 제공."""
+    if not INDEX_HTML_PATH.exists():
+        raise HTTPException(status_code=500, detail="index.html 파일을 찾을 수 없습니다.")
+    return HTMLResponse(content=INDEX_HTML_PATH.read_text(encoding="utf-8"))
+
+
+@app.get("/app.js", response_class=PlainTextResponse)
+async def serve_app_js() -> PlainTextResponse:
+    """프론트엔드 로직 스크립트 제공."""
+    js_path = APP_DIR / "app.js"
+    if not js_path.exists():
+        raise HTTPException(status_code=404, detail="app.js 파일을 찾을 수 없습니다.")
+    return PlainTextResponse(content=js_path.read_text(encoding="utf-8"), media_type="application/javascript")
+
+
+@app.get("/api/health")
+async def health_check() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "gemini_configured": bool(_get_gemini_api_key()),
+        "knowledge_cards": len(KB.cards),
+        "loaded_books": KB.loaded_books,
+        "case_studies": len(KB.case_studies),
+    }
+
+
+@app.get("/api/cities")
+async def api_list_cities() -> dict[str, Any]:
+    """전국 162개 시군구 경도 목록(진태양시 보정용) 반환."""
+    from python_src.korea_longitude import KOREA_CITY_LONGITUDE
+    return {
+        "count": len(KOREA_CITY_LONGITUDE),
+        "cities": [
+            {"name": name, "longitude": lon, "offset_min": round((lon - 135.0) * 4.0)}
+            for name, lon in KOREA_CITY_LONGITUDE.items()
+        ],
+    }
+
+
+@app.post("/api/manseryeok")
+@app.post("/api/saju")
+async def api_calculate_manseryeok(req: SajuRequest) -> dict[str, Any]:
+    """1단계: 생년월일시와 성별을 받아 전통 만세력 JSON을 즉시 반환."""
+    is_lunar = req.calendar_type in ("lunar", "lunar_leap")
+    is_leap_month = req.calendar_type == "lunar_leap"
+
+    if not is_lunar:
+        try:
+            datetime.date(req.year, req.month, req.day)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"유효하지 않은 양력 날짜입니다: {exc}") from exc
+
+    calc_hour = 12 if req.unknown_time else (req.hour if req.hour is not None else 12)
+    calc_minute = 0 if req.unknown_time else (req.minute if req.minute is not None else 0)
+    calc_city = None if req.unknown_time else (req.birth_city.strip() or None)
+    calc_eot = False if req.unknown_time else req.apply_eot
+
+    try:
+        result = calculate_saju(
+            year=req.year,
+            month=req.month,
+            day=req.day,
+            hour=calc_hour,
+            minute=calc_minute,
+            gender=req.gender,
+            is_lunar=is_lunar,
+            is_leap_month=is_leap_month,
+            daeun_count=req.daeun_count,
+            use_yajasi=req.use_yajasi,
+            apply_dst=req.apply_dst,
+            birth_city=calc_city,
+            apply_eot=calc_eot,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"만세력 계산 중 오류가 발생했습니다: {exc}") from exc
+
+    s_in = result["input"]["solar"]
+    phase = getlunarfirst(s_in["year"], s_in["month"], s_in["day"])
+    result["lunar_phases"] = {
+        "start_new_moon": phase.start_new_moon.to_dict(),
+        "full_moon": phase.full_moon.to_dict(),
+        "next_new_moon": phase.next_new_moon.to_dict(),
+    }
+
+    actual_lunar = result["input"]["lunar"]
+    leap_warning: str | None = None
+    if is_leap_month and not actual_lunar["is_leap_month"]:
+        leap_warning = f"{req.year}년 음력 {req.month}월은 윤달이 없어 평달 기준으로 계산되었습니다."
+
+    result["input"]["name"] = req.name.strip()
+    result["input"]["calendar_type"] = req.calendar_type
+    result["input"]["unknown_time"] = req.unknown_time
+    if leap_warning:
+        result["input"]["warning"] = leap_warning
+
+    if req.unknown_time:
+        result["input"]["solar"]["hour"] = None
+        result["input"]["solar"]["minute"] = None
+        result["pillars"]["hour"] = {
+            "unknown": True,
+            "ganji": "미상",
+            "ganji_kr": "미상",
+            "gan": "?",
+            "ji": "?",
+            "gan_kr": "미상",
+            "ji_kr": "미상",
+            "gan_idx": None,
+            "ji_idx": None,
+            "oh": {
+                "gan": {"element": "미상", "polarity": "", "label": "미상"},
+                "ji": {"element": "미상", "polarity": "", "label": "미상"},
+            },
+            "sipsung": {"gan": "-", "ji": "-"},
+            "jijanggan": {"stems": ["-", "-", "-"], "dominant_index": None, "dominant_stem": "-"},
+            "un12": "-",
+            "sinsal12": {"by_year": "-", "by_day": "-"},
+            "hap_chung_pa_hyung_hae": {},
+        }
+        oh_counts = {"木": 0, "火": 0, "土": 0, "金": 0, "水": 0}
+        for key in ("year", "month", "day"):
+            oh_counts[result["pillars"][key]["oh"]["gan"]["element"]] += 1
+            oh_counts[result["pillars"][key]["oh"]["ji"]["element"]] += 1
+        result["oh_summary"] = oh_counts
+        result["sipsung_summary"]["hour"] = {"gan": "-", "ji": "-"}
+        result["extra"]["muyng_goong"] = None
+        result["extra"]["muyng_goong_kr"] = None
+
+    _attach_daeun_oh(result)
+    result["cheongan_hap_summary"] = _compute_cheongan_hap(result, req.unknown_time)
+    result["samhap_summary"] = _compute_samhap(result, req.unknown_time)
+    result["amhap_summary"] = _compute_amhap(result, req.unknown_time)
+    result["special_adjacency_summary"] = _compute_special_adjacency(result, req.unknown_time)
+    result["hap_chung_pa_hyung_hae_summary"] = _compute_hcp_relations(result, req.unknown_time)
+    result["tonggeun_summary"] = _compute_tonggeun(result, req.unknown_time)
+    result["tuchul_summary"] = _compute_tuchul(result, req.unknown_time)
+    result["sipsung_profile"] = _compute_sipsung_and_yukchin_profile(result, req.unknown_time)
+    result["saeun_80"] = _compute_saeun_80(result)
+    result["constitution_summary"] = _compute_constitution_health_profile(result, req.unknown_time)
+    result["extended_shinsal"] = _compute_extended_shinsal(result, req.unknown_time)
+    result["gyeokguk_summary"] = _compute_gyeokguk_profile(result, req.unknown_time)
+    return result
+
+
+@app.post("/api/interpret")
+async def api_interpret_saju(req: InterpretRequest) -> dict[str, Any]:
+    """2단계: 18권 로컬 지식 DB 즉시 정밀 풀이(기본) 또는 Gemini AI 심층 풀이 생성."""
+    try:
+        _, selected_cards = _select_interpretation_cards(req.saju_data)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"만세력 데이터 분석 오류: {exc}") from exc
+
+    if req.engine_mode == "local":
+        return _build_local_fallback_interpretation(
+            req.saju_data,
+            selected_cards,
+            notice=None,
+            tone=req.tone,
+        )
+
+    api_key = _get_gemini_api_key()
+    if not api_key:
+        return _build_local_fallback_interpretation(
+            req.saju_data,
+            selected_cards,
+            notice="GEMINI_API_KEY가 미설정되어 18권 로컬 정밀 지식 DB 리포트로 표시 중입니다.",
+            tone=req.tone,
+        )
+
+    try:
+        return _generate_gemini_interpretation(req.saju_data, selected_cards, api_key, tone=req.tone)
+    except Exception as exc:
+        return _build_local_fallback_interpretation(
+            req.saju_data,
+            selected_cards,
+            notice=f"Gemini API 일시 오류({type(exc).__name__})로 18권 로컬 정밀 지식 DB 리포트로 자동 전환되었습니다.",
+            tone=req.tone,
+        )
+
+
+@app.post("/api/today-and-monthly")
+async def api_today_and_monthly(req: TodayMonthlyRequest) -> dict[str, Any]:
+    """오늘의 일진 운세 + 올해 12개월 월운 그래프 + 인생 10년 대운 점수 타임라인."""
+    try:
+        today = compute_today_fortune(req.saju_data)
+        monthly = compute_monthly_fortune(req.saju_data, year=req.year)
+        daeun_timeline = compute_daeun_timeline(req.saju_data)
+        four_luck_layers = _find_current_daeun_and_saeun(req.saju_data)
+        return {
+            "today": today,
+            "monthly": monthly,
+            "daeun_timeline": daeun_timeline,
+            "four_luck_layers": four_luck_layers,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"시계열 운세 계산 오류: {exc}") from exc
+
+
+@app.post("/api/chat")
+async def api_saju_chat(req: ChatRequest) -> dict[str, Any]:
+    """내 사주 원국·대운·세운·지식카드를 컨텍스트로 고정한 1:1 AI 사주 상담 챗봇."""
+    _, base_selected_cards = _select_interpretation_cards(req.saju_data)
+    matched_topics, domain_cards = _select_chat_domain_cards(req.saju_data, req.message)
+    # 질문 주제에 맞는 제5부(16~26장) 사항별 카드를 최우선 배치
+    selected_cards: list[dict[str, Any]] = []
+    seen_chat_ids: set[str] = set()
+    for c in domain_cards + base_selected_cards:
+        cid = c.get("id") or f"{c.get('target_key')}_{c.get('condition')}"
+        if cid not in seen_chat_ids:
+            seen_chat_ids.add(cid)
+            selected_cards.append(c)
+
+    api_key = _get_gemini_api_key()
+    if not api_key:
+        return {
+            "reply": "GEMINI_API_KEY가 설정되지 않아 AI 챗봇 응답을 생성할 수 없습니다. config.env에 키를 설정해 주세요.",
+            "model": "none",
+            "basis_keys": [c["target_key"] for c in selected_cards[:5]],
+            "matched_topics": matched_topics,
+        }
+
+    compact = _compact_saju_summary(req.saju_data)
+    cards_text = format_cards_for_prompt(selected_cards[:16])
+    chat_cases = KB.match_case_studies(extract_keys_from_saju(req.saju_data), limit=2)
+    chat_cases_text = format_case_studies_for_prompt(chat_cases)
+    tone_note = (
+        "명리학 용어(천간·지지·통근·합충·십성)를 명확히 근거로 들어 전문적으로 설명하세요."
+        if req.tone == "expert"
+        else f"쉬운 현대어와 구체적 행동 조언 중심으로 친절하게 설명하세요.\n\n{TONE_SOFTENING_RULES_BLOCK}"
+    )
+    system_prompt = (
+        "당신은 사용자의 실제 만세력 원국과 정통 사주 지식 카드를 바탕으로 답변하는 1:1 전담 사주 상담사입니다. "
+        f"{tone_note}\n"
+        "대운·시기 관련 질문에는 현재 대운의 상·하반기 7:3 배분 원리(앞 5년 천간 70%·지지 30%, 뒤 5년 천간 30%·지지 70%)와 현재 연차를 함께 반영해 답하세요. "
+        "근거 없는 공포 조장은 피하고, 답변은 4~7문장 내외로 명쾌하고 실용적으로 작성하세요. "
+        + (
+            "마지막 줄에 `[참고 명리 근거: ...]` 형식으로 활용한 원국·십성·합충 근거를 짧게 덧붙이세요."
+            if req.tone == "expert"
+            else "내부 태그나 어려운 한자·명리 용어는 쓰지 말고 쉬운 말로만 답하세요."
+        )
+    )
+
+    history_lines = []
+    for h in req.history[-8:]:
+        role_label = "사용자" if h.role == "user" else "상담사"
+        history_lines.append(f"{role_label}: {h.content}")
+    history_block = "\n".join(history_lines) if history_lines else "(첫 질문)"
+
+    user_prompt = f"""[사용자 만세력 데이터]
+{json.dumps(compact, ensure_ascii=False, indent=2)}
+
+{cards_text}
+
+{chat_cases_text}
+
+[이전 대화]
+{history_block}
+
+[현재 사용자 질문]
+{req.message}
+"""
+    try:
+        reply_text, used_model = _call_gemini(system_prompt, user_prompt, api_key, json_mode=False, temperature=0.7)
+        final_reply = _polish_tone_text(reply_text.strip()) if req.tone != "expert" else reply_text.strip()
+        return {
+            "reply": final_reply,
+            "model": used_model,
+            "basis_keys": list(dict.fromkeys(c["target_key"] for c in selected_cards[:8])),
+            "matched_topics": matched_topics,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AI 상담 응답 오류: {exc}") from exc
+
+
+@app.post("/api/compatibility")
+async def api_compatibility(req: CompatibilityRequest) -> dict[str, Any]:
+    """2인 궁합 (연인·배우자 / 직장·동업 모드): 정량 점수 + AI 심층 궁합 리포트."""
+    saju_a = await api_calculate_manseryeok(req.person_a)
+    saju_b = await api_calculate_manseryeok(req.person_b)
+    metrics = compute_compatibility(saju_a, saju_b, relation_type=req.relation_type)
+
+    name_a = saju_a["input"].get("name") or "A님"
+    name_b = saju_b["input"].get("name") or "B님"
+
+    api_key = _get_gemini_api_key()
+    ai_report: dict[str, Any] | None = None
+    model_used = "local_metrics"
+
+    if api_key:
+        rel_label = "직장·동업·비즈니스 파트너 궁합" if req.relation_type == "business" else "연인·배우자 애정 궁합"
+        system_prompt = (
+            f"당신은 정통 자평명리학 기반의 {rel_label} 전문가입니다. "
+            "두 사람의 만세력 원국과 정량 궁합 분석 결과를 토대로 실전적이고 따뜻한 궁합 리포트를 JSON으로 작성하세요.\n\n"
+            f"{TONE_SOFTENING_RULES_BLOCK}"
+        )
+        if req.relation_type == "business":
+            section_spec = """[
+    {"title": "비즈니스 시너지 총평", "content": "3~4문장"},
+    {"title": "최적 역할 분담 (A vs B)", "content": "3~4문장"},
+    {"title": "의사결정·계약 시 갈등 예방 원칙", "content": "3~4문장"},
+    {"title": "함께 성과를 키우는 실전 협업 팁", "content": "3~4문장"}
+  ]"""
+        else:
+            section_spec = """[
+    {"title": "두 사람의 인연과 애정 총평", "content": "3~4문장"},
+    {"title": "서로 끌리는 매력과 보완 포인트", "content": "3~4문장"},
+    {"title": "갈등이 생기기 쉬운 지점과 화해법", "content": "3~4문장"},
+    {"title": "오래 행복하게 유지하는 관계 가이드", "content": "3~4문장"}
+  ]"""
+        compat_cards = _select_compatibility_cards(saju_a, saju_b, req.relation_type)
+        compat_cards_text = format_cards_for_prompt(compat_cards) if compat_cards else ""
+        compat_cases = KB.match_case_studies(
+            extract_keys_from_saju(saju_a) + extract_keys_from_saju(saju_b) + ["궁합"],
+            case_type_prefix="궁합_",
+            limit=3,
+        )
+        compat_cases_text = format_case_studies_for_prompt(compat_cases)
+        user_prompt = f"""[A ({name_a})]
+{json.dumps(_compact_saju_summary(saju_a), ensure_ascii=False)}
+
+[B ({name_b})]
+{json.dumps(_compact_saju_summary(saju_b), ensure_ascii=False)}
+
+[정량 궁합 분석]
+{json.dumps(metrics, ensure_ascii=False)}
+
+{compat_cards_text}
+
+{compat_cases_text}
+
+[출력 JSON 스키마]
+{{
+  "headline": "두 사람의 궁합을 한 줄로 요약 (25자 내외)",
+  "sections": {section_spec}
+}}
+"""
+        try:
+            raw_text, model_used = _call_gemini(system_prompt, user_prompt, api_key, json_mode=True, temperature=0.75)
+            ai_report = json.loads(raw_text)
+        except Exception:
+            ai_report = None
+
+    if not ai_report:
+        ai_report = {
+            "headline": f"{name_a}과(와) {name_b}의 종합 궁합 {metrics['overall_score']}점",
+            "sections": [
+                {"title": "핵심 상호작용", "content": " ".join(metrics["core_notes"])},
+                {"title": "오행 보완 포인트", "content": " ".join(metrics["complement_notes"])},
+            ],
+        }
+
+    # 궁합 리포트에도 tone-softening-rules.md 후처리 적용
+    if isinstance(ai_report, dict):
+        if ai_report.get("headline"):
+            ai_report["headline"] = _polish_tone_text(ai_report["headline"])
+        for sec in ai_report.get("sections", []):
+            if isinstance(sec, dict) and sec.get("content"):
+                sec["content"] = _polish_tone_text(sec["content"])
+
+    return {
+        "person_a": {
+            "name": name_a,
+            "gender": saju_a["input"]["gender"],
+            "pillars_text": " ".join(saju_a["pillars"][k]["ganji"] for k in ("year", "month", "day", "hour")),
+            "oh_summary": saju_a["oh_summary"],
+        },
+        "person_b": {
+            "name": name_b,
+            "gender": saju_b["input"]["gender"],
+            "pillars_text": " ".join(saju_b["pillars"][k]["ganji"] for k in ("year", "month", "day", "hour")),
+            "oh_summary": saju_b["oh_summary"],
+        },
+        "metrics": metrics,
+        "model": model_used,
+        "report": ai_report,
+    }
+
+
+@app.post("/api/auspicious-dates")
+async def api_auspicious_dates(req: AuspiciousRequest) -> dict[str, Any]:
+    """주요 결정 택일·타이밍 시뮬레이터 (향후 7~90일 스캔)."""
+    try:
+        start_dt = (
+            datetime.date.fromisoformat(req.start_date)
+            if req.start_date
+            else datetime.date.today()
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"유효하지 않은 시작 날짜입니다: {exc}") from exc
+
+    try:
+        return compute_auspicious_dates(
+            req.saju_data,
+            start_date=start_dt,
+            days=req.days,
+            purpose=req.purpose,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"택일 계산 오류: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------
+# 타로점 · 주역 64괘 · 기문둔갑 · 대육임 · 심리테스트 3종 API
+# ---------------------------------------------------------------------------
+class TarotRequest(BaseModel):
+    spread: Literal["one", "three", "love"] = Field(default="one")
+    question: str = Field(default="", max_length=200)
+
+
+class IchingRequest(BaseModel):
+    method: Literal["coin", "random", "time"] = Field(default="coin")
+    question: str = Field(default="", max_length=200)
+
+
+class HoraryRequest(BaseModel):
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    month: int | None = Field(default=None, ge=1, le=12)
+    day: int | None = Field(default=None, ge=1, le=31)
+    hour: int | None = Field(default=None, ge=0, le=23)
+    minute: int = Field(default=0, ge=0, le=59)
+    question: str = Field(default="", max_length=200)
+
+
+class PsychScoreRequest(BaseModel):
+    test_id: str = Field(..., min_length=1, max_length=50)
+    answers: list[str] = Field(..., min_length=1, max_length=30)
+
+
+@app.post("/api/tarot")
+async def api_tarot(req: TarotRequest) -> dict[str, Any]:
+    from divination_engine import draw_tarot
+    return draw_tarot(spread=req.spread, question=req.question)
+
+
+@app.post("/api/iching")
+async def api_iching(req: IchingRequest) -> dict[str, Any]:
+    from divination_engine import cast_iching
+    return cast_iching(method=req.method, question=req.question)
+
+
+@app.post("/api/qimen")
+async def api_qimen(req: HoraryRequest) -> dict[str, Any]:
+    from divination_engine import compute_qimen
+    try:
+        return compute_qimen(
+            year=req.year, month=req.month, day=req.day,
+            hour=req.hour, minute=req.minute, question=req.question,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"기문둔갑 포국 오류: {exc}") from exc
+
+
+@app.post("/api/liuren")
+async def api_liuren(req: HoraryRequest) -> dict[str, Any]:
+    from divination_engine import compute_liuren
+    try:
+        return compute_liuren(
+            year=req.year, month=req.month, day=req.day,
+            hour=req.hour, minute=req.minute, question=req.question,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"대육임 포국 오류: {exc}") from exc
+
+
+@app.get("/api/psych/tests")
+async def api_psych_tests() -> dict[str, Any]:
+    from divination_engine import get_psych_tests_meta
+    return {"tests": get_psych_tests_meta()}
+
+
+@app.post("/api/psych/score")
+async def api_psych_score(req: PsychScoreRequest) -> dict[str, Any]:
+    from divination_engine import score_psych_test
+    try:
+        return score_psych_test(req.test_id, req.answers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

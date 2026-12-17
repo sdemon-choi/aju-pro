@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>1권 · 2권 통합 실전 사주풀이 사례 비교 &amp; AI 학습 리포트</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm 15mm 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Malgun Gothic", "맑은 고딕", sans-serif;
+    color: #1e293b;
+    font-size: 9pt;
+    line-height: 1.52;
+    margin: 0;
+  }
+  .cover {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0f766e 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 26px 28px;
+    margin-bottom: 16px;
+  }
+  .cover-eyebrow { font-size: 8.5pt; letter-spacing: 1.2px; color: #99f6e4; font-weight: 700; margin-bottom: 6px; }
+  .cover h1 { margin: 0 0 8px 0; font-size: 19pt; line-height: 1.28; }
+  .cover p { margin: 0; color: #e2e8f0; font-size: 9.2pt; }
+  .pills { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; font-size: 8.2pt; }
+  .pill { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); padding: 3px 10px; border-radius: 999px; }
+  .sec-title {
+    font-size: 12.5pt;
+    color: #0f172a;
+    border-left: 4px solid #0f766e;
+    padding-left: 10px;
+    margin: 16px 0 10px 0;
+    page-break-after: avoid;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 8.2pt; margin-bottom: 10px; }
+  th, td { border: 1px solid #cbd5e1; padding: 5px 7px; vertical-align: top; }
+  th { background: #f1f5f9; text-align: left; font-weight: 700; }
+  .tc { text-align: center; }
+  .page-break { page-break-before: always; }
+  .case-card {
+    border: 1.5px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 11px;
+    background: #ffffff;
+    page-break-inside: avoid;
+  }
+  .case-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
+  .case-no { background: #0f172a; color: #ffffff; font-size: 7.6pt; font-weight: 700; padding: 2px 7px; border-radius: 4px; margin-right: 4px; }
+  .case-type { background: #e0f2fe; color: #0369a1; font-size: 7.5pt; font-weight: 700; padding: 2px 6px; border-radius: 4px; margin-right: 5px; }
+  .case-title { font-size: 9.5pt; color: #0f172a; }
+  .case-meta { font-size: 7.6pt; color: #64748b; margin-bottom: 6px; }
+  .verdict { font-size: 7.6pt; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .v-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .v-learn { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+  .v-note { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+  .ai-rule {
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-left: 4px solid #0f766e;
+    border-radius: 5px;
+    padding: 6px 9px;
+    font-size: 8.2pt;
+    color: #134e4a;
+  }
+  .case-keys { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
+  .dom-tag { font-size: 7.2pt; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <div class="cover">
+    <div class="cover-eyebrow">SAJU CASE-STUDY BENCHMARK &amp; AI LEARNING REPORT · BOOK 01 + BOOK 02</div>
+    <h1>1권 · 2권 통합 실전 사주풀이 사례 비교<br/>&amp; AI 실전 학습 데이터베이스 리포트</h1>
+    <p>1권(알기쉬운 사주유틸리티) 7건과 2권(초보자를 위한 역학 입문) 7건, 총 14건의 책 속 실전 사주풀이 사례를 우리 만세력·사주 프로그램으로 직접 검증·대조하고, AI 풀이·궁합·상담 프롬프트가 실시간으로 참조·학습하도록 통합 구축한 리포트입니다.</p>
+    <div class="pills">
+      <span class="pill">1권 실전 사례: 7건</span>
+      <span class="pill">2권 실전 사례: 7건</span>
+      <span class="pill">총 AI 학습 사례: 14건</span>
+      <span class="pill">통합 지식 카드 DB: 401장</span>
+    </div>
+  </div>
+
+  <h2 class="sec-title">1. 전체 실전 사례 비교 요약 (총 14건)</h2>
+  <table>
+    <thead>
+      <tr><th style="width:7%;" class="tc">서적</th><th style="width:53%;">사례명</th><th style="width:18%;">유형</th><th style="width:22%;" class="tc">비교 판정</th></tr>
+    </thead>
+    <tbody><tr><td class='tc'>1권</td><td><strong>양력 1997년 2월 4일 03:56 남 — 입춘 당일 정밀 세수·월주 경계 모델</strong></td><td>명식·입춘경계</td><td class='tc'>완벽 일치 (100%)</td></tr><tr><td class='tc'>1권</td><td><strong>도화살 실전 검증 (마릴린 먼로·브룩 실즈·최무룡 명식 비교)</strong></td><td>신살_도화살검증</td><td class='tc'>원리 100% 일치</td></tr><tr><td class='tc'>1권</td><td><strong>癸巳 乙卯 庚申 庚辰 — 천간 乙庚합 + 지지 卯申 암합 동시 성립</strong></td><td>합충_암합집착</td><td class='tc'>완벽 일치 (현대적 개운 승화)</td></tr><tr><td class='tc'>1권</td><td><strong>乙卯 戊寅 甲午 癸酉 — 월주(戊寅)·일주(甲午) 4급 선전 사례</strong></td><td>특수배열_선전</td><td class='tc'>완벽 일치 (엔진 구현 완료)</td></tr><tr><td class='tc'>1권</td><td><strong>양력 1981년 7월 1일 유시(18:00) 남 — 午월 庚금이지만 土金 강해 午화·甲목이 반가운 사례</strong></td><td>통근_계절예외</td><td class='tc'>완벽 일치 (정량 수치 증명)</td></tr><tr><td class='tc'>1권</td><td><strong>양력 1988년 8월 19일 인시 — 가을 申월 丙화의 일지 午화·시지 寅목 통근 + 1988 서머타임 검증</strong></td><td>통근_타지지자립</td><td class='tc'>완벽 일치 + 서머타임 정밀 보정</td></tr><tr><td class='tc'>1권</td><td><strong>丙戌 辛卯 戊戌 癸亥 — 30점 지장간 통근 점수 순위 vs 월령 투출 비교</strong></td><td>통근_투출비교</td><td class='tc'>완벽 일치 (알고리즘 직접 구현)</td></tr><tr><td class='tc'>2권</td><td><strong>1957년 윤8월 19일 15:30 여(곤명) — UTC+8:30·서머타임·대운 검증</strong></td><td>명식·표준시·대운</td><td class='tc'>완벽 일치 (100%)</td></tr><tr><td class='tc'>2권</td><td><strong>1943년 음력 3월 2일 오시(12:00) 여(곤명) — 청명 절입일·화(火) 대운 조후</strong></td><td>절기경계·조후대운</td><td class='tc'>완벽 일치 + 심층 보강</td></tr><tr><td class='tc'>2권</td><td><strong>1950년 음력 12월 29일 유시(18:00) 여(곤명) — 입춘 절기 경계 대조</strong></td><td>입춘경계·역행대운</td><td class='tc'>정밀 보정 (입춘 경계 주의 사례)</td></tr><tr><td class='tc'>2권</td><td><strong>戊子일주(남) vs 癸丑일주(여) — 일주 천합지합 천생연분</strong></td><td>궁합_천합지합</td><td class='tc'>완벽 일치 (100%)</td></tr><tr><td class='tc'>2권</td><td><strong>丙申일주 vs 丙申일주 — 동일 일주(복음) 궁합의 양면성</strong></td><td>궁합_동일일주</td><td class='tc'>엔진·AI 학습 반영 완료</td></tr><tr><td class='tc'>2권</td><td><strong>戊子일주 vs 甲午일주 — 일주 천극지충 갈등 사례</strong></td><td>궁합_천극지충</td><td class='tc'>엔진·AI 학습 반영 완료</td></tr><tr><td class='tc'>2권</td><td><strong>庚戌·壬辰·庚辰 괴강 일주 — 강한 추진력과 신왕·신약 분기</strong></td><td>신살_괴강일주</td><td class='tc'>완벽 일치 + 정량 강약 결합</td></tr></tbody>
+  </table>
+
+  <div class="page-break"></div>
+  <h2 class="sec-title">2. 제1권 『알기쉬운 사주유틸리티』 실전 사례 비교 (7건)</h2>
+  
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 1</span>
+                  <span class="case-type">명식·입춘경계</span>
+                  <strong class="case-title">양력 1997년 2월 4일 03:56 남 — 입춘 당일 정밀 세수·월주 경계 모델</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (100%)</span>
+              </div>
+              <div class="case-meta">출처: 제1부 - 명식작성법 · ID: <code>book01_case_01</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>丙子 辛丑 丁丑 壬寅</td>
+                    <td>丙子 辛丑 丁丑 壬寅</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>순행 1대운 (임인·계묘·갑진 순)</td>
+                    <td>순행 1대운 (임인·계묘·갑진 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>양력 1997년이지만 입춘 절입 시각 직전(03:56) 출생이므로 사주명리 정법상 전년도 병자(丙子)년 신축(辛丑)월로 판정. 띠 궁합 같은 미신 대신 일주와 절기 정밀 경계를 최우선으로 강조.</td>
+                    <td>입춘 절입 시각 +30분 한국 표준시 보정을 정밀 판별해 丙子 辛丑 丁丑 壬寅 100% 일치. 추가로 일간 신약(통근 18.4점, 자좌 무통근), 월령 중기 辛(편재) 투출, 丙辛합·丁壬합 합불화, 한습 편중(열조3:한습5) 자동 분석.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 입춘 당일 출생자는 반드시 입춘 절입 시각(한국 표준시 보정 포함) 전후로 연주·월주를 엄밀히 판정하고, 원국 내 천간합은 일간 포함 여부와 지지 통근·방해 극을 따져 합불화로 정교하게 해석한다.
+                <div class="case-keys"><span class="dom-tag">#정화</span> <span class="dom-tag">#천간합</span> <span class="dom-tag">#병신합</span> <span class="dom-tag">#정임합</span> <span class="dom-tag">#대운</span> <span class="dom-tag">#조후</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 2</span>
+                  <span class="case-type">신살_도화살검증</span>
+                  <strong class="case-title">도화살 실전 검증 (마릴린 먼로·브룩 실즈·최무룡 명식 비교)</strong>
+                </div>
+                <span class="verdict v-ok">원리 100% 일치</span>
+              </div>
+              <div class="case-meta">출처: 제2부 - 1. 각종신살 전시장 · ID: <code>book01_case_02</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>도화살(년지·일지 삼합 기준) 부재 또는 비전형 배치</td>
+                    <td>12신살(년지·일지 기준 병행) + 십성(식상·재성)·암합·합충 종합 판정</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>매력·인기로 시대를 풍미한 인물들의 사주에 공식상 도화살이 없거나 다른 구조로 작용하는 경우가 많음. 신살 하나만 보고 매력·바람기·흉사를 단정하는 공식 맹신을 경계해야 함.</td>
+                    <td>우리 프로그램은 도화살(년살)을 참고 신살로 표시하되 단독 단정하지 않고, 식상(표현력)·천간합/암합·월령 투출 등 원국 전체 구조와 결합해 매력·대인운을 입체적으로 풀이.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 도화살·역마살·화개살 등 개별 신살 유무만으로 성격이나 이성운을 단정하지 말고, 반드시 십성(식상·재관)·합충·통근 강약과 종합해 현대적 매력·표현력·대인관계로 해석한다.
+                <div class="case-keys"><span class="dom-tag">#도화살</span> <span class="dom-tag">#십이신살</span> <span class="dom-tag">#상관</span> <span class="dom-tag">#식신</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 3</span>
+                  <span class="case-type">합충_암합집착</span>
+                  <strong class="case-title">癸巳 乙卯 庚申 庚辰 — 천간 乙庚합 + 지지 卯申 암합 동시 성립</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (현대적 개운 승화)</span>
+              </div>
+              <div class="case-meta">출처: 제3부 - 5. 암합 - 어둠속의 사연 · ID: <code>book01_case_03</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>癸巳 乙卯 庚申 庚辰 (월주 乙卯 · 일주 庚申 천지합+암합)</td>
+                    <td>乙庚 천간합 + 卯申 지지 암합 + 재성 결합 암합 조건 자동 감지</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>천간 乙庚합과 지지 卯申 암합이 겹치며 정재(재물·이성)에 대한 집착이 극대화되고, 관살(巳화)은 년지에 고립된 데다 상관(癸수)의 극을 받아 사회적 제어력이 약화된 구조. 단, 시각이 달라 관성이 살아나면 전혀 다른 전개 가능.</td>
+                    <td>우리 엔진(_compute_amhap)은 4대 간지암합 및 5대 지지암합(묘신 포함)과 재성 결합 조건(book01_066)을 자동 탐지해, 공포·범죄 단정 없이 &#x27;집착·독단 경계 및 공정한 원칙·투명한 재무/관계 관리&#x27; 조언으로 승화.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 천간합과 지지 암합이 재성(정재·편재)과 겹칠 때는 목표·재물·관계에 대한 몰입력이 매우 강해지므로, 단정적 흉사 예언 대신 &#x27;투명한 원칙·관성(규범) 의식·객관적 피드백 수용&#x27;을 핵심 조언으로 제시한다.
+                <div class="case-keys"><span class="dom-tag">#암합</span> <span class="dom-tag">#을경합</span> <span class="dom-tag">#경금</span> <span class="dom-tag">#정재</span> <span class="dom-tag">#상관</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 4</span>
+                  <span class="case-type">특수배열_선전</span>
+                  <strong class="case-title">乙卯 戊寅 甲午 癸酉 — 월주(戊寅)·일주(甲午) 4급 선전 사례</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (엔진 구현 완료)</span>
+              </div>
+              <div class="case-meta">출처: 제3부 - 8. 선전(旋轉) - 좌우간지의 특수관계 · ID: <code>book01_case_04</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>乙卯 戊寅 甲午 癸酉 (월·일 4급 선전)</td>
+                    <td>_compute_special_adjacency()가 1~4급 선전·1~5급 상순·복음을 자동 계산</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>인접한 월주 戊寅과 일주 甲午가 천간 -4(戊→甲), 지지 +4(寅→午)로 엇갈리는 4급 선전(旋轉) 구조. 선전은 급수가 가까울수록 신경·정신적 긴장과 기복에 유의해야 함.</td>
+                    <td>우리 엔진은 4급 선전을 정확히 탐지해 만세력 UI 배지에 표시하고, 질병 단정 대신 &#x27;스트레스 분산·규칙적 수면·신경계 컨디션 관리&#x27;의 실용적 현대 조언으로 연결.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 원국 인접 기둥에 1~4급 선전(旋轉)이 발견되면 정신질환 등으로 단정하거나 공포를 주지 말고, 내면 긴장도와 신경 피로가 누적되기 쉬우므로 정기적 휴식·감정 해소 루틴을 강조한다.
+                <div class="case-keys"><span class="dom-tag">#선전</span> <span class="dom-tag">#갑목</span> <span class="dom-tag">#상순</span> <span class="dom-tag">#복음</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 5</span>
+                  <span class="case-type">통근_계절예외</span>
+                  <strong class="case-title">양력 1981년 7월 1일 유시(18:00) 남 — 午월 庚금이지만 土金 강해 午화·甲목이 반가운 사례</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (정량 수치 증명)</span>
+              </div>
+              <div class="case-meta">출처: 제4부 - 2. 계절의 통근 · ID: <code>book01_case_05</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>辛酉 甲午 庚辰 乙酉</td>
+                    <td>辛酉 甲午 庚辰 乙酉</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>역행 8대운</td>
+                    <td>역행 8대운 (계사·임진·신묘 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>도표만 보면 여름 午월 庚금이라 壬수가 없으면 나쁘다고 오해하기 쉬우나, 실제 원국은 酉·酉·辰·辛의 土金이 매우 강해 庚금이 신강하고 오히려 월지 午화와 월간 甲목이 귀한 용신 역할을 함.</td>
+                    <td>우리 30점 통근 엔진이 &#x27;일간 신강(전체 통근 74.1점 · 자좌 庚辰 18점)&#x27;을 산출하고, 8글자 조후 엔진이 &#x27;한습 편중(열조3:한습5)&#x27;을 포착해 여름생이지만 실제로는 금(金) 과다·한습 우세임을 정량 증명!</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 계절(월지) 도표 공식만 기계적으로 적용하지 말고, 반드시 원국 전체의 30점 통근 강약(신강/신약)과 8글자 열조:한습 비율을 함께 계산해 월령 예외 구조를 유연하게 판단한다.
+                <div class="case-keys"><span class="dom-tag">#경금</span> <span class="dom-tag">#통근</span> <span class="dom-tag">#계절통근</span> <span class="dom-tag">#조후</span> <span class="dom-tag">#오행과다반극</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 6</span>
+                  <span class="case-type">통근_타지지자립</span>
+                  <strong class="case-title">양력 1988년 8월 19일 인시 — 가을 申월 丙화의 일지 午화·시지 寅목 통근 + 1988 서머타임 검증</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 + 서머타임 정밀 보정</span>
+              </div>
+              <div class="case-meta">출처: 제4부 - 2. 계절의 통근 · ID: <code>book01_case_06</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>戊辰 庚申 丙午 庚寅 (인시 기준)</td>
+                    <td>04:00 입력 시 1988 올림픽 서머타임(-1h) 자동 보정 → 己丑시 / 05:00 입력 시 戊辰 庚申 丙午 庚寅</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>순행 6대운</td>
+                    <td>순행 6대운 (신유·임술·계해 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>가을 申월의 丙화 일간이 월령을 얻지 못해 약하지만, 일지 午화에 강력히 자좌통근하고 시지 寅목(인오 반합)의 생조를 받아 주변 金 기운에 대항할 뿌리를 확보한 핵심 용신 사례.</td>
+                    <td>자좌 丙午 21점(1~4급 강통근)과 전체 중화 판정이 책의 핵심 통찰과 완벽 일치하며, 나아가 우리 엔진은 1988년 8월이 한국 서머타임 기간임을 자동 감지해 시주 경계 오차까지 정밀 보정함.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 일간이 월령(월지)에서 힘을 얻지 못하더라도 일지 자좌통근(1~4급)과 인접 지지(인오 반합 등)의 뿌리가 확실하면 자립·중화 구조로 평가하고 그 뿌리를 핵심 용신(의지처)으로 삼아 풀이한다.
+                <div class="case-keys"><span class="dom-tag">#병화</span> <span class="dom-tag">#통근</span> <span class="dom-tag">#자좌통근</span> <span class="dom-tag">#계절통근</span> <span class="dom-tag">#인오술삼합</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">1권 사례 7</span>
+                  <span class="case-type">통근_투출비교</span>
+                  <strong class="case-title">丙戌 辛卯 戊戌 癸亥 — 30점 지장간 통근 점수 순위 vs 월령 투출 비교</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (알고리즘 직접 구현)</span>
+              </div>
+              <div class="case-meta">출처: 제4부 - 3. 투출은 무엇인가 · ID: <code>book01_case_07</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>丙戌 辛卯 戊戌 癸亥 (월령 卯 미투출)</td>
+                    <td>30점 지장간 통근 테이블(_JJG_30_WEIGHTS + 고근 +5) 및 _compute_tuchul() 완전 구현</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>30점 지장간 통근법으로 천간 4글자의 뿌리 강약을 정량 계산하면 1위 辛金(61점) &gt; 2위 戊土(43점) &gt; 3위 癸水(34점) &gt; 4위 丙火(16점, 고근 +5 가산). 반면 월령 卯목은 천간에 투출되지 않아 통근과 투출의 차이를 명확히 보여줌.</td>
+                    <td>우리 엔진은 책의 30점 지장간 통근 가중치와 고근(+5점) 규칙, 그리고 월령 본기→중기→여기 우선 투출 판별 로직을 그대로 코드화하여 통근(강약)과 투출(격국·사회적 발현)을 분리·종합 해석함.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 통근(지지에 뿌리를 내려 얻는 내적 힘·강약)과 투출(지장간이 천간으로 드러나 발현되는 사회적 격국·역할)을 혼동하지 말고 각각 분리 진단한 뒤 종합 결론을 도출한다.
+                <div class="case-keys"><span class="dom-tag">#통근</span> <span class="dom-tag">#투출</span> <span class="dom-tag">#무토</span> <span class="dom-tag">#신금</span></div>
+              </div>
+            </div>
+            
+
+  <div class="page-break"></div>
+  <h2 class="sec-title">3. 제2권 『초보자를 위한 역학 입문』 실전 사례 비교 (7건)</h2>
+  
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 1</span>
+                  <span class="case-type">명식·표준시·대운</span>
+                  <strong class="case-title">1957년 윤8월 19일 15:30 여(곤명) — UTC+8:30·서머타임·대운 검증</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (100%)</span>
+              </div>
+              <div class="case-meta">출처: 제3장 - 18. 내 인생 내가 살아간다 · ID: <code>book02_case_01</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>丁酉 庚戌 丁巳 戊申</td>
+                    <td>丁酉 庚戌 丁巳 戊申</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>순행 9대운 (9, 19, 29, 39, 49, 59, 69세)</td>
+                    <td>순행 9대운 (신해·임자·계축 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>1954~1961년은 동경 127.5도(UTC+8:30) 기간이므로 32분 시차를 빼지 않아 신시(戊申) 유지. 윤 8월은 1957년 서머타임 종료 이후이므로 1시간 미차감. 한로 이후라 술월(庚戌). 음년생(丁酉) 여자이므로 순행 9대운.</td>
+                    <td>동경 127.5도(UTC+8:30) 자동 감지, 서머타임 미적용 자동 판별, 일간 중화(통근 31.2점 · 자좌 丁巳 16점), 월령 戌 본기 戊(상관) 시간 투출 + 중기 丁(비견) 년간 투출, 주도 십성: 상관·정재·비견.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 1954~1961년 UTC+8:30 기간 및 윤달 서머타임 경계 검증이 정확히 일치하며, 원국 해석 시 단순 4주·대운 나열을 넘어 월령 투출(상관·비견)과 자좌 통근 강약을 결합해 심층 해석한다.
+                <div class="case-keys"><span class="dom-tag">#정화</span> <span class="dom-tag">#상관</span> <span class="dom-tag">#정재</span> <span class="dom-tag">#대운</span> <span class="dom-tag">#투출</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 2</span>
+                  <span class="case-type">절기경계·조후대운</span>
+                  <strong class="case-title">1943년 음력 3월 2일 오시(12:00) 여(곤명) — 청명 절입일·화(火) 대운 조후</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 + 심층 보강</span>
+              </div>
+              <div class="case-meta">출처: 제3장 - 18. 내 인생 내가 살아간다 · ID: <code>book02_case_02</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>癸未 丙辰 甲午 庚午</td>
+                    <td>癸未 丙辰 甲午 庚午</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>순행 10대운 (정사·무오·기미·경신·신유 순)</td>
+                    <td>순행 10대운 (정사·무오·기미·경신·신유 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>청명 절입(자시) 이후 출생이므로 진월(丙辰). 음년생(癸未) 여자라 순행 10대운. 10세부터 사·오·미(정사·무오·기미) 30년간 뜨거운 화(火) 대운을 통과하는 조후 흐름.</td>
+                    <td>청명 절기 경계 및 10대운 순행 완벽 일치. 추가로 일간 신약(통근 22.0점, 자좌 甲午 무통근), 월령 辰 중기 癸(정인) 년간 투출, 식상(화) 3개 과다 상태를 포착해 화 대운 30년 동안 체력·설기 관리와 수(정인) 조후 보완 필요성을 제시.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 대운의 계절(사오미 화운 30년 등)을 해석할 때 원국의 일간 통근 강약(신약/신강)과 월령 투출(정인 癸수)을 반드시 함께 대조해, 단순 길흉이 아닌 설기·조후 균형 전략으로 풀이한다.
+                <div class="case-keys"><span class="dom-tag">#갑목</span> <span class="dom-tag">#상관</span> <span class="dom-tag">#정인</span> <span class="dom-tag">#대운</span> <span class="dom-tag">#계절통근</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 3</span>
+                  <span class="case-type">입춘경계·역행대운</span>
+                  <strong class="case-title">1950년 음력 12월 29일 유시(18:00) 여(곤명) — 입춘 절기 경계 대조</strong>
+                </div>
+                <span class="verdict v-note">정밀 보정 (입춘 경계 주의 사례)</span>
+              </div>
+              <div class="case-meta">출처: 제3장 - 18. 내 인생 내가 살아간다 · ID: <code>book02_case_03</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>경인년(庚寅) 기축월(己丑) 기준 역행운 예시</td>
+                    <td>辛卯 庚寅 丙子 丁酉 (양력 1951-02-05 18:00)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>역행 (무자·정해·병술·을유·갑신 순)</td>
+                    <td>순행 10대운 (신묘·임진·계사·갑오·을미 순)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>1950년 경인년(양년생) 여자의 역행 대운 원리를 설명하는 예시로 기축월에서 반시계 방향(무자·정해·병술…)으로 전개.</td>
+                    <td>음력 1950년 12월 29일은 양력 1951년 2월 5일로, 1951년 입춘(2월 4일)이 이미 경과함. 명리학 정법(입춘 세수 기준)에 따라 辛卯년 庚寅월(음년생 여 → 순행)로 자동 판별.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 음력 12월 말~1월 초 출생자는 음력 연도와 무관하게 반드시 &#x27;입춘 절입 시각&#x27; 전후를 기준으로 연주·월주 및 대운 순·역행을 판정해야 한다.
+                <div class="case-keys"><span class="dom-tag">#대운</span> <span class="dom-tag">#병화</span> <span class="dom-tag">#편인</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 4</span>
+                  <span class="case-type">궁합_천합지합</span>
+                  <strong class="case-title">戊子일주(남) vs 癸丑일주(여) — 일주 천합지합 천생연분</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 (100%)</span>
+              </div>
+              <div class="case-meta">출처: 제2장 - 10. 파(破), 해(害)와 충(沖) · ID: <code>book02_case_04</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>일주 戊子 vs 癸丑</td>
+                    <td>궁합 점수 80점 (상위권)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>궁합에서 띠(년지)는 10~20% 비중이며 핵심은 일주(나와 배우자). 천간 戊癸합 + 지지 子丑합의 천합지합은 상호 보완력이 매우 강한 천생연분으로, 남녀가 바뀌어도(癸丑 남 vs 戊子 여) 동일하게 길함.</td>
+                    <td>일간 천간합(戊癸: 강한 끌림과 파트너십) 및 일지 육합(子丑: 깊은 유대감과 속마음 일치)을 동시에 탐지해 높은 궁합 점수와 긍정 해설을 도출.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 궁합 풀이 시 띠(년지) 충만으로 단정하지 말고, 일간 천간합 + 일지 육합이 동시에 성립하는 &#x27;천합지합&#x27;을 최상급 인연·상호 보완 지표로 강조한다.
+                <div class="case-keys"><span class="dom-tag">#궁합</span> <span class="dom-tag">#무계합</span> <span class="dom-tag">#자축합</span> <span class="dom-tag">#육합</span> <span class="dom-tag">#천간합</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 5</span>
+                  <span class="case-type">궁합_동일일주</span>
+                  <strong class="case-title">丙申일주 vs 丙申일주 — 동일 일주(복음) 궁합의 양면성</strong>
+                </div>
+                <span class="verdict v-learn">엔진·AI 학습 반영 완료</span>
+              </div>
+              <div class="case-meta">출처: 제2장 - 10. 파(破), 해(害)와 충(沖) · ID: <code>book02_case_05</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>일주 丙申 vs 丙申</td>
+                    <td>개선 전: 77점(&#x27;큰 충돌 없음&#x27;) → 개선 후: 동일 일주 양면성 경고 자동 반영</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>일주가 똑같으면 성향·리듬이 같아 상황이 좋을 때는 환상적으로 잘 맞으나, 문제가 생기면 양보 없이 서로 탓하기 쉬워 갈등이 증폭되는 양면성이 있음.</td>
+                    <td>기존 엔진은 동일 일지(申·申)를 단순 무충돌로만 평가했으나, 본 사례 비교를 통해 &#x27;동일 일주(복음) 궁합&#x27; 전용 감지 로직과 갈등 시 책임 분담 가이드를 엔진·AI에 반영함.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 두 사람의 일주가 동일하면 &#x27;좋을 땐 최고로 통하지만 위기 시 자존심·책임 전가 충돌이 커지는 거울 효과&#x27;를 반드시 설명하고 사전 역할·화해 규칙을 조언한다.
+                <div class="case-keys"><span class="dom-tag">#궁합</span> <span class="dom-tag">#복음</span> <span class="dom-tag">#비견</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 6</span>
+                  <span class="case-type">궁합_천극지충</span>
+                  <strong class="case-title">戊子일주 vs 甲午일주 — 일주 천극지충 갈등 사례</strong>
+                </div>
+                <span class="verdict v-learn">엔진·AI 학습 반영 완료</span>
+              </div>
+              <div class="case-meta">출처: 제2장 - 10. 파(破), 해(害)와 충(沖) · ID: <code>book02_case_06</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>일주 戊子 vs 甲午</td>
+                    <td>개선 전: 67점(일지 子午충만 탐지) → 개선 후: 일주 천극지충 감지·감점 및 해소 조언 반영</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>천간 甲木이 戊土를 극(양목극양토, 동음양 상극)하고 지지 子午가 충하므로 위아래가 모두 충돌. 특히 음양이 같은 극은 스트레스가 크므로 상호 이해와 거리 조절이 필수.</td>
+                    <td>기존 엔진은 일지 子午충만 포착했으나, 본 사례 비교를 통해 일간 상극 + 일지 충이 겹치는 &#x27;일주 천극지충&#x27;을 별도 탐지하고 생활 영역 분리·대화법 조언을 엔진·AI에 반영함.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 궁합에서 일간 상극(특히 동음양 극)과 일지 충이 동시에 겹치는 천극지충이면 공포를 주지 않되, 가치관·생활 리듬 충돌 지점과 구체적 완충 전략(독립 공간, 역할 분리)을 제시한다.
+                <div class="case-keys"><span class="dom-tag">#궁합</span> <span class="dom-tag">#자오충</span> <span class="dom-tag">#천극지충</span> <span class="dom-tag">#육충</span></div>
+              </div>
+            </div>
+            
+
+            <div class="case-card">
+              <div class="case-head">
+                <div>
+                  <span class="case-no">2권 사례 7</span>
+                  <span class="case-type">신살_괴강일주</span>
+                  <strong class="case-title">庚戌·壬辰·庚辰 괴강 일주 — 강한 추진력과 신왕·신약 분기</strong>
+                </div>
+                <span class="verdict v-ok">완벽 일치 + 정량 강약 결합</span>
+              </div>
+              <div class="case-meta">출처: 제2장 - 9. 괴강 · ID: <code>book02_case_07</code></div>
+              <table class="cmp-table">
+                <thead>
+                  <tr><th style="width:16%;">비교 항목</th><th style="width:42%;">서적 원문 풀이</th><th style="width:42%;">우리 사주 프로그램 분석</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>명식 / 결과</strong></td>
+                    <td>庚戌 / 壬辰 / 庚辰 괴강 일주</td>
+                    <td>괴강살 자동 탐지 + 통근 30점법 기반 신강/중화/신약 자동 결합</td>
+                  </tr>
+                  <tr>
+                    <td><strong>대운 / 흐름</strong></td>
+                    <td>-</td>
+                    <td>-</td>
+                  </tr>
+                  <tr>
+                    <td><strong>핵심 해석</strong></td>
+                    <td>일주에 괴강이 있으면 결단력·인내심·리더십이 강해 큰 조직을 이끄는 힘이 있으나, 고집과 극단적 기복에 유의해야 함. 특히 원국이 신왕하면 대성 가능성이 크고 신약하면 고생이 커지므로 균형이 핵심.</td>
+                    <td>우리 엔진은 4대 괴강 일주(庚辰·庚戌·壬辰·戊戌)를 자동 탐지하고, Book 1·2 지식 카드 및 30점 통근 강약과 결합해 신강/신약별 맞춤형 리더십·유연성 조언을 제공.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ai-rule">
+                <strong>🤖 AI 실전 학습 규칙 (DB 연동 완료):</strong> 괴강살을 무조건 흉살로 단정하지 말고, 원국의 통근 강약(신강 vs 신약)과 결합해 신강 시 결단력·리더십 발휘 전략을, 신약 시 무리한 대립 회피 및 협업 전략을 제시한다.
+                <div class="case-keys"><span class="dom-tag">#괴강살</span> <span class="dom-tag">#경금</span> <span class="dom-tag">#임수</span> <span class="dom-tag">#통근</span></div>
+              </div>
+            </div>
+            
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Secrets & Environment
+config.env
+.env
+.env.*
+*.key
+*.pem
+*.jks
+*.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.log
+
+# Android build artifacts & local SDK config
+05_android_app/.gradle/
+05_android_app/build/
+05_android_app/app/build/
+05_android_app/local.properties
+05_android_app/.idea/
+*.apk
+*.aab
+
+# External cloned reference repos (MIT refs with nested .git)
+06_external_refs/
+
+# Large raw source books & generated PDFs (keep 02_knowledge_base/structured/ JSON DB!)
+02_knowledge_base/raw/
+02_knowledge_base/book_*/
+*.pdf
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini

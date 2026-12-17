@@ -1,0 +1,1446 @@
+(() => {
+  const STEM_META = {
+    "甲": { kr: "갑", oh: "木" }, "乙": { kr: "을", oh: "木" },
+    "丙": { kr: "병", oh: "火" }, "丁": { kr: "정", oh: "火" },
+    "戊": { kr: "무", oh: "土" }, "己": { kr: "기", oh: "土" },
+    "庚": { kr: "경", oh: "金" }, "辛": { kr: "신", oh: "金" },
+    "壬": { kr: "임", oh: "水" }, "癸": { kr: "계", oh: "水" },
+  };
+  const BRANCH_KR = {
+    "子": "자", "丑": "축", "寅": "인", "卯": "묘", "辰": "진", "巳": "사",
+    "午": "오", "未": "미", "申": "신", "酉": "유", "戌": "술", "亥": "해",
+  };
+  const PROFILE_STORAGE_KEY = "saju_pro_profiles_v1";
+
+  let currentManseryeokData = null;
+  let currentInterpretData = null;
+  let currentSections = [];
+  let currentTone = "modern";
+  let currentEngineMode = "local";
+  let currentCompatRel = "romance";
+  let currentRequestSeq = 0;
+  let chatHistory = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  function normalizeOhClass(el) {
+    if (!el) return "oh-미상";
+    if (el === "金" || el === "金") return "oh-金";
+    return `oh-${el}`;
+  }
+
+  function fmtDt(obj) {
+    if (!obj || !obj.year) return "-";
+    const p2 = (n) => String(n ?? 0).padStart(2, "0");
+    return `${obj.year}-${p2(obj.month)}-${p2(obj.day)} ${p2(obj.hour)}:${p2(obj.minute)}`;
+  }
+
+  function fmtBranch(hj) {
+    if (!hj) return "-";
+    return BRANCH_KR[hj] ? `${hj}(${BRANCH_KR[hj]})` : hj;
+  }
+
+  // -------------------------------------------------------------------------
+  // Main Nav Tabs
+  // -------------------------------------------------------------------------
+  $("mainNav").addEventListener("click", (e) => {
+    const btn = e.target.closest(".main-nav-btn");
+    if (!btn) return;
+    const panelId = btn.dataset.panel;
+    $("mainNav").querySelectorAll(".main-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    ["panelPersonal", "panelTimeline", "panelDivination", "panelPsych", "panelTools"].forEach((id) => {
+      if ($(id)) $(id).classList.toggle("hidden", id !== panelId);
+    });
+    if (panelId === "panelPsych" && !psychTestsCache) {
+      loadPsychTests();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  // 점술 허브 서브 탭 (타로 · 주역 · 기문 · 육임)
+  if ($("divSubNav")) {
+    $("divSubNav").addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill-btn");
+      if (!btn) return;
+      const subId = btn.dataset.sub;
+      $("divSubNav").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      ["divTarot", "divIching", "divQimen", "divLiuren"].forEach((id) => {
+        if ($(id)) $(id).classList.toggle("hidden", id !== subId);
+      });
+    });
+  }
+
+  // 궁합·택일 서브 탭
+  if ($("toolsSubNav")) {
+    $("toolsSubNav").addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill-btn");
+      if (!btn) return;
+      const toolId = btn.dataset.tool;
+      $("toolsSubNav").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      ["panelCompat", "panelAuspicious"].forEach((id) => {
+        if ($(id)) $(id).classList.toggle("hidden", id !== toolId);
+      });
+    });
+  }
+
+  // Engine Mode Toggle (로컬 DB 정밀 풀이 vs Gemini AI)
+  $("engineToggle").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tone-btn");
+    if (!btn) return;
+    currentEngineMode = btn.dataset.engine;
+    $("engineToggle").querySelectorAll(".tone-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    if (currentManseryeokData) {
+      const seq = ++currentRequestSeq;
+      runInterpretation(currentManseryeokData, seq);
+    }
+  });
+
+  // Tone Toggle (쉬운 현대어 vs 정통 명리 전문가)
+  $("toneToggle").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tone-btn");
+    if (!btn) return;
+    currentTone = btn.dataset.tone;
+    $("toneToggle").querySelectorAll(".tone-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    if (currentManseryeokData) {
+      const seq = ++currentRequestSeq;
+      runInterpretation(currentManseryeokData, seq);
+    }
+  });
+
+  // Compat Relation Toggle
+  $("compatTypeToggle").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tone-btn");
+    if (!btn) return;
+    currentCompatRel = btn.dataset.rel;
+    $("compatTypeToggle").querySelectorAll(".tone-btn").forEach((b) => b.classList.toggle("active", b === btn));
+  });
+
+  $("unknownTime").addEventListener("change", () => {
+    const dis = $("unknownTime").checked;
+    $("hour").disabled = dis;
+    $("minute").disabled = dis;
+  });
+
+  // -------------------------------------------------------------------------
+  // Multi-Profile Vault (localStorage)
+  // -------------------------------------------------------------------------
+  function loadProfiles() {
+    try {
+      return JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  function saveProfiles(list) {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(list));
+    renderProfiles();
+  }
+
+  function getPersonalFormPayload() {
+    const unk = $("unknownTime").checked;
+    return {
+      name: $("name").value.trim(),
+      gender: $("gender").value,
+      calendar_type: $("calendarType").value,
+      year: Number($("year").value),
+      month: Number($("month").value),
+      day: Number($("day").value),
+      hour: unk ? null : Number($("hour").value),
+      minute: unk ? null : Number($("minute").value),
+      unknown_time: unk,
+      birth_city: unk ? "" : ($("birthCity")?.value.trim() || ""),
+      use_yajasi: $("useYajasi") ? $("useYajasi").checked : true,
+      apply_eot: $("applyEot") ? $("applyEot").checked : false,
+    };
+  }
+
+  function applyProfileToPersonal(p) {
+    $("name").value = p.name || "";
+    $("gender").value = p.gender || "남";
+    $("calendarType").value = p.calendar_type || "solar";
+    $("year").value = p.year;
+    $("month").value = p.month;
+    $("day").value = p.day;
+    $("unknownTime").checked = !!p.unknown_time;
+    $("hour").disabled = !!p.unknown_time;
+    $("minute").disabled = !!p.unknown_time;
+    if ($("birthCity")) $("birthCity").value = p.birth_city || "";
+    if ($("useYajasi")) $("useYajasi").checked = p.use_yajasi !== false;
+    if ($("applyEot")) $("applyEot").checked = !!p.apply_eot;
+    if (!p.unknown_time) {
+      $("hour").value = p.hour ?? 12;
+      $("minute").value = p.minute ?? 0;
+    }
+    showToast(`'${p.name || p.year + "년생"}' 프로필을 불러왔습니다.`);
+  }
+
+  // 전국 162개 시군구 진태양시 자동완성 목록 로드
+  fetch("/api/cities")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      const dl = $("koreaCityList");
+      if (!dl || !d?.cities) return;
+      dl.innerHTML = d.cities
+        .map((c) => `<option value="${c.name}">${c.name} (동경 ${c.longitude.toFixed(1)}°, ${c.offset_min >= 0 ? "+" : ""}${c.offset_min}분)</option>`)
+        .join("");
+    })
+    .catch(() => {});
+
+  function applyProfileToCompat(prefix, p) {
+    $(`${prefix}Name`).value = p.name || "";
+    $(`${prefix}Gender`).value = p.gender || "남";
+    $(`${prefix}Cal`).value = p.calendar_type || "solar";
+    $(`${prefix}Year`).value = p.year;
+    $(`${prefix}Month`).value = p.month;
+    $(`${prefix}Day`).value = p.day;
+    $(`${prefix}Hour`).value = p.hour ?? 12;
+    $(`${prefix}Min`).value = p.minute ?? 0;
+    showToast(`궁합 ${prefix.toUpperCase()}에 '${p.name || p.year + "년생"}' 적용됨`);
+  }
+
+  function renderProfiles() {
+    const list = loadProfiles();
+    const wrap = $("profileList");
+    if (!list.length) {
+      wrap.innerHTML = `<span style="color:var(--muted); font-size:0.8rem;">저장된 프로필이 없습니다. (가족·지인·동료 사주를 저장해 원클릭 조회/궁합 가능)</span>`;
+      return;
+    }
+    wrap.innerHTML = list.map((p, idx) => `
+      <span class="profile-chip">
+        <span>${p.name || "무명"} (${p.year}.${p.month}.${p.day} ${p.gender})</span>
+        <button type="button" data-act="load" data-idx="${idx}" title="개인 조회에 불러오기">불러오기</button>
+        <button type="button" data-act="toA" data-idx="${idx}" title="궁합 A에 넣기">A</button>
+        <button type="button" data-act="toB" data-idx="${idx}" title="궁합 B에 넣기">B</button>
+        <button type="button" class="del-btn" data-act="del" data-idx="${idx}" title="삭제">×</button>
+      </span>
+    `).join("");
+  }
+
+  $("btnSaveProfile").addEventListener("click", () => {
+    const p = getPersonalFormPayload();
+    if (!p.name) p.name = `${p.year}년생`;
+    const list = loadProfiles();
+    list.unshift(p);
+    saveProfiles(list.slice(0, 12));
+    showToast(`'${p.name}' 프로필이 보관함에 저장되었습니다.`);
+  });
+
+  $("profileList").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    const idx = Number(btn.dataset.idx);
+    const list = loadProfiles();
+    const item = list[idx];
+    if (!item) return;
+    if (btn.dataset.act === "load") applyProfileToPersonal(item);
+    else if (btn.dataset.act === "toA") applyProfileToCompat("a", item);
+    else if (btn.dataset.act === "toB") applyProfileToCompat("b", item);
+    else if (btn.dataset.act === "del") {
+      list.splice(idx, 1);
+      saveProfiles(list);
+    }
+  });
+
+  $("btnFillAFromPersonal").addEventListener("click", () => {
+    applyProfileToCompat("a", getPersonalFormPayload());
+  });
+
+  // -------------------------------------------------------------------------
+  // Stage 1: Traditional Manseryeok Rendering
+  // -------------------------------------------------------------------------
+  function renderManseryeok(data, elapsedMs) {
+    $("manseryeokSection").classList.remove("hidden");
+    $("elapsedBadge").textContent = `계산 ${elapsedMs}ms`;
+
+    const inp = data.input;
+    const sol = inp.solar;
+    const lun = inp.lunar;
+    const timeText = inp.unknown_time
+      ? "시간 모름"
+      : `${String(sol.hour).padStart(2, "0")}:${String(sol.minute).padStart(2, "0")}`;
+    const tgLabel = data.tonggeun_summary?.label || "";
+    const tcLabel = data.tuchul_summary?.label || "";
+    const gkLabel = data.gyeokguk_summary?.label || "";
+    const ssLabel = data.sipsung_profile?.label || "";
+    const constLabel = data.constitution_summary?.label || "";
+    const luckHealthNotes = data.constitution_summary?.luck_health_notes || [];
+    const extGilsin = data.extended_shinsal?.gilsin_labels || [];
+    const extSpecial = data.extended_shinsal?.special_labels || [];
+    const genderYukchin = (data.sipsung_profile?.gender_yukchin || []).map(
+      (g) => `${g.role}: ${g.sipsung}${g.present ? "" : "(무)"}`
+    );
+    const cgMatches = (data.cheongan_hap_summary?.matches || []).map((m) => m.label);
+    const shMatches = (data.samhap_summary?.matches || []).map((m) => m.label);
+    const amMatches = (data.amhap_summary?.matches || []).map((m) => m.label);
+    const spMatches = (data.special_adjacency_summary?.matches || []).map((m) => m.label);
+    const hcpMatches = (data.hap_chung_pa_hyung_hae_summary?.matches || []).map((m) => m.label);
+    const tc = data.time_correction || {};
+    const dstBanner = tc.is_dst
+      ? `<div style="width:100%; padding:9px 12px; border-radius:9px; background:#e8f5e9; border:1px solid #a5d6a7; color:#1b5e20; font-weight:700;">
+          ⏱ 서머타임 자동 보정(-1시간) 적용됨 [${tc.dst_period || "서머타임"}] · 입력 ${fmtDt(tc.original_solar)} → 보정 표준시 ${fmtDt(tc.adjusted_solar)}
+        </div>`
+      : "";
+    const utc830Banner = tc.is_utc830
+      ? `<div style="width:100%; padding:8px 12px; border-radius:9px; background:#e8f0fe; border:1px solid #aecbfa; color:#174ea6; font-weight:600;">
+          🧭 동경 127.5도 표준시 기간(1954.3.21~1961.8.9) 자동 감지: 30분 시차 보정 미적용(정시 경계 적용)
+        </div>`
+      : "";
+    const yajasiBanner = tc.is_yajasi
+      ? `<div style="width:100%; padding:8px 12px; border-radius:9px; background:#f4f1ff; border:1px solid #dcd3fa; color:#5236ab; font-weight:600;">
+          🌙 야자시(夜子時) 적용됨: 자정(00:00) 이전 자시로 금일 일진 유지
+        </div>`
+      : "";
+
+    $("infoStrip").innerHTML = `
+      ${dstBanner}
+      ${utc830Banner}
+      ${yajasiBanner}
+      <div><strong>성명/성별:</strong> ${inp.name || "미입력"} (${inp.gender})</div>
+      <div><strong>양력:</strong> ${sol.year}-${String(sol.month).padStart(2, "0")}-${String(sol.day).padStart(2, "0")} ${timeText} (${inp.weekday})</div>
+      <div><strong>음력:</strong> ${lun.year}-${String(lun.month).padStart(2, "0")}-${String(lun.day).padStart(2, "0")}${lun.is_leap_month ? " (윤달)" : ""} · ${lun.is_large_month ? "대월(30일)" : "소월(29일)"}</div>
+      <div><strong>28수:</strong> ${inp.s28_day || "-"}</div>
+      <div><strong>표준시 기준:</strong> ${tc.meridian || "동경 135도 (UTC+9:00)"}${tc.solar_term_offset_minutes ? " · 절입시 +30분 자연시 보정" : ""}</div>
+      ${tgLabel ? `<div style="width:100%;"><strong>일간 통근·강약:</strong> <span class="badge" style="background:#e8f0fe;color:#174ea6;border-color:#aecbfa;">${tgLabel}</span></div>` : ""}
+      ${tcLabel ? `<div style="width:100%;"><strong>월령 투출(격국 단서):</strong> <span class="badge" style="background:#f3e8fd;color:#6b21a8;border-color:#d8b4fe;">${tcLabel}</span>${gkLabel ? ` <span class="badge" style="background:#eef2ff;color:#3730a3;border-color:#a5b4fc;">자평진전: ${gkLabel}</span>` : ""}</div>` : ""}
+      ${ssLabel ? `<div style="width:100%;"><strong>십성 분포·주도 십성:</strong> <span class="badge" style="background:#e0f2fe;color:#075985;border-color:#7dd3fc;">${ssLabel}</span></div>` : ""}
+      ${constLabel ? `<div style="width:100%;"><strong>오행 오장 · 한열 체질:</strong> <span class="badge" style="background:#ecfdf5;color:#065f46;border-color:#6ee7b7;">${constLabel}</span>${luckHealthNotes.length ? ` <span class="badge" style="background:#f0fdfa;color:#115e59;border-color:#99f6e4;">${luckHealthNotes[0]}</span>` : ""}</div>` : ""}
+      ${genderYukchin.length ? `<div style="width:100%;"><strong>성별 핵심 육친:</strong> ${genderYukchin.map((g) => `<span class="badge" style="background:#f8fafc;color:#334155;border-color:#cbd5e1;">${g}</span>`).join(" ")}</div>` : ""}
+      ${cgMatches.length ? `<div style="width:100%;"><strong>원국 천간합:</strong> ${cgMatches.map((l) => `<span class="badge badge-citation">${l}</span>`).join(" ")}</div>` : ""}
+      ${shMatches.length ? `<div style="width:100%;"><strong>원국 삼합·반합:</strong> ${shMatches.map((l) => `<span class="badge" style="background:#e8f5e9;color:#1b5e20;border-color:#a5d6a7;">${l}</span>`).join(" ")}</div>` : ""}
+      ${amMatches.length ? `<div style="width:100%;"><strong>원국 암합(숨은 결합):</strong> ${amMatches.map((l) => `<span class="badge" style="background:#fff3e0;color:#8a4b08;border-color:#f6c88f;">${l}</span>`).join(" ")}</div>` : ""}
+      ${spMatches.length ? `<div style="width:100%;"><strong>원국 특수배열(선전·상순·복음):</strong> ${spMatches.map((l) => `<span class="badge" style="background:#fce8e6;color:#b42318;border-color:#f5b7b1;">${l}</span>`).join(" ")}</div>` : ""}
+      ${hcpMatches.length ? `<div style="width:100%;"><strong>원국 지지 합충파형해:</strong> ${hcpMatches.map((l) => `<span class="badge">${l}</span>`).join(" ")}</div>` : ""}
+      ${extGilsin.length ? `<div style="width:100%;"><strong>길신(귀인·록):</strong> ${extGilsin.map((l) => `<span class="badge" style="background:#ecfdf5;color:#047857;border-color:#6ee7b7;">${l}</span>`).join(" ")}</div>` : ""}
+      ${extSpecial.length ? `<div style="width:100%;"><strong>주요 신살(특수살):</strong> ${extSpecial.map((l) => `<span class="badge" style="background:#fff7ed;color:#9a3412;border-color:#fdba74;">${l}</span>`).join(" ")}</div>` : ""}
+      ${inp.warning ? `<div style="width:100%; color:#b25900;"><strong>안내:</strong> ${inp.warning}</div>` : ""}
+    `;
+
+    const st = data.solar_terms || {};
+    const lp = data.lunar_phases || {};
+    $("astroGrid").innerHTML = `
+      <div class="astro-box">
+        <div class="astro-box-title">24절기 시각 (입기 · 중기 · 출기)</div>
+        <div class="astro-row"><span>입기 (${st.ingi?.name || "-"})</span><span>${fmtDt(st.ingi)}</span></div>
+        <div class="astro-row"><span>중기 (${st.mid?.name || "-"})</span><span>${fmtDt(st.mid)}</span></div>
+        <div class="astro-row"><span>출기 (${st.outgi?.name || "-"})</span><span>${fmtDt(st.outgi)}</span></div>
+      </div>
+      <div class="astro-box">
+        <div class="astro-box-title">태음 천문 일시 (합삭 · 망)</div>
+        <div class="astro-row"><span>이번달 합삭</span><span>${fmtDt(lp.start_new_moon)}</span></div>
+        <div class="astro-row"><span>이번달 망(보름)</span><span>${fmtDt(lp.full_moon)}</span></div>
+        <div class="astro-row"><span>다음달 합삭</span><span>${fmtDt(lp.next_new_moon)}</span></div>
+      </div>
+    `;
+
+    const order = ["hour", "day", "month", "year"];
+    const ps = order.map((k) => data.pillars[k]);
+    const hcpActive = data.hap_chung_pa_hyung_hae_summary?.active_by_pillar || {};
+    const row = (label, cellsHtml) => `<tr><th>${label}</th>${cellsHtml.join("")}</tr>`;
+
+    const ganSipsungRow = row("천간십성", ps.map((p, idx) =>
+      idx === 1
+        ? `<td><span class="sipsung-tag sipsung-ilgan">일간(나)</span></td>`
+        : `<td><span class="sipsung-tag">${p.sipsung?.gan || "-"}</span></td>`
+    ));
+    const ganRow = row("천간", ps.map((p) => {
+      const oh = p.oh?.gan?.element || "미상";
+      const pol = p.oh?.gan?.polarity || "";
+      return `<td><div class="oh-tile ${normalizeOhClass(oh)}"><span class="hanja">${p.gan}</span><span class="kr">${p.gan_kr} (${oh}${pol})</span></div></td>`;
+    }));
+    const jiRow = row("지지", ps.map((p) => {
+      const oh = p.oh?.ji?.element || "미상";
+      const pol = p.oh?.ji?.polarity || "";
+      return `<td><div class="oh-tile ${normalizeOhClass(oh)}"><span class="hanja">${p.ji}</span><span class="kr">${p.ji_kr} (${oh}${pol})</span></div></td>`;
+    }));
+    const jiSipsungRow = row("지지십성", ps.map((p) => `<td><span class="sipsung-tag">${p.sipsung?.ji || "-"}</span></td>`));
+
+    const jjgStageLabels = ["초", "중", "정"];
+    const jijangganRow = row("지장간<br/><span style='font-weight:500;font-size:0.71rem;'>(월지 사령 강조)</span>", ps.map((p, colIdx) => {
+      if (p.unknown) return `<td>-</td>`;
+      const stems = p.jijanggan?.stems || [];
+      const domIdx = p.jijanggan?.dominant_index;
+      const isMonth = order[colIdx] === "month";
+      const chips = stems.map((st, idx) => {
+        if (!st || st === "-") return "";
+        const meta = STEM_META[st] || { kr: "", oh: "미상" };
+        const isSaryeong = isMonth && idx === domIdx;
+        const stage = jjgStageLabels[idx] || "";
+        return `<span class="jjg-chip ${normalizeOhClass(meta.oh)} ${isSaryeong ? "saryeong" : ""}" title="${stage}기${isSaryeong ? " (월령 사령)" : ""}"><span class="jjg-label">${stage}</span>${st}${meta.kr}${isSaryeong ? "★" : ""}</span>`;
+      }).filter(Boolean);
+      return `<td><div class="jjg-wrap">${chips.join("") || "-"}</div></td>`;
+    }));
+
+    const un12Row = row("12운성", ps.map((p) => `<td>${p.un12 || "-"}</td>`));
+    const shinsalRow = row("12신살", ps.map((p) => {
+      const byY = p.sinsal12?.by_year || "-";
+      const byD = p.sinsal12?.by_day || "-";
+      return (byY === "-" && byD === "-") ? `<td class="shinsal-cell">-</td>` : `<td class="shinsal-cell">년: ${byY}<br/>일: ${byD}</td>`;
+    }));
+    const relKeys = ["합", "충", "파", "형", "해"];
+    const hcpRow = row("합충파형해", order.map((k) => {
+      const flags = hcpActive[k] || {};
+      return `<td><div class="hcp-chips">${relKeys.map((r) => `<span class="hcp-chip ${flags[r] ? `active-${r}` : ""}">${r}</span>`).join("")}</div></td>`;
+    }));
+
+    const palaceShortMap = {
+      hour: { title: "자식·말년궁", sub: "시(편인)·지(상관)" },
+      day: { title: "본인·배우자궁", sub: "일(주체)·지(배우자)" },
+      month: { title: "부모·직업궁", sub: "월(식신)·지(정관)" },
+      year: { title: "조상·사회궁", sub: "년(편재)·지(정인)" },
+    };
+    const palaceRow = row("육친궁<br/><span style='font-weight:500;font-size:0.71rem;'>(17장 궁성)</span>", order.map((k) => {
+      const pm = palaceShortMap[k] || { title: "-", sub: "" };
+      return `<td style="font-size:0.76rem;line-height:1.3;"><strong>${pm.title}</strong><br/><span style="color:#64748b;font-size:0.69rem;">${pm.sub}</span></td>`;
+    }));
+
+    $("pillarsBody").innerHTML = palaceRow + ganSipsungRow + ganRow + jiRow + jiSipsungRow + jijangganRow + un12Row + shinsalRow + hcpRow;
+
+    const ex = data.extra || {};
+    const gongmangStr = (ex.gongmang || []).map(fmtBranch).join(", ") || "-";
+    const mgStr = ex.muyng_goong ? `${ex.muyng_goong}${ex.muyng_goong_kr ? `(${ex.muyng_goong_kr})` : ""}` : "-";
+    const twStr = ex.taewon ? `${ex.taewon}${ex.taewon_kr ? `(${ex.taewon_kr})` : ""}` : "-";
+    $("extraBar").innerHTML = `
+      <div class="extra-item"><span>공망 (空亡)</span><strong>${gongmangStr}</strong></div>
+      <div class="extra-item"><span>양인 (羊刃)</span><strong>${fmtBranch(ex.yangin)}</strong></div>
+      <div class="extra-item"><span>원진 (怨嗔)</span><strong>${fmtBranch(ex.wonjin)}</strong></div>
+      <div class="extra-item"><span>명궁 (命宮)</span><strong>${mgStr}</strong></div>
+      <div class="extra-item"><span>태원 (胎元)</span><strong>${twStr}</strong></div>
+    `;
+
+    const ohSummary = data.oh_summary || {};
+    const ohDefs = [
+      { key: "木", label: "목 (木)", fill: "fill-木" },
+      { key: "火", label: "화 (火)", fill: "fill-火" },
+      { key: "土", label: "토 (土)", fill: "fill-土" },
+      { key: "金", label: "금 (金)", fill: "fill-金" },
+      { key: "水", label: "수 (水)", fill: "fill-水" },
+    ];
+    const totalOh = ohDefs.reduce((acc, d) => acc + (ohSummary[d.key] || 0), 0) || 8;
+    $("ohengBars").innerHTML = ohDefs.map((d) => {
+      const cnt = ohSummary[d.key] || 0;
+      const pct = Math.round((cnt / totalOh) * 100);
+      return `<div class="oheng-bar-item"><div class="oheng-bar-head"><span>${d.label}</span><span>${cnt}개 (${pct}%)</span></div><div class="oheng-track"><div class="oheng-fill ${d.fill}" style="width:${pct}%"></div></div></div>`;
+    }).join("");
+
+    const daeun = data.daeun || {};
+    const initP = daeun.initial_pillar ? ` · 초운(월주 ${daeun.initial_pillar.ganji} ${daeun.initial_pillar.age_range}세)` : "";
+    $("daeunSummaryBadge").textContent = `${daeun.direction || ""} · 대운수 ${daeun.start_age ?? "-"} (입절 ${daeun.diff_days ?? "-"}일)${initP}`;
+    const daeunPillars = (daeun.pillars || []).slice(0, 8);
+    $("daeunStrip").innerHTML = daeunPillars.map((item) => `
+      <div class="daeun-card">
+        <div class="daeun-age">${item.age_range}세</div>
+        <div class="daeun-mini-pair">
+          <div class="daeun-mini-tile ${normalizeOhClass(item.oh?.gan?.element)}">${item.gan}</div>
+          <div class="daeun-mini-tile ${normalizeOhClass(item.oh?.ji?.element)}">${item.ji}</div>
+        </div>
+        <div class="daeun-meta"><strong>${item.gan_kr || ""}${item.ji_kr || ""}</strong><br/>${item.sipsung || "초운"} · ${item.un12 || "-"}<br/><span style="font-size:0.7rem;">${item.sinsal12 || ""}</span></div>
+      </div>
+    `).join("");
+
+    const saeun = data.saeun_80;
+    if (saeun && saeun.columns && saeun.columns.length) {
+      const thisYear = new Date().getFullYear();
+      const saeunByYear = {};
+      const headerCols = daeunPillars.map((d) => `<th>${d.age_range}세<br/>(${d.ganji})</th>`).join("");
+      const bodyRows = saeun.age_digits.map((digit, rowIdx) => {
+        const cells = saeun.columns.map((col) => {
+          const it = col[rowIdx];
+          if (!it) return `<td>-</td>`;
+          saeunByYear[it.solar_year] = it;
+          const isHighRisk = it.detail?.risk_level === "중대 위기 경보";
+          const cls = ["saeun-cell", it.is_before_birth ? "before-birth" : "", it.solar_year === thisYear ? "current-year" : "", isHighRisk ? "risk-high" : ""].filter(Boolean).join(" ");
+          const s12Short = (it.sinsal12_day || it.sinsal12_year || "-").replace("살", "");
+          return `<td class="${cls}" data-saeun-year="${it.solar_year}">
+            <div class="saeun-yr">${it.solar_year} (${it.korean_age}세)${isHighRisk ? `<span class="saeun-risk-dot" title="중대 위기 경보">⚠</span>` : ""}</div>
+            <div class="saeun-gj">${it.ganji}</div>
+            <div class="saeun-ss">${it.sipsung} / ${it.sipsung_ji || "-"}</div>
+            <div class="saeun-sub">${it.un12 || "-"} · ${s12Short}</div>
+          </td>`;
+        }).join("");
+        return `<tr><th>${digit}</th>${cells}</tr>`;
+      }).join("");
+      $("saeunWrap").innerHTML = `<table class="saeun-table"><thead><tr><th>나이</th>${headerCols}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+
+      const renderSaeunDetail = (yr) => {
+        const it = saeunByYear[yr];
+        const panel = $("saeunDetailPanel");
+        if (!it || !it.detail || !panel) return;
+        const d = it.detail;
+        $("saeunWrap").querySelectorAll(".saeun-cell").forEach((td) => {
+          td.classList.toggle("selected-year", Number(td.dataset.saeunYear) === Number(yr));
+        });
+        const interTags = [...(d.cheongan_hap || []), ...(d.samhap || []), ...(d.banghap || []), ...(d.amhap || []), ...(d.hcp || [])];
+        const riskLvl = d.risk_level || "안정·순조";
+        const riskBg = riskLvl === "중대 위기 경보" ? "background:#fee2e2;color:#b42318;border-color:#fca5a5;" : (riskLvl === "주의·점검 시기" ? "background:#fef3c7;color:#92400e;border-color:#fcd34d;" : "background:#ecfdf5;color:#047857;border-color:#6ee7b7;");
+        const crisisTags = [...(d.double_events || []), ...(d.crisis_signals || [])];
+        panel.classList.remove("hidden");
+        panel.innerHTML = `
+          <div class="saeun-detail-head">
+            <div>
+              <strong style="font-size:0.96rem; color:var(--primary);">${it.solar_year}년 (${it.korean_age}세) 세운 ${it.ganji}(${it.ganji_kr}) 상세 분석</strong>
+              <span class="badge" style="margin-left:8px; ${riskBg}">${riskLvl} (${d.risk_score ?? 0}점)</span>
+            </div>
+            <div class="badge-list">
+              <span class="badge">천간 ${it.sipsung}</span>
+              <span class="badge">지지 ${it.sipsung_ji || "-"}</span>
+              <span class="badge">12운성: ${d.un12 || "-"}</span>
+              <span class="badge">12신살(년/일): ${d.sinsal12_year || "-"} / ${d.sinsal12_day || "-"}</span>
+            </div>
+          </div>
+          ${d.risk_summary ? `<div style="margin-bottom:10px; font-size:0.82rem; color:${riskLvl === "중대 위기 경보" ? "#b42318" : "#334155"}; font-weight:600;">${d.risk_summary}</div>` : ""}
+          <div class="saeun-detail-grid">
+            <div class="saeun-detail-box">
+              <h4>합 · 충 · 형 · 파 · 해 (원국 대조)</h4>
+              <div class="badge-list">
+                ${interTags.length ? interTags.map((t) => `<span class="badge">${t}</span>`).join("") : `<span class="saeun-ok">특이 합·충·형·파·해 없음</span>`}
+              </div>
+              ${crisisTags.length ? `<div style="margin-top:8px;"><strong style="font-size:0.75rem; color:#b42318;">대운·세운 중첩 &amp; 위기 시그널:</strong><div class="badge-list" style="margin-top:3px;">${crisisTags.map((c) => `<span class="badge" style="background:#fee2e2;color:#b42318;border-color:#fca5a5;">${c}</span>`).join("")}</div></div>` : ""}
+            </div>
+            <div class="saeun-detail-box">
+              <h4>세운 특수신살 (길신 · 흉살)</h4>
+              <div style="margin-bottom:6px;">
+                <strong style="font-size:0.75rem; color:#047857;">길신(귀인·록):</strong>
+                <div class="badge-list" style="margin-top:3px;">
+                  ${(d.gilsin || []).length ? d.gilsin.map((g) => `<span class="badge" style="background:#ecfdf5;color:#047857;border-color:#6ee7b7;">${g}</span>`).join("") : `<span class="saeun-ok">해당 없음</span>`}
+                </div>
+              </div>
+              <div>
+                <strong style="font-size:0.75rem; color:#9a3412;">특수살(변동·흉살):</strong>
+                <div class="badge-list" style="margin-top:3px;">
+                  ${(d.special_sal || []).length ? d.special_sal.map((s) => `<span class="badge" style="background:#fff7ed;color:#9a3412;border-color:#fdba74;">${s}</span>`).join("") : `<span class="saeun-ok">해당 없음</span>`}
+                </div>
+              </div>
+            </div>
+            <div class="saeun-detail-box">
+              <h4>공망 · 양인 · 원진 · 명궁 · 태원 해당 여부</h4>
+              <div class="saeun-kv"><span>공망 (空亡)</span><span class="${d.is_gongmang ? "saeun-hit" : "saeun-ok"}">${d.gongmang}</span></div>
+              <div class="saeun-kv"><span>양인 (羊刃)</span><span class="${d.is_yangin ? "saeun-hit" : "saeun-ok"}">${d.yangin}</span></div>
+              <div class="saeun-kv"><span>원진 (怨嗔)</span><span class="${d.is_wonjin ? "saeun-hit" : "saeun-ok"}">${d.wonjin}</span></div>
+              <div class="saeun-kv"><span>명궁 (${d.myunggung_gj})</span><span class="${d.myunggung !== "해당 없음" ? "saeun-hit" : "saeun-ok"}">${d.myunggung}</span></div>
+              <div class="saeun-kv"><span>태원 (${d.taewon_gj})</span><span class="${d.taewon !== "해당 없음" ? "saeun-hit" : "saeun-ok"}">${d.taewon}</span></div>
+            </div>
+          </div>
+        `;
+      };
+
+      // 올해·내년 2년 먼저 보기 요약 카드
+      const previewEl = $("saeunTwoYearPreview");
+      if (previewEl) {
+        const twoYears = [saeunByYear[thisYear], saeunByYear[thisYear + 1]].filter(Boolean);
+        previewEl.innerHTML = twoYears.map((it, i) => {
+          const d = it.detail || {};
+          const rl = d.risk_level || "안정·순조";
+          const isHigh = rl === "중대 위기 경보";
+          return `
+            <div class="saeun-mini-card" data-saeun-year="${it.solar_year}">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <strong style="color:var(--primary); font-size:0.92rem;">${i === 0 ? "올해" : "내년"} · ${it.solar_year}년 (${it.korean_age}세)</strong>
+                <span class="badge" style="${isHigh ? "background:#fee2e2;color:#b42318;border-color:#fca5a5;" : ""}">${isHigh ? "⚠ " : ""}${rl}</span>
+              </div>
+              <div style="font-size:0.84rem; color:#1e293b; font-weight:600;">${it.ganji}(${it.ganji_kr})년 · ${it.sipsung} / ${it.sipsung_ji || "-"} · ${it.un12 || "-"}</div>
+              <div style="font-size:0.78rem; color:#475569; margin-top:4px;">${d.risk_summary || "눌러서 상세 분석을 확인하세요."}</div>
+            </div>
+          `;
+        }).join("");
+        previewEl.onclick = (ev) => {
+          const card = ev.target.closest(".saeun-mini-card[data-saeun-year]");
+          if (card) renderSaeunDetail(Number(card.dataset.saeunYear));
+        };
+      }
+
+      $("saeunWrap").onclick = (ev) => {
+        const td = ev.target.closest(".saeun-cell[data-saeun-year]");
+        if (td) renderSaeunDetail(Number(td.dataset.saeunYear));
+      };
+      const defaultYr = saeunByYear[thisYear] ? thisYear : Number(Object.keys(saeunByYear)[0]);
+      if (defaultYr) renderSaeunDetail(defaultYr);
+    }
+
+    $("btnCopyJson").disabled = false;
+    $("btnReinterpret").disabled = false;
+    $("btnPrint").disabled = false;
+    $("chatCard").classList.remove("hidden");
+    $("timelineEmpty").classList.add("hidden");
+    $("timelineContent").classList.remove("hidden");
+    $("auspEmpty").classList.add("hidden");
+    $("auspContent").classList.remove("hidden");
+  }
+
+  // -------------------------------------------------------------------------
+  // Stage 2: 10-Section Interpretation + Power Modes + Citations
+  // -------------------------------------------------------------------------
+  function renderSectionsByGroup(group) {
+    $("tabBar").querySelectorAll(".tab-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.group === group));
+    const list = group === "all" ? currentSections : currentSections.filter((s) => s.group === group);
+    $("interpretGrid").innerHTML = list.map((sec, idx) => {
+      const showBasis = currentTone === "expert"
+        ? (sec.basis || [])
+        : (sec.plain_basis || []);
+      const healthDisclaimer = sec.id === "health"
+        ? `<div class="health-disclaimer">※ 건강 관련 내용은 참고용이며, 불편한 증상이 있으면 반드시 전문가와 상담하세요.</div>`
+        : "";
+      return `
+      <article class="interpret-section ${group === "all" && idx === 0 ? "full-span" : ""}">
+        <div class="section-head"><span>${sec.number || ""}</span><span>${sec.title}</span></div>
+        ${sec.headline ? `<div class="section-headline">${sec.headline}</div>` : ""}
+        ${showBasis.length ? `<div class="badge-list">${showBasis.map((b) => `<span class="badge badge-citation">${b}</span>`).join("")}</div>` : ""}
+        <p class="section-content">${sec.content || ""}</p>
+        ${sec.highlights && sec.highlights.length ? `<ul class="section-highlights">${sec.highlights.map((h) => `<li>${h}</li>`).join("")}</ul>` : ""}
+        ${sec.action_tip ? `<div class="action-tip-box"><strong>실천 팁:</strong> ${sec.action_tip}</div>` : ""}
+        ${healthDisclaimer}
+      </article>
+      `;
+    }).join("");
+  }
+
+  $("tabBar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tab-btn");
+    if (btn) renderSectionsByGroup(btn.dataset.group);
+  });
+
+  async function runInterpretation(sajuData, seq) {
+    $("interpretSection").classList.remove("hidden");
+    $("interpretLoading").classList.remove("hidden");
+    $("interpretNotice").classList.add("hidden");
+    $("personaHero").classList.add("hidden");
+    $("powerModes").classList.add("hidden");
+    $("scoreGrid").classList.add("hidden");
+    $("luckyGrid").classList.add("hidden");
+    $("tabBar").classList.add("hidden");
+    $("interpretGrid").innerHTML = "";
+    $("matchedCardBadges").innerHTML = "";
+    $("interpretModelBadge").textContent = currentTone === "expert" ? "정통 명리 전문가 모드 생성 중..." : "10대 심층 리포트 생성 중...";
+    $("btnReinterpret").disabled = true;
+
+    try {
+      const res = await fetch("/api/interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ saju_data: sajuData, tone: currentTone, engine_mode: currentEngineMode }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "풀이 생성 실패");
+      const data = await res.json();
+      if (seq !== currentRequestSeq) return;
+
+      currentInterpretData = data;
+      $("btnCopySummary").disabled = false;
+      if ($("btnCopyAiPrompt")) $("btnCopyAiPrompt").disabled = false;
+      $("interpretModelBadge").textContent = currentTone === "expert"
+        ? "명리 원서 18권 · 전문가 용어 기준"
+        : "명리 원서 18권 · 실제 상담 사례 기반";
+
+      if (data.notice) {
+        $("interpretNotice").textContent = data.notice;
+        $("interpretNotice").classList.remove("hidden");
+      }
+
+      const psn = data.persona || {};
+      const tm = data.timing || {};
+      if (psn.title) {
+        const timingLine = currentTone === "expert"
+          ? [
+              tm.current_daeun ? `현재 대운 ${tm.current_daeun.age_range}세 ${tm.current_daeun.ganji}(${tm.current_daeun.sipsung})` : "",
+              tm.current_saeun ? `${tm.current_saeun.year}년 세운 ${tm.current_saeun.ganji}(${tm.current_saeun.sipsung})` : "",
+            ].filter(Boolean).join(" · ")
+          : [
+              tm.current_daeun ? `현재 10년 흐름(${tm.current_daeun.age_range}세)` : "",
+              tm.current_saeun ? `${tm.current_saeun.year}년 올해 흐름` : "",
+            ].filter(Boolean).join(" · ");
+        $("personaHero").className = "persona-hero";
+        $("personaHero").innerHTML = `
+          <div class="persona-eyebrow">한눈에 보는 내 사주 요약 ${timingLine ? `· ${timingLine}` : ""}</div>
+          <h2 class="persona-title">${psn.title}</h2>
+          ${psn.subtitle ? `<p class="persona-sub">${psn.subtitle}</p>` : ""}
+        `;
+      }
+
+      // 고사양 vs 저사양 모드 매뉴얼
+      const pm = data.power_modes || {};
+      if (pm.high_spec || pm.low_spec) {
+        $("powerModes").classList.remove("hidden");
+        $("powerModes").innerHTML = `
+          <div class="power-card high">
+            <div class="power-head">⚡ ${pm.high_spec?.title || "나의 고사양 모드"}</div>
+            <div class="power-trigger">${pm.high_spec?.trigger || ""}</div>
+            <ul class="power-list">${(pm.high_spec?.traits || []).map((t) => `<li>${t}</li>`).join("")}</ul>
+          </div>
+          <div class="power-card low">
+            <div class="power-head">🔋 ${pm.low_spec?.title || "나의 저사양 모드"}</div>
+            <div class="power-trigger">${pm.low_spec?.trigger || ""}</div>
+            <ul class="power-list">${(pm.low_spec?.traits || []).map((t) => `<li>${t}</li>`).join("")}</ul>
+          </div>
+        `;
+      }
+
+      const scores = data.scores || [];
+      if (scores.length) {
+        $("scoreGrid").classList.remove("hidden");
+        $("scoreGrid").innerHTML = scores.map((sc) => {
+          const val = Math.max(0, Math.min(100, Number(sc.score) || 75));
+          const boostHtml = sc.boost_tip ? `<div class="score-boost">보완 방법: ${sc.boost_tip}</div>` : "";
+          return `<div class="score-card"><div class="score-head"><span class="score-label">${sc.label}</span><span class="score-val">${val}점</span></div><div class="score-bar"><div class="score-fill" style="width:${val}%"></div></div><div class="score-comment">${sc.comment || ""}</div>${boostHtml}</div>`;
+        }).join("");
+      }
+
+      const lk = data.lucky_profile || {};
+      if (lk.color || lk.space || lk.habit || lk.avoid) {
+        $("luckyGrid").classList.remove("hidden");
+        $("luckyGrid").innerHTML = `
+          <div class="lucky-card"><div class="lucky-label">어울리는 컬러</div>${lk.color || "-"}</div>
+          <div class="lucky-card"><div class="lucky-label">운을 여는 공간·환경</div>${lk.space || "-"}</div>
+          <div class="lucky-card"><div class="lucky-label">추천 일상 습관</div>${lk.habit || "-"}</div>
+          <div class="lucky-card avoid"><div class="lucky-label">줄이면 좋은 습관</div>${lk.avoid || "-"}</div>
+        `;
+      }
+
+      const uniqueKeys = [...new Set((data.matched_cards || []).map((c) => c.target_key))];
+      if ($("matchedCardBadges")) {
+        $("matchedCardBadges").innerHTML = uniqueKeys.map((k) => `<span class="badge">${k}</span>`).join("");
+      }
+
+      currentSections = data.sections || [];
+      $("tabBar").classList.remove("hidden");
+      renderSectionsByGroup("all");
+
+      const closing = data.closing_summary;
+      const closingEl = $("reportClosingBox");
+      if (closingEl && closing && (closing.paragraph || (closing.tips && closing.tips.length))) {
+        closingEl.classList.remove("hidden");
+        closingEl.innerHTML = `
+          <h3>${closing.title || "마무리 · 올해 꼭 챙겨야 할 핵심 조언 3가지"}</h3>
+          ${closing.paragraph ? `<p>${closing.paragraph}</p>` : ""}
+          ${closing.tips && closing.tips.length ? `<ul>${closing.tips.map((t) => `<li>${t}</li>`).join("")}</ul>` : ""}
+        `;
+      } else if (closingEl) {
+        closingEl.classList.add("hidden");
+      }
+    } catch (err) {
+      if (seq !== currentRequestSeq) return;
+      $("interpretModelBadge").textContent = "오류";
+      $("interpretNotice").textContent = `심층 풀이 생성 중 오류: ${err.message}`;
+      $("interpretNotice").classList.remove("hidden");
+    } finally {
+      if (seq === currentRequestSeq) {
+        $("interpretLoading").classList.add("hidden");
+        $("btnReinterpret").disabled = false;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Today + 12-Month Chart + Daeun Timeline
+  // -------------------------------------------------------------------------
+  async function loadTodayAndMonthly(sajuData, year = null) {
+    const res = await fetch("/api/today-and-monthly", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ saju_data: sajuData, year }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+
+    // Today + 4중 행운(대운·년운·월운·일운) 원국 대조 상호작용
+    const td = data.today;
+    const fl = data.four_luck_layers || {};
+    const layerDefs = [
+      {
+        title: "현재 대운 (10년)",
+        item: fl.current_daeun,
+        sub: fl.current_daeun
+          ? `${fl.current_daeun.age_range}세 · ${fl.current_daeun.phase || ""}(${fl.current_daeun.year_in_daeun || "-"}년차)`
+          : "-",
+      },
+      { title: "올해 년운 (세운)", item: fl.current_saeun, sub: fl.current_saeun ? `${fl.current_saeun.year}년` : "-" },
+      { title: "이번달 월운", item: fl.current_wolun, sub: fl.current_wolun ? `${fl.current_wolun.month}월` : "-" },
+      { title: "오늘 일운 (일진)", item: fl.current_ilun, sub: fl.current_ilun ? fl.current_ilun.date : "-" },
+    ];
+    const fourLayersHtml = `
+      <div class="lucky-grid" style="margin-bottom:14px;">
+        ${layerDefs.map((ld) => {
+          const it = ld.item;
+          const tags = it?.interactions?.all_tags || [];
+          return `
+            <div class="lucky-card">
+              <div class="lucky-label">${ld.title} · ${ld.sub}</div>
+              <div style="font-weight:800; color:var(--primary); margin-bottom:5px;">
+                ${it ? `${it.ganji}(${it.ganji_kr}) · ${it.sipsung}` : "-"}
+              </div>
+              <div class="badge-list">
+                ${tags.length ? tags.map((t) => `<span class="badge" style="font-size:0.72rem;">${t}</span>`).join("") : `<span style="font-size:0.76rem;color:var(--muted);">특이 합충·살 없음</span>`}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    $("todayDateBadge").textContent = `${td.date} · 일진 ${td.iljin.ganji}(${td.iljin.ganji_kr}) · ${td.sipsung}`;
+    $("todayFortuneBox").innerHTML = `
+      ${fourLayersHtml}
+      <div class="persona-hero" style="padding:18px 20px; margin-bottom:14px;">
+        <div class="persona-eyebrow">TODAY'S FORTUNE · ${td.iljin.ganji}(${td.iljin.ganji_kr})일</div>
+        <h2 class="persona-title">오늘의 종합 운세 ${td.overall_score}점 — ${td.sipsung}의 날</h2>
+        <p class="persona-sub" style="margin-bottom:8px;">${td.summary}</p>
+        <div class="persona-keywords">${td.reasons.map((r) => `<span class="persona-kw">${r}</span>`).join("")}</div>
+      </div>
+      <div class="score-grid">
+        ${Object.entries(td.sub_scores).map(([k, v]) => `
+          <div class="score-card">
+            <div class="score-head"><span class="score-label">${k}</span><span class="score-val">${v}점</span></div>
+            <div class="score-bar"><div class="score-fill" style="width:${v}%"></div></div>
+          </div>
+        `).join("")}
+      </div>
+      <div class="lucky-grid">
+        <div class="lucky-card"><div class="lucky-label">오늘의 길시 (추천 시간)</div>${td.lucky_time}</div>
+        <div class="lucky-card"><div class="lucky-label">행운 컬러</div>${td.lucky_color}</div>
+        <div class="lucky-card"><div class="lucky-label">추천 개운 행동</div>${td.lucky_action}</div>
+      </div>
+    `;
+
+    // Monthly 12-bar chart
+    const mo = data.monthly;
+    $("monthlyYearInput").value = mo.year;
+    const bestSet = new Set(mo.best_months.map((x) => x.month));
+    const cautionSet = new Set(mo.caution_months.map((x) => x.month));
+    $("monthlyChart").innerHTML = mo.months.map((m) => {
+      const cls = bestSet.has(m.month) ? "best" : (cautionSet.has(m.month) ? "caution" : "");
+      return `
+        <div class="m-col" title="${m.label} ${m.ganji}(${m.sipsung}) ${m.score}점 - ${m.reasons.join(', ')}">
+          <div class="m-score">${m.score}</div>
+          <div class="m-bar-wrap"><div class="m-bar ${cls}" style="height:${m.score}%"></div></div>
+          <div class="m-label">${m.label}</div>
+          <div class="m-gj">${m.ganji}</div>
+        </div>
+      `;
+    }).join("");
+
+    $("bestMonthsList").innerHTML = mo.best_months.map((x) => `
+      <div class="list-item-card good">
+        <div><strong>${x.month}월 (${x.ganji})</strong><div style="font-size:0.8rem; color:var(--muted);">${x.reason}</div></div>
+        <strong style="color:#1d6f36; font-size:1.05rem;">${x.score}점</strong>
+      </div>
+    `).join("");
+
+    $("cautionMonthsList").innerHTML = mo.caution_months.map((x) => `
+      <div class="list-item-card bad">
+        <div><strong>${x.month}월 (${x.ganji})</strong><div style="font-size:0.8rem; color:var(--muted);">${x.reason}</div></div>
+        <strong style="color:#b42318; font-size:1.05rem;">${x.score}점</strong>
+      </div>
+    `).join("");
+
+    // Daeun Timeline (상·하반기 5년 7:3 배분 포함)
+    const dtList = data.daeun_timeline || [];
+    const maxScore = Math.max(...dtList.map((d) => d.score), 0);
+    $("daeunTimelineChart").innerHTML = dtList.map((d) => `
+      <div class="m-col" title="${d.age_range}세 ${d.ganji}(천간 ${d.sipsung} / 지지 ${d.branch_sipsung || "-"}) | 상반기(${d.first_half_age_range}세, 천간7:지지3) ${d.first_half_score}점 → 하반기(${d.second_half_age_range}세, 천간3:지지7) ${d.second_half_score}점 (${d.trend_label || ""}) - ${d.reasons.join(', ')}">
+        <div class="m-score">${d.score}</div>
+        <div class="m-bar-wrap"><div class="m-bar ${d.score === maxScore ? "best" : ""}" style="height:${d.score}%"></div></div>
+        <div class="m-label">${d.age_range}세</div>
+        <div class="m-gj">${d.ganji} · ${d.sipsung}</div>
+        <div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">상${d.first_half_score} / 하${d.second_half_score}</div>
+      </div>
+    `).join("");
+  }
+
+  $("btnReloadMonthly").addEventListener("click", () => {
+    if (!currentManseryeokData) return;
+    loadTodayAndMonthly(currentManseryeokData, Number($("monthlyYearInput").value));
+  });
+
+  // -------------------------------------------------------------------------
+  // 1:1 AI Saju Chatbot
+  // -------------------------------------------------------------------------
+  function appendChatMsg(role, text) {
+    const div = document.createElement("div");
+    div.className = `chat-msg ${role}`;
+    div.textContent = text;
+    $("chatMessages").appendChild(div);
+    $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+  }
+
+  async function sendChat(question) {
+    if (!currentManseryeokData || !question.trim()) return;
+    appendChatMsg("user", question);
+    $("chatInput").value = "";
+    $("btnSendChat").disabled = true;
+
+    const pending = document.createElement("div");
+    pending.className = "chat-msg assistant";
+    pending.textContent = "원국과 대운·지식카드를 대조하며 답변을 작성 중입니다...";
+    $("chatMessages").appendChild(pending);
+    $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          saju_data: currentManseryeokData,
+          message: question,
+          history: chatHistory,
+          tone: currentTone,
+        }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "상담 응답 오류");
+      const data = await res.json();
+      pending.textContent = data.reply;
+      chatHistory.push({ role: "user", content: question });
+      chatHistory.push({ role: "assistant", content: data.reply });
+    } catch (err) {
+      pending.textContent = `오류가 발생했습니다: ${err.message}`;
+    } finally {
+      $("btnSendChat").disabled = false;
+      $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+    }
+  }
+
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendChat($("chatInput").value);
+  });
+  $("chatSuggestions").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chat-chip");
+    if (chip) sendChat(chip.textContent);
+  });
+
+  // -------------------------------------------------------------------------
+  // 2-Person Compatibility (Romance & Business)
+  // -------------------------------------------------------------------------
+  $("compatForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("compatResultCard").classList.remove("hidden");
+    $("compatLoading").classList.remove("hidden");
+    $("compatResultBody").innerHTML = "";
+    $("btnRunCompat").disabled = true;
+
+    const payload = {
+      relation_type: currentCompatRel,
+      person_a: {
+        name: $("aName").value.trim() || "A",
+        gender: $("aGender").value,
+        calendar_type: $("aCal").value,
+        year: Number($("aYear").value),
+        month: Number($("aMonth").value),
+        day: Number($("aDay").value),
+        hour: Number($("aHour").value),
+        minute: Number($("aMin").value),
+        unknown_time: false,
+      },
+      person_b: {
+        name: $("bName").value.trim() || "B",
+        gender: $("bGender").value,
+        calendar_type: $("bCal").value,
+        year: Number($("bYear").value),
+        month: Number($("bMonth").value),
+        day: Number($("bDay").value),
+        hour: Number($("bHour").value),
+        minute: Number($("bMin").value),
+        unknown_time: false,
+      },
+    };
+
+    try {
+      const res = await fetch("/api/compatibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "궁합 계산 실패");
+      const data = await res.json();
+      const m = data.metrics;
+      const modeTitle = data.metrics.relation_type === "business" ? "직장 · 동업 파트너 궁합" : "연인 · 배우자 애정 궁합";
+      $("compatResultBody").innerHTML = `
+        <div class="persona-hero">
+          <div class="persona-eyebrow">${modeTitle} · ${data.model}</div>
+          <h2 class="persona-title">${data.person_a.name} × ${data.person_b.name} — 종합 ${m.overall_score}점</h2>
+          <p class="persona-sub">${data.report?.headline || ""}</p>
+          <div class="persona-keywords">
+            <span class="persona-kw">A 원국: ${data.person_a.pillars_text}</span>
+            <span class="persona-kw">B 원국: ${data.person_b.pillars_text}</span>
+            <span class="persona-kw">A→B: ${m.a_to_b_sipsung} / B→A: ${m.b_to_a_sipsung}</span>
+          </div>
+        </div>
+        <div class="score-grid">
+          ${m.sub_scores.map((sc) => `
+            <div class="score-card">
+              <div class="score-head"><span class="score-label">${sc.label}</span><span class="score-val">${sc.score}점</span></div>
+              <div class="score-bar"><div class="score-fill" style="width:${sc.score}%"></div></div>
+            </div>
+          `).join("")}
+        </div>
+        <div class="info-strip">
+          <div style="width:100%;"><strong>핵심 상호작용:</strong> ${m.core_notes.join(" / ")}</div>
+          <div style="width:100%;"><strong>오행 상호 보완:</strong> ${m.complement_notes.join(" / ")}</div>
+        </div>
+        <div class="interpret-grid">
+          ${(data.report?.sections || []).map((s) => `
+            <article class="interpret-section">
+              <div class="section-head">${s.title}</div>
+              <p class="section-content">${s.content}</p>
+            </article>
+          `).join("")}
+        </div>
+      `;
+    } catch (err) {
+      $("compatResultBody").innerHTML = `<div class="notice-banner">궁합 분석 오류: ${err.message}</div>`;
+    } finally {
+      $("compatLoading").classList.add("hidden");
+      $("btnRunCompat").disabled = false;
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Auspicious Dates Simulator (택일)
+  // -------------------------------------------------------------------------
+  $("auspStart").value = new Date().toISOString().slice(0, 10);
+  $("auspForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!currentManseryeokData) return;
+    const res = await fetch("/api/auspicious-dates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        saju_data: currentManseryeokData,
+        start_date: $("auspStart").value || null,
+        days: Number($("auspDays").value),
+        purpose: $("auspPurpose").value,
+      }),
+    });
+    if (!res.ok) {
+      alert("택일 계산 중 오류가 발생했습니다.");
+      return;
+    }
+    const data = await res.json();
+    $("auspResultCard").classList.remove("hidden");
+    $("auspBestList").innerHTML = data.recommended_dates.map((d, i) => `
+      <div class="list-item-card good">
+        <div>
+          <strong>${i + 1}위 · ${d.date} (${d.weekday}) — ${d.ganji}(${d.ganji_kr}, ${d.sipsung})</strong>
+          <div style="font-size:0.8rem; color:var(--muted);">${d.reasons.join(" · ")}</div>
+        </div>
+        <strong style="color:#1d6f36; font-size:1.05rem;">${d.score}점</strong>
+      </div>
+    `).join("");
+    $("auspAvoidList").innerHTML = data.avoid_dates.map((d) => `
+      <div class="list-item-card bad">
+        <div>
+          <strong>${d.date} (${d.weekday}) — ${d.ganji}(${d.ganji_kr}, ${d.sipsung})</strong>
+          <div style="font-size:0.8rem; color:var(--muted);">${d.reasons.join(" · ")}</div>
+        </div>
+        <strong style="color:#b42318; font-size:1.05rem;">${d.score}점</strong>
+      </div>
+    `).join("");
+  });
+
+  // -------------------------------------------------------------------------
+  // Personal Form Submit & Header Actions
+  // -------------------------------------------------------------------------
+  $("sajuForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const seq = ++currentRequestSeq;
+    chatHistory = [];
+    $("chatMessages").innerHTML = `<div class="chat-msg assistant">조회하신 만세력 원국과 정통 사주 지식 카드를 바탕으로 무엇이든 구체적으로 질문해 주세요.</div>`;
+
+    const payload = getPersonalFormPayload();
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/manseryeok", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "만세력 조회 실패");
+      const sajuData = await res.json();
+      const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+      currentManseryeokData = sajuData;
+      renderManseryeok(sajuData, elapsedMs);
+
+      // 결과가 나오면 상단 액션 바 표시 + 미리보기 목차 숨김 + 입력 폼 자동 접기(1줄 요약)
+      if ($("resultActionsBar")) $("resultActionsBar").classList.remove("hidden");
+      if ($("magazinePreviewShelf")) $("magazinePreviewShelf").classList.add("hidden");
+      const formDet = $("inputFormDetails");
+      if (formDet) {
+        const nm = payload.name ? `${payload.name} · ` : "";
+        const tmTxt = payload.unknown_time ? "시간 모름" : `${String(payload.hour).padStart(2, "0")}:${String(payload.minute).padStart(2, "0")}`;
+        const cityTxt = payload.birth_city ? ` · ${payload.birth_city}` : "";
+        if ($("inputSummaryTitle")) {
+          $("inputSummaryTitle").textContent = `${nm}${payload.year}.${String(payload.month).padStart(2, "0")}.${String(payload.day).padStart(2, "0")} ${tmTxt} (${payload.gender}${cityTxt})`;
+        }
+        if ($("inputToggleHint")) $("inputToggleHint").textContent = "다시 입력하기 ▾";
+        formDet.open = false;
+      }
+
+      // 비동기 병렬 실행: (1) 오늘·월별·대운 운세 즉시 로드 + (2) AI 10대 심층 리포트 생성
+      loadTodayAndMonthly(sajuData);
+      runInterpretation(sajuData, seq);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  $("btnCopyJson").addEventListener("click", async () => {
+    if (!currentManseryeokData) return;
+    await navigator.clipboard.writeText(JSON.stringify(currentManseryeokData, null, 2));
+    showToast("만세력 JSON이 클립보드에 복사되었습니다.");
+  });
+
+  $("btnCopySummary").addEventListener("click", async () => {
+    if (!currentManseryeokData || !currentInterpretData) return;
+    const p = currentManseryeokData.pillars;
+    const psn = currentInterpretData.persona || {};
+    const txt = [
+      `[사주 시그니처 요약] ${currentManseryeokData.input.name || "당신"} (${currentManseryeokData.input.gender})`,
+      `원국: ${p.year.ganji}년 ${p.month.ganji}월 ${p.day.ganji}일 ${p.hour.ganji}시`,
+      `페르소나: ${psn.title || "-"}`,
+      `핵심 점수: ${(currentInterpretData.scores || []).map((s) => `${s.label} ${s.score}점`).join(" / ")}`,
+    ].join("\n");
+    await navigator.clipboard.writeText(txt);
+    showToast("SNS/카톡 공유용 요약 카드가 복사되었습니다.");
+  });
+
+  if ($("btnCopyAiPrompt")) {
+    $("btnCopyAiPrompt").addEventListener("click", async () => {
+      if (!currentManseryeokData) return;
+      const m = currentManseryeokData;
+      const p = m.pillars;
+      const sol = m.input?.solar || {};
+      const tc = m.time_correction || {};
+      const oh = m.oh_summary?.counts || {};
+      const tm = currentInterpretData?.timing || {};
+      const cd = tm.current_daeun;
+      const cs = tm.current_saeun;
+      const cityNote = tc.birth_city ? ` · ${tc.birth_city} 진태양시(${tc.longitude_offset_minutes >= 0 ? "+" : ""}${tc.longitude_offset_minutes}분)` : "";
+      const timeStr = m.input?.unknown_time ? "시간 모름" : `${String(sol.hour ?? 0).padStart(2, "0")}:${String(sol.minute ?? 0).padStart(2, "0")}`;
+      const promptText = [
+        "당신은 정통 자평명리학 상담사입니다. 아래 정확히 계산된 만세력 데이터를 바탕으로 쉬운 존댓말로 실전적인 조언을 해 주세요.",
+        "(어려운 한자나 전문용어는 일상어로 풀고, 부정적인 내용은 반드시 대처법을 함께 알려 주세요.)",
+        "",
+        `[기본 정보] ${sol.year}년 ${sol.month}월 ${sol.day}일 ${timeStr} (${m.input?.gender || ""}${cityNote})`,
+        `[사주 원국] 년주 ${p.year.ganji}(${p.year.ganji_kr}) / 월주 ${p.month.ganji}(${p.month.ganji_kr}) / 일주 ${p.day.ganji}(${p.day.ganji_kr}) / 시주 ${m.input?.unknown_time ? "미상" : `${p.hour.ganji}(${p.hour.ganji_kr})`}`,
+        `[오행 분포] 목 ${oh["목"] ?? 0} · 화 ${oh["화"] ?? 0} · 토 ${oh["토"] ?? 0} · 금 ${oh["금"] ?? 0} · 수 ${oh["수"] ?? 0}`,
+        m.gyeokguk_summary?.gyeok_name ? `[격국] ${m.gyeokguk_summary.gyeok_name}` : "",
+        cd ? `[현재 대운] ${cd.age_range}세 ${cd.ganji}(${cd.ganji_kr}, ${cd.phase} ${cd.year_in_daeun}년 차 · 천간 ${cd.sipsung} / 지지 ${cd.branch_sipsung || "-"})` : "",
+        cs ? `[올해 세운] ${cs.year}년 ${cs.ganji}(${cs.ganji_kr} · 천간 ${cs.sipsung})` : "",
+        "",
+        "[추가 질문] 올해 내가 가장 집중해야 할 일(직업·재물·관계·건강)과 피해야 할 선택을 구체적으로 알려 주세요.",
+      ].filter(Boolean).join("\n");
+      await navigator.clipboard.writeText(promptText);
+      showToast("AI 질문용 프롬프트가 복사되었습니다! ChatGPT·Gemini·Claude에 그대로 붙여넣어 보세요.");
+    });
+  }
+
+  $("btnReinterpret").addEventListener("click", () => {
+    if (!currentManseryeokData) return;
+    const seq = ++currentRequestSeq;
+    runInterpretation(currentManseryeokData, seq);
+  });
+
+  $("btnPrint").addEventListener("click", () => window.print());
+
+  if ($("inputFormDetails")) {
+    $("inputFormDetails").addEventListener("toggle", () => {
+      const open = $("inputFormDetails").open;
+      if ($("inputToggleHint")) {
+        $("inputToggleHint").textContent = open ? "접기 ▴" : "다시 입력하기 ▾";
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 타로점 · 주역 64괘 · 기문둔갑 · 대육임 · 심리테스트 인터랙션
+  // -------------------------------------------------------------------------
+  let psychTestsCache = null;
+
+  // 1) 타로점
+  document.querySelectorAll(".tarot-draw-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const spread = btn.dataset.spread || "one";
+      const question = $("tarotQuestion")?.value.trim() || "";
+      const box = $("tarotResultBox");
+      if (!box) return;
+      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">카드를 셔플하고 뽑는 중입니다...</div>`;
+      try {
+        const res = await fetch("/api/tarot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ spread, question }),
+        });
+        const d = await res.json();
+        box.innerHTML = `
+          <div style="font-size:0.86rem; color:#1e293b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
+            <strong>${d.spread_title}</strong> · 질문: ${d.question}<br/>
+            <div style="margin-top:6px;">${d.summary}</div>
+          </div>
+          <div class="tarot-grid">
+            ${d.cards.map((c) => `
+              <div class="tarot-card">
+                <div class="tarot-pos">${c.position}</div>
+                <div class="tarot-head">
+                  <span>${c.symbol} ${c.num}. ${c.name}</span>
+                  <span class="tarot-ori">${c.orientation}</span>
+                </div>
+                <div style="font-size:0.75rem; color:#c7d2fe;">#${c.keywords.join(" #")}</div>
+                <div class="tarot-body">${c.meaning}</div>
+                <div class="tarot-adv">실천 조언: ${c.advice}</div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="notice-banner">타로 조회 오류: ${err.message}</div>`;
+      }
+    });
+  });
+
+  // 2) 주역 64괘
+  document.querySelectorAll(".iching-cast-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const method = btn.dataset.method || "coin";
+      const question = $("ichingQuestion")?.value.trim() || "";
+      const box = $("ichingResultBox");
+      if (!box) return;
+      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">6효를 산출하는 중입니다...</div>`;
+      try {
+        const res = await fetch("/api/iching", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method, question }),
+        });
+        const d = await res.json();
+        const o = d.original;
+        const c = d.changed;
+        const linesHtml = d.lines.map((l) => `
+          <div class="hex-line ${l.is_moving ? "moving" : ""}" title="${l.label}">
+            ${l.is_yang
+              ? `<span class="hex-bar yang"></span>`
+              : `<span class="hex-bar yin"></span><span class="hex-bar yin"></span>`}
+          </div>
+        `).join("");
+        box.innerHTML = `
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:16px; text-align:center;">
+              <div style="font-size:0.76rem; color:#475569; font-weight:700;">본괘 (현재 흐름) · 제${o.number}괘</div>
+              <div style="font-size:1.25rem; font-weight:800; color:#0f172a; margin:4px 0;">${o.name} (${o.hanja}) <span class="badge">${o.grade}</span></div>
+              <div style="font-size:0.78rem; color:#475569;">상괘 ${o.upper_trigram} / 하괘 ${o.lower_trigram}</div>
+              <div class="hex-lines">${linesHtml}</div>
+              <div style="font-size:0.74rem; color:#dc2626; font-weight:700;">${d.moving_lines.length ? `변효(빨간 선): ${d.moving_lines.join(", ")}효` : "변효 없음 (본괘 그대로 유지)"}</div>
+            </div>
+            <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:8px;">
+              <div style="font-size:0.86rem; font-weight:800; color:#1d4ed8;">본괘 풀이</div>
+              <div style="font-size:0.88rem; color:#0f172a; line-height:1.6;">${o.meaning}</div>
+              <div class="action-tip-box"><strong>행동 조언:</strong> ${o.advice}</div>
+              ${c ? `
+                <div style="margin-top:6px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                  <div style="font-size:0.84rem; font-weight:800; color:#0f766e;">지괘(변화 후 결과): 제${c.number}괘 ${c.name} (${c.hanja}) · ${c.grade}</div>
+                  <div style="font-size:0.84rem; color:#1e293b; margin-top:4px; line-height:1.55;">${c.meaning}</div>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="notice-banner">주역 계산 오류: ${err.message}</div>`;
+      }
+    });
+  });
+
+  // 3) 기문둔갑 9궁 포국
+  if ($("btnRunQimen")) {
+    $("btnRunQimen").addEventListener("click", async () => {
+      const question = $("qimenQuestion")?.value.trim() || "";
+      const box = $("qimenResultBox");
+      if (!box) return;
+      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">현재 시각 9궁 기문반을 포국하는 중입니다...</div>`;
+      try {
+        const res = await fetch("/api/qimen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const d = await res.json();
+        box.innerHTML = `
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem;">
+            <strong>${d.datetime}</strong> · <span class="badge">${d.dun_label}</span> · 직부 ${d.zhifu} / 직사 ${d.zhishi}
+            <div style="margin-top:6px; color:#0f172a; line-height:1.55;">${d.overall_advice}</div>
+            <div style="margin-top:6px; font-size:0.79rem; color:#15803d; font-weight:700;">길방: ${d.good_directions.join(", ")}</div>
+            <div style="font-size:0.79rem; color:#b91c1c; font-weight:600;">주의 방위: ${d.caution_directions.join(", ")}</div>
+          </div>
+          <div class="qimen-grid">
+            ${d.grid.map((cell) => {
+              const cls = cell.palace === 5 ? "center" : (cell.grade === "대길" || cell.grade === "길") ? "good" : cell.grade === "주의" ? "caution" : "";
+              return `
+                <div class="qimen-cell ${cls}">
+                  <div class="qimen-head"><span>${cell.direction}</span><span>${cell.grade}</span></div>
+                  <div><strong>${cell.door}</strong> · ${cell.star}</div>
+                  <div style="color:#475569;">${cell.god} · 천${cell.heaven_stem}/지${cell.earth_stem}</div>
+                  <div style="margin-top:4px; color:#1e293b;">${cell.summary}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="notice-banner">기문둔갑 포국 오류: ${err.message}</div>`;
+      }
+    });
+  }
+
+  // 4) 대육임 사과·삼전 포국
+  if ($("btnRunLiuren")) {
+    $("btnRunLiuren").addEventListener("click", async () => {
+      const question = $("liurenQuestion")?.value.trim() || "";
+      const box = $("liurenResultBox");
+      if (!box) return;
+      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">월장가시 사과·삼전을 포국하는 중입니다...</div>`;
+      try {
+        const res = await fetch("/api/liuren", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const d = await res.json();
+        box.innerHTML = `
+          <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem; margin-bottom:12px;">
+            <strong>${d.datetime}</strong> · 일진 ${d.day_pillar} · ${d.hour_branch} · 월장 ${d.woljang}<br/>
+            <span class="badge" style="margin-top:4px;">${d.keti}</span>
+            <div style="margin-top:8px; color:#0f172a; font-weight:600; line-height:1.55;">${d.verdict}</div>
+          </div>
+          <div style="font-size:0.84rem; font-weight:800; color:#1d4ed8; margin-bottom:6px;">삼전 (사건의 시작 → 진행 → 결말)</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:12px;">
+            ${d.transmissions.map((t) => `
+              <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; padding:12px;">
+                <div style="font-size:0.76rem; color:#475569; font-weight:700;">${t.stage}</div>
+                <div style="font-size:0.98rem; font-weight:800; color:#0f172a; margin:3px 0;">${t.ji} · ${t.general} <span class="badge">${t.grade}</span></div>
+                <div style="font-size:0.81rem; color:#1e293b; line-height:1.5;">${t.desc}</div>
+              </div>
+            `).join("")}
+          </div>
+          <div style="font-size:0.84rem; font-weight:800; color:#1e293b; margin-bottom:6px;">사과 (나와 상대의 입장)</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+            ${d.lessons.map((l) => `
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 11px; font-size:0.8rem;">
+                <div style="color:#475569; font-weight:700;">${l.name}</div>
+                <div style="font-weight:800; color:#0f172a; margin-top:2px;">상 ${l.top} / 하 ${l.bottom}</div>
+                <div style="color:#1d4ed8; font-size:0.75rem;">${l.general} (${l.grade})</div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="notice-banner">대육임 포국 오류: ${err.message}</div>`;
+      }
+    });
+  }
+
+  // 5) 심리테스트 3종
+  async function loadPsychTests() {
+    const listEl = $("psychTestList");
+    if (!listEl) return;
+    try {
+      const res = await fetch("/api/psych/tests");
+      const d = await res.json();
+      psychTestsCache = d.tests || [];
+      renderPsychList();
+    } catch (err) {
+      listEl.innerHTML = `<div class="notice-banner">심리테스트 로드 오류: ${err.message}</div>`;
+    }
+  }
+
+  function renderPsychList() {
+    const listEl = $("psychTestList");
+    if (!listEl || !psychTestsCache) return;
+    $("psychRunner").classList.add("hidden");
+    $("psychResult").classList.add("hidden");
+    listEl.classList.remove("hidden");
+    listEl.innerHTML = psychTestsCache.map((t) => `
+      <div class="psych-card" data-tid="${t.id}">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="font-size:0.98rem; color:#0f172a;">${t.title}</strong>
+          <span class="badge">${t.duration}</span>
+        </div>
+        <div style="font-size:0.84rem; color:#4b5563; margin-top:5px;">${t.subtitle}</div>
+      </div>
+    `).join("");
+    listEl.querySelectorAll(".psych-card").forEach((card) => {
+      card.addEventListener("click", () => startPsychTest(card.dataset.tid));
+    });
+  }
+
+  function startPsychTest(testId) {
+    const test = (psychTestsCache || []).find((t) => t.id === testId);
+    if (!test) return;
+    const answers = [];
+    let qIdx = 0;
+    $("psychTestList").classList.add("hidden");
+    $("psychResult").classList.add("hidden");
+    const runner = $("psychRunner");
+    runner.classList.remove("hidden");
+
+    const renderQ = () => {
+      const q = test.questions[qIdx];
+      const pct = Math.round(((qIdx + 1) / test.questions.length) * 100);
+      runner.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:0.9rem; color:#1d4ed8;">${test.title} (${qIdx + 1} / ${test.questions.length})</strong>
+          <button type="button" id="btnPsychBack" class="btn btn-sm">목록으로</button>
+        </div>
+        <div class="score-bar" style="margin-bottom:14px;"><div class="score-fill" style="width:${pct}%;"></div></div>
+        <div style="font-size:1.02rem; font-weight:800; color:#0f172a; margin-bottom:12px;">Q${qIdx + 1}. ${q.q}</div>
+        <div>
+          ${q.options.map((o, idx) => `<button type="button" class="psych-opt-btn" data-idx="${idx}">${o.label}</button>`).join("")}
+        </div>
+      `;
+      $("btnPsychBack").addEventListener("click", renderPsychList);
+      runner.querySelectorAll(".psych-opt-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          answers.push(q.options[Number(b.dataset.idx)].key);
+          qIdx += 1;
+          if (qIdx < test.questions.length) {
+            renderQ();
+          } else {
+            const res = await fetch("/api/psych/score", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ test_id: test.id, answers }),
+            });
+            const data = await res.json();
+            runner.classList.add("hidden");
+            const rBox = $("psychResult");
+            rBox.classList.remove("hidden");
+            rBox.innerHTML = `
+              <div class="persona-hero" style="margin-bottom:14px;">
+                <div class="persona-eyebrow">${data.test_title} 결과</div>
+                <h2 class="persona-title">${data.result.name}</h2>
+                <p class="persona-sub">${data.result.badge}</p>
+              </div>
+              <div style="font-size:0.92rem; color:#0f172a; line-height:1.65; margin-bottom:12px;">${data.result.desc}</div>
+              <div class="action-tip-box" style="margin-bottom:14px;"><strong>맞춤 행동 팁:</strong> ${data.result.tip}</div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:14px;">
+                ${data.breakdown.map((b) => `
+                  <div class="score-card">
+                    <div class="score-head"><span class="score-label">${b.name}</span><span class="score-val">${b.percent}%</span></div>
+                    <div class="score-bar"><div class="score-fill" style="width:${b.percent}%;"></div></div>
+                  </div>
+                `).join("")}
+              </div>
+              <button type="button" id="btnPsychRestart" class="btn btn-primary">다른 심리테스트 해보기</button>
+            `;
+            $("btnPsychRestart").addEventListener("click", renderPsychList);
+          }
+        });
+      });
+    };
+    renderQ();
+  }
+
+  renderProfiles();
+})();

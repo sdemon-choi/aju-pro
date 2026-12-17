@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>정통 만세력 & AI 사주 프리미엄 플랫폼</title>
+  <style>
+    :root {
+      --bg: #f2f4f8;
+      --surface: #ffffff;
+      --border: #e5e8ef;
+      --text: #111827;
+      --muted: #4b5563;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --accent: #d97706;
+      --accent-soft: #fffbeb;
+      --radius: 20px;
+      --shadow: 0 6px 22px rgba(17, 24, 39, 0.05);
+
+      --oh-wood-bg: #2e7d32; --oh-wood-fg: #ffffff;
+      --oh-fire-bg: #c62828; --oh-fire-fg: #ffffff;
+      --oh-earth-bg: #d4a017; --oh-earth-fg: #1f1b0d;
+      --oh-metal-bg: #eef0f4; --oh-metal-fg: #262e3d;
+      --oh-water-bg: #1a263b; --oh-water-fg: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .container { max-width: 1140px; margin: 0 auto; padding: 22px 18px 72px; }
+
+    /* Header */
+    .app-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px;
+    }
+    .app-title h1 { margin: 0; font-size: 1.5rem; font-weight: 800; color: var(--primary); letter-spacing: -0.02em; }
+    .app-title p { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+    .header-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 0.85rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { background: #eff3fa; border-color: #c2cce0; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; padding: 10px 20px; font-size: 0.92rem; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; border-radius: 7px; }
+
+    /* Main Nav Tabs */
+    .main-nav {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 8px; margin-bottom: 16px; box-shadow: var(--shadow);
+    }
+    .main-nav-btn {
+      flex: 1 1 180px; padding: 11px 14px; border-radius: 9px; border: none;
+      background: transparent; color: var(--muted); font-size: 0.9rem; font-weight: 700;
+      cursor: pointer; transition: all 0.15s ease; text-align: center;
+    }
+    .main-nav-btn:hover { background: #f3f6fb; color: var(--primary); }
+    .main-nav-btn.active { background: var(--primary); color: #ffffff; box-shadow: 0 4px 12px rgba(36, 64, 110, 0.22); }
+
+    /* Profile Vault Bar */
+    .profile-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: #fafbfd; border: 1px solid var(--border); border-radius: 11px;
+      padding: 10px 14px; margin-bottom: 16px; font-size: 0.84rem;
+    }
+    .profile-bar-title { font-weight: 800; color: var(--primary); margin-right: 4px; }
+    .profile-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; background: #ffffff;
+      border: 1px solid #d1dbe9; font-size: 0.8rem; font-weight: 600;
+    }
+    .profile-chip button {
+      border: none; background: none; cursor: pointer; padding: 0 2px;
+      font-size: 0.78rem; color: var(--primary); font-weight: 700;
+    }
+    .profile-chip .del-btn { color: #b42318; }
+
+    /* Card */
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow); padding: 22px; margin-bottom: 20px;
+    }
+    .card-title {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin: 0 0 14px; font-size: 1.05rem; font-weight: 800; color: var(--primary);
+    }
+
+    /* Form */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 11px; align-items: end; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 0.78rem; font-weight: 700; color: var(--muted); }
+    .field input, .field select {
+      height: 39px; padding: 0 10px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 0.9rem; color: var(--text); background: #fafbfc;
+    }
+    .field input:focus, .field select:focus { outline: none; border-color: var(--primary); background: #fff; }
+    .form-footer {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);
+    }
+    .checkbox-label { display: inline-flex; align-items: center; gap: 7px; font-size: 0.86rem; color: var(--muted); cursor: pointer; }
+
+    /* Tone Toggle */
+    .tone-toggle {
+      display: inline-flex; background: #edf2fa; border-radius: 9px; padding: 3px; border: 1px solid #d5e0f2;
+    }
+    .tone-btn {
+      border: none; background: transparent; padding: 6px 12px; border-radius: 7px;
+      font-size: 0.8rem; font-weight: 700; color: var(--muted); cursor: pointer;
+    }
+    .tone-btn.active { background: var(--primary); color: #ffffff; }
+
+    /* Info & Astro */
+    .info-strip {
+      display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 12px 15px;
+      background: #f7f9fc; border: 1px solid var(--border); border-radius: 10px;
+      font-size: 0.87rem; margin-bottom: 14px;
+    }
+    .info-strip strong { color: var(--primary); }
+    .astro-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .astro-box { background: #fafbfd; border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; }
+    .astro-box-title { font-weight: 700; color: var(--primary); margin-bottom: 6px; font-size: 0.84rem; }
+    .astro-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    .astro-row span:first-child { color: var(--muted); font-weight: 600; }
+
+    .badge-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 0.77rem; font-weight: 600; background: #edf2fa; color: var(--primary); border: 1px solid #d5e1f2;
+    }
+    .badge-citation { background: #f4f1ff; color: #5236ab; border-color: #dcd3fa; font-size: 0.74rem; }
+
+    /* 4 Pillars Table */
+    .pillars-table-wrap { overflow-x: auto; }
+    table.pillars-table {
+      width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed;
+      text-align: center; border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    .pillars-table th, .pillars-table td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 10px 8px; vertical-align: middle; }
+    .pillars-table tr:last-child td, .pillars-table tr:last-child th { border-bottom: none; }
+    .pillars-table th:last-child, .pillars-table td:last-child { border-right: none; }
+    .pillars-table thead th { background: #f3f6fb; color: var(--primary); font-size: 0.92rem; font-weight: 700; }
+    .pillars-table tbody th { background: #fafbfd; color: var(--muted); font-size: 0.82rem; font-weight: 700; width: 104px; }
+
+    .oh-tile {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      margin: 0 auto; width: 90px; height: 84px; border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08); border: 1px solid rgba(0,0,0,0.08);
+    }
+    .oh-tile .hanja { font-size: 1.95rem; font-weight: 800; line-height: 1.1; }
+    .oh-tile .kr { font-size: 0.8rem; font-weight: 600; margin-top: 3px; opacity: 0.92; }
+    .oh-木 { background: var(--oh-wood-bg); color: var(--oh-wood-fg); }
+    .oh-火 { background: var(--oh-fire-bg); color: var(--oh-fire-fg); }
+    .oh-土 { background: var(--oh-earth-bg); color: var(--oh-earth-fg); }
+    .oh-金, .oh-金 { background: var(--oh-metal-bg); color: var(--oh-metal-fg); border-color: #cfd6e0; }
+    .oh-水 { background: var(--oh-water-bg); color: var(--oh-water-fg); }
+    .oh-미상 { background: #e9ecef; color: #6c757d; }
+
+    .sipsung-tag { font-size: 0.88rem; font-weight: 700; }
+    .sipsung-ilgan { color: var(--primary); background: #e9f0fa; padding: 2px 9px; border-radius: 999px; display: inline-block; }
+
+    .jjg-wrap { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+    .jjg-chip { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border-radius: 7px; font-size: 0.79rem; font-weight: 700; border: 1px solid rgba(0,0,0,0.08); }
+    .jjg-chip.saryeong { box-shadow: 0 0 0 2px var(--primary); }
+    .jjg-label { font-size: 0.69rem; opacity: 0.85; font-weight: 600; }
+    .shinsal-cell { font-size: 0.79rem; color: var(--muted); line-height: 1.45; }
+
+    .hcp-chips { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
+    .hcp-chip {
+      width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 0.74rem; font-weight: 700; background: #f1f3f6; color: #b5becb; border: 1px solid #e4e8ef;
+    }
+    .hcp-chip.active-합 { background: #e6f4ea; color: #1e7e34; border-color: #a8dab5; }
+    .hcp-chip.active-충 { background: #fce8e6; color: #c5221f; border-color: #f6aea9; }
+    .hcp-chip.active-형 { background: #fef3e0; color: #b06000; border-color: #fad29c; }
+    .hcp-chip.active-파 { background: #f3e8fd; color: #7627bb; border-color: #d7aefb; }
+    .hcp-chip.active-해 { background: #e8f0fe; color: #1967d2; border-color: #aecbfa; }
+
+    .extra-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+    .extra-item { background: #fafbfd; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; font-size: 0.85rem; }
+    .extra-item span:first-child { color: var(--muted); font-weight: 600; }
+    .extra-item strong { color: var(--primary); }
+
+    /* Oheng Bars & Daeun & Saeun */
+    .sub-block { margin-top: 22px; }
+    .oheng-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    .oheng-bar-item { background: #fafbfd; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .oheng-bar-head { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; margin-bottom: 8px; }
+    .oheng-track { height: 10px; border-radius: 999px; background: #e9edf3; overflow: hidden; }
+    .oheng-fill { height: 100%; border-radius: 999px; }
+    .fill-木 { background: var(--oh-wood-bg); } .fill-火 { background: var(--oh-fire-bg); }
+    .fill-土 { background: var(--oh-earth-bg); } .fill-金 { background: #8c96a8; } .fill-水 { background: var(--oh-water-bg); }
+
+    .daeun-strip { display: grid; grid-template-columns: repeat(8, minmax(84px, 1fr)); gap: 8px; overflow-x: auto; }
+    .daeun-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px; text-align: center; background: #fcfdff; }
+    .daeun-age { font-size: 0.77rem; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    .daeun-mini-pair { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 6px; }
+    .daeun-mini-tile { width: 44px; height: 35px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; font-weight: 800; border: 1px solid rgba(0,0,0,0.08); }
+    .daeun-meta { font-size: 0.74rem; color: var(--muted); line-height: 1.38; }
+
+    .saeun-wrap { overflow-x: auto; }
+    table.saeun-table { width: 100%; min-width: 720px; border-collapse: collapse; text-align: center; font-size: 0.78rem; border: 1px solid var(--border); }
+    .saeun-table th, .saeun-table td { border: 1px solid var(--border); padding: 6px 4px; }
+    .saeun-table thead th { background: #f3f6fb; color: var(--primary); font-weight: 700; }
+    .saeun-table tbody th { background: #fafbfd; color: var(--muted); width: 44px; }
+    .saeun-cell { cursor: pointer; transition: background 0.15s; }
+    .saeun-cell:hover { background: #eef4ff; }
+    .saeun-cell.before-birth { opacity: 0.35; background: #f7f8fa; }
+    .saeun-cell.current-year { background: #fff8db; box-shadow: inset 0 0 0 2px #d4a017; }
+    .saeun-cell.selected-year { background: #e8f0fe; box-shadow: inset 0 0 0 2px var(--primary); }
+    .saeun-cell.risk-high { background: #fff1f2; }
+    .saeun-risk-dot { display: inline-block; font-size: 0.65rem; font-weight: 800; color: #b42318; margin-left: 2px; }
+    .saeun-yr { font-size: 0.68rem; color: var(--muted); }
+    .saeun-gj { font-size: 0.92rem; font-weight: 800; }
+    .saeun-ss { font-size: 0.69rem; color: var(--primary); font-weight: 600; }
+    .saeun-sub { font-size: 0.65rem; color: var(--muted); line-height: 1.25; margin-top: 2px; }
+    .saeun-detail-panel { margin-top: 12px; padding: 14px 16px; border-radius: 12px; background: #f8fafd; border: 1px solid #d7e2f2; }
+    .saeun-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
+    .saeun-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+    .saeun-detail-box { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 10px 12px; font-size: 0.81rem; }
+    .saeun-detail-box h4 { margin: 0 0 6px; font-size: 0.8rem; color: var(--primary); }
+    .saeun-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #edf2f7; }
+    .saeun-kv:last-child { border-bottom: none; }
+    .saeun-hit { color: #b42318; font-weight: 700; }
+    .saeun-ok { color: #64748b; }
+
+    /* Premium Dashboard */
+    .persona-hero {
+      background: linear-gradient(135deg, #132542 0%, #1e3b68 55%, #2a4f82 100%);
+      color: #ffffff; border-radius: 14px; padding: 22px 24px; margin-bottom: 16px;
+      box-shadow: 0 8px 24px rgba(19, 37, 66, 0.22);
+    }
+    .persona-eyebrow { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.04em; color: #fde68a; margin-bottom: 6px; }
+    .persona-title { font-size: 1.38rem; font-weight: 800; color: #ffffff; margin: 0 0 8px; line-height: 1.32; }
+    .persona-sub { font-size: 0.93rem; color: #f8fafc; margin: 0 0 12px; font-weight: 500; }
+    .persona-keywords { display: flex; flex-wrap: wrap; gap: 7px; }
+    .persona-kw { padding: 4px 11px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: #ffffff; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.42); }
+
+    /* High-spec vs Low-spec Power Modes */
+    .power-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .power-card { border-radius: 12px; padding: 16px 18px; border: 1px solid var(--border); }
+    .power-card.high { background: linear-gradient(135deg, #f2fbf5 0%, #ffffff 100%); border-color: #a7d9b8; }
+    .power-card.low { background: linear-gradient(135deg, #fff6f5 0%, #ffffff 100%); border-color: #eeb8b1; }
+    .power-head { font-size: 0.98rem; font-weight: 800; margin-bottom: 6px; }
+    .power-card.high .power-head { color: #14532d; }
+    .power-card.low .power-head { color: #991b1b; }
+    .power-trigger { font-size: 0.87rem; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+    .power-list { margin: 0; padding-left: 18px; font-size: 0.85rem; color: #1e293b; line-height: 1.55; }
+
+    .score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .score-card { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 11px; padding: 13px 14px; }
+    .score-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+    .score-label { font-size: 0.86rem; font-weight: 800; color: #0f172a; }
+    .score-val { font-size: 1.08rem; font-weight: 800; color: #162e54; }
+    .score-bar { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-bottom: 7px; }
+    .score-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3b6fb6, #24406e); }
+    .score-comment { font-size: 0.83rem; color: #1e293b; line-height: 1.48; }
+    .score-boost { font-size: 0.79rem; color: #0d5c55; font-weight: 700; margin-top: 6px; line-height: 1.45; }
+    .expert-details { margin-top: 14px; border: 1px solid var(--border); border-radius: 14px; background: #ffffff; overflow: hidden; }
+    .expert-details > summary {
+      cursor: pointer; list-style: none; padding: 14px 18px; font-weight: 800; font-size: 0.94rem;
+      color: var(--primary); background: #f3f6fb; display: flex; justify-content: space-between; align-items: center;
+    }
+    .expert-details > summary::-webkit-details-marker { display: none; }
+    .expert-details-body { padding: 16px 18px; }
+    .saeun-two-year { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .saeun-mini-card { background: #f8fafd; border: 1px solid #d7e2f2; border-radius: 10px; padding: 12px 14px; cursor: pointer; transition: all 0.15s; }
+    .saeun-mini-card:hover { border-color: var(--primary); background: #eef4ff; }
+    .saeun-legend { font-size: 0.8rem; color: #334155; margin: 4px 0 10px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .closing-box {
+      margin-top: 18px; padding: 18px 20px; border-radius: 14px;
+      background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 100%);
+      border: 1px solid #bae6fd; border-left: 5px solid #0284c7;
+    }
+    .closing-box h3 { margin: 0 0 8px; font-size: 1rem; color: #0c4a6e; }
+    .closing-box p { margin: 0 0 10px; font-size: 0.89rem; color: #1e293b; line-height: 1.6; }
+    .closing-box ul { margin: 0; padding-left: 18px; color: #1e293b; font-size: 0.88rem; line-height: 1.65; }
+    .health-disclaimer { margin-top: 10px; font-size: 0.78rem; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 7px; }
+    .privacy-note { font-size: 0.79rem; color: #475569; margin-top: 10px; }
+
+    .lucky-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .lucky-card { background: #f8fbff; border: 1px solid #cbd9ef; border-radius: 10px; padding: 12px 14px; font-size: 0.86rem; color: #0f172a; line-height: 1.5; }
+    .lucky-card.avoid { background: #fff8f7; border-color: #eebdb7; }
+    .lucky-label { font-size: 0.78rem; font-weight: 800; color: #162e54; margin-bottom: 5px; }
+    .lucky-card.avoid .lucky-label { color: #991b1b; }
+
+    .tab-bar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .tab-btn { padding: 7px 13px; border-radius: 999px; border: 1px solid var(--border); background: #f7f9fc; color: var(--muted); font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+
+    .interpret-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .interpret-section {
+      border: 1px solid #cfd8e6; border-radius: 12px; padding: 18px;
+      background: #ffffff; display: flex; flex-direction: column; gap: 9px;
+    }
+    .interpret-section.full-span { grid-column: 1 / -1; background: linear-gradient(135deg, #f7faff 0%, #ffffff 100%); border-color: #c2d2eb; }
+    .section-head { display: flex; align-items: center; gap: 8px; font-size: 1.03rem; font-weight: 800; color: #162e54; }
+    .section-headline { font-size: 0.92rem; font-weight: 700; color: #1e293b; }
+    .section-content { font-size: 0.92rem; color: #0f172a; margin: 0; white-space: pre-line; line-height: 1.65; }
+    .section-highlights { margin: 2px 0 0; padding-left: 18px; font-size: 0.86rem; color: #1e293b; line-height: 1.55; }
+    .section-highlights li { margin-bottom: 4px; }
+    .action-tip-box {
+      margin-top: auto; padding: 10px 12px; border-radius: 9px;
+      background: #eef4fc; border-left: 3.5px solid #162e54; font-size: 0.85rem; color: #0f172a; font-weight: 500;
+    }
+
+    /* Chatbot Panel */
+    .chat-box { display: flex; flex-direction: column; gap: 12px; }
+    .chat-messages {
+      max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px;
+      background: #fafbfd; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .chat-msg { max-width: 86%; padding: 10px 14px; border-radius: 12px; font-size: 0.88rem; white-space: pre-line; }
+    .chat-msg.user { align-self: flex-end; background: var(--primary); color: #ffffff; border-bottom-right-radius: 4px; }
+    .chat-msg.assistant { align-self: flex-start; background: #ffffff; border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
+    .chat-suggestions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chat-chip {
+      padding: 6px 11px; border-radius: 999px; border: 1px solid #cddaf0; background: #f4f8ff;
+      color: var(--primary); font-size: 0.8rem; font-weight: 600; cursor: pointer;
+    }
+    .chat-chip:hover { background: #e5effd; }
+    .chat-input-row { display: flex; gap: 8px; }
+    .chat-input-row input { flex: 1; height: 42px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 0.9rem; }
+
+    /* Monthly Bar Chart & Timing */
+    .monthly-chart {
+      display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; align-items: end;
+      height: 220px; padding: 16px 10px 8px; background: #fafbfd; border: 1px solid var(--border); border-radius: 12px;
+    }
+    .m-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+    .m-score { font-size: 0.72rem; font-weight: 800; color: var(--primary); }
+    .m-bar-wrap { width: 100%; max-width: 34px; height: 130px; display: flex; align-items: flex-end; background: #e9eef6; border-radius: 7px; overflow: hidden; }
+    .m-bar { width: 100%; border-radius: 7px 7px 0 0; background: linear-gradient(180deg, #3b6fb6, #24406e); transition: height 0.35s ease; }
+    .m-bar.best { background: linear-gradient(180deg, #2e9e5b, #1d6f36); }
+    .m-bar.caution { background: linear-gradient(180deg, #e06d53, #b42318); }
+    .m-label { font-size: 0.75rem; font-weight: 700; color: var(--text); }
+    .m-gj { font-size: 0.7rem; color: var(--muted); }
+
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    .list-item-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px;
+      background: #fafbfd; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .list-item-card.good { border-left: 4px solid #2e7d32; }
+    .list-item-card.bad { border-left: 4px solid #c62828; }
+
+    /* Loading & Notices */
+    .interpret-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px 16px; text-align: center; color: var(--muted); gap: 12px; }
+    .spinner { width: 34px; height: 34px; border: 3.5px solid #e1e7f0; border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .notice-banner { padding: 12px 14px; border-radius: 10px; background: #fff9e6; border: 1px solid #f0d58c; color: #6b5311; font-size: 0.84rem; margin-bottom: 14px; }
+    .empty-hint { text-align: center; padding: 38px 16px; color: var(--muted); font-size: 0.92rem; }
+    .hidden { display: none !important; }
+
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; background: #1c2430; color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 0.86rem; font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 999;
+    }
+    .toast.show { opacity: 1; }
+
+    @media print {
+      body { background: #ffffff; }
+      .header-actions, .main-nav, .profile-bar, #sajuForm, .tab-bar, #chatCard, .toast { display: none !important; }
+      .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+    }
+    @media (max-width: 720px) {
+      body { padding-bottom: 72px; }
+      .container { padding: 14px 10px 30px; }
+      .app-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .header-actions { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+      .main-nav {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 999;
+        margin: 0; padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+        background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(8px);
+        border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      }
+      .main-nav-btn { font-size: 0.72rem; padding: 8px 4px; text-align: center; border-radius: 9px; line-height: 1.25; }
+      .form-grid { grid-template-columns: repeat(2, 1fr); }
+      .oheng-bars { grid-template-columns: repeat(2, 1fr); }
+      .monthly-chart { gap: 4px; }
+      .oh-tile { width: 64px; height: 64px; }
+      .oh-tile .hanja { font-size: 1.45rem; }
+      .pillars-table-wrap, .saeun-wrap { -webkit-overflow-scrolling: touch; }
+    }
+    /* C안: 모바일 앱 네이티브형 (점신 + 젠디 + 토스 스타일 · 하단 고정 탭바) */
+    .container { max-width: 820px; padding: 14px 16px 104px; }
+    .native-topbar {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 16px;
+      padding: 12px 16px; margin-bottom: 14px;
+      box-shadow: 0 4px 16px rgba(17, 24, 39, 0.05);
+    }
+    .native-brand { display: flex; align-items: center; gap: 9px; }
+    .native-logo {
+      width: 34px; height: 34px; border-radius: 11px;
+      background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%);
+      color: #ffffff; font-weight: 900; font-size: 0.95rem;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 10px rgba(29, 78, 216, 0.28);
+    }
+    .native-brand h1 { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--text); letter-spacing: -0.02em; }
+    .native-brand span { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+    .native-badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
+      background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+    }
+
+    .native-greeting {
+      background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+      color: #ffffff; border-radius: 18px; padding: 18px 20px; margin-bottom: 14px;
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.22);
+    }
+    .native-greeting h2 { margin: 0 0 4px; font-size: 1.15rem; font-weight: 800; line-height: 1.35; }
+    .native-greeting p { margin: 0; font-size: 0.85rem; color: #dbeafe; }
+
+    .hero-actions {
+      display: flex; gap: 6px; flex-wrap: wrap;
+      margin-bottom: 14px; padding: 10px 12px; border-radius: 14px;
+      background: #ffffff; border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .hero-actions .btn { font-size: 0.78rem; padding: 6px 11px; border-radius: 999px; background: #f8fafc; }
+
+    /* 하단 고정 네이티브 5탭바 */
+    .theme-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(12px);
+      border-top: 1px solid #dfe4ec;
+      box-shadow: 0 -6px 22px rgba(17, 24, 39, 0.08);
+      padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+      margin: 0;
+    }
+    .sub-pill-bar {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
+      background: #ffffff; border: 1px solid var(--border); border-radius: 14px; padding: 6px;
+      box-shadow: var(--shadow);
+    }
+    .sub-pill-btn {
+      flex: 1 1 80px; border: none; background: transparent; color: var(--muted);
+      padding: 9px 10px; border-radius: 10px; font-size: 0.83rem; font-weight: 800; cursor: pointer;
+    }
+    .sub-pill-btn.active { background: #1d4ed8; color: #ffffff; box-shadow: 0 3px 10px rgba(29, 78, 216, 0.24); }
+
+    /* 타로 · 주역 · 기문 · 육임 · 심리테스트 전용 UI */
+    .tarot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+    .tarot-card {
+      background: linear-gradient(180deg, #1e1b4b 0%, #312e81 100%); color: #ffffff;
+      border-radius: 16px; padding: 16px; border: 1px solid rgba(253, 224, 71, 0.35);
+      box-shadow: 0 8px 20px rgba(30, 27, 75, 0.2);
+    }
+    .tarot-pos { font-size: 0.74rem; color: #fde68a; font-weight: 700; margin-bottom: 6px; }
+    .tarot-head { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; font-weight: 800; margin-bottom: 6px; }
+    .tarot-ori { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.18); }
+    .tarot-body { font-size: 0.85rem; color: #eef2ff; line-height: 1.55; margin: 8px 0; }
+    .tarot-adv { font-size: 0.8rem; color: #fef08a; border-top: 1px dashed rgba(255,255,255,0.22); padding-top: 8px; }
+
+    .hex-lines { display: flex; flex-direction: column-reverse; gap: 6px; width: 130px; margin: 10px auto; }
+    .hex-line { display: flex; justify-content: space-between; align-items: center; height: 11px; }
+    .hex-bar { height: 100%; background: #1e293b; border-radius: 3px; }
+    .hex-bar.yang { width: 100%; }
+    .hex-bar.yin { width: 44%; }
+    .hex-line.moving .hex-bar { background: #dc2626; }
+
+    .qimen-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .qimen-cell {
+      background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 9px;
+      font-size: 0.76rem; line-height: 1.45;
+    }
+    .qimen-cell.good { background: #f0fdf4; border-color: #86efac; }
+    .qimen-cell.caution { background: #fff1f2; border-color: #fecdd3; }
+    .qimen-cell.center { background: #fefce8; border-color: #fde047; }
+    .qimen-head { display: flex; justify-content: space-between; font-weight: 800; color: #0f172a; margin-bottom: 4px; font-size: 0.78rem; }
+
+    .psych-card {
+      background: #ffffff; border: 1.5px solid var(--border); border-radius: 16px; padding: 16px;
+      cursor: pointer; transition: all 0.15s; margin-bottom: 10px;
+    }
+    .psych-card:hover { border-color: #1d4ed8; background: #f8fbff; }
+    .psych-opt-btn {
+      width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px;
+      border: 1px solid #d5dce6; background: #ffffff; color: #111827; font-size: 0.88rem;
+      font-weight: 600; cursor: pointer; margin-bottom: 8px; transition: all 0.12s;
+    }
+    .psych-opt-btn:hover { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+    .theme-nav .main-nav-btn {
+      padding: 6px 4px; border-radius: 12px; background: transparent; border: none;
+      color: #6b7280; display: flex; flex-direction: column; align-items: center; gap: 2px;
+      box-shadow: none;
+    }
+    .theme-nav .main-nav-btn:hover { background: #f3f6fb; color: var(--primary); }
+    .theme-nav .main-nav-btn.active { background: #eff6ff; color: #1d4ed8; box-shadow: none; }
+    .tab-ico { font-size: 1.15rem; line-height: 1.1; }
+    .theme-card-title { font-size: 0.75rem; font-weight: 800; }
+    .theme-card-desc { display: none; }
+
+    /* 앱형 2x2 퀵 기능 타일 (조회 전만 표시) */
+    .preview-shelf {
+      background: transparent; border: none; padding: 0; margin-bottom: 14px; box-shadow: none;
+    }
+    .preview-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .preview-item {
+      background: #ffffff; border: 1px solid var(--border); border-radius: 16px;
+      padding: 14px 15px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 3px;
+    }
+    .preview-num { font-size: 0.72rem; font-weight: 800; color: #1d4ed8; }
+    .preview-name { font-size: 0.92rem; font-weight: 800; color: var(--text); }
+    .preview-sub { font-size: 0.77rem; color: var(--muted); line-height: 1.4; }
+
+    /* 앱형 둥근 입력 카드 */
+    .input-details { background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden; }
+    .input-details > summary {
+      list-style: none; cursor: pointer; padding: 14px 18px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      background: #ffffff; border-bottom: 1px solid #f1f3f7;
+      font-size: 0.94rem; font-weight: 800; color: var(--text);
+    }
+    .input-details:not([open]) > summary { border-bottom: none; }
+    .input-details > summary::-webkit-details-marker { display: none; }
+    .input-details-body { padding: 16px 18px 18px; }
+    .input-toggle-hint { font-size: 0.78rem; font-weight: 700; color: var(--primary); }
+    .field { min-width: 0; }
+    .field input, .field select { width: 100%; min-width: 0; height: 43px; border-radius: 11px; background: #f8fafc; border-color: #dde3ec; font-size: 0.93rem; }
+    .form-row-top {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end;
+    }
+    .form-row-birth {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: end; margin-top: 10px;
+    }
+    @media (max-width: 520px) {
+      .form-row-top { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+      .form-row-birth { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+      .form-row-top .field input, .form-row-top .field select,
+      .form-row-birth .field input, .form-row-birth .field select { padding: 0 6px; font-size: 0.85rem; }
+      .form-row-birth .field label { font-size: 0.72rem; }
+    }
+
+    .adv-options { margin-top: 12px; border: 1px solid #e5e8ef; border-radius: 12px; background: #f8fafc; }
+    .adv-options > summary {
+      list-style: none; cursor: pointer; padding: 10px 13px;
+      font-size: 0.81rem; font-weight: 700; color: var(--muted);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .adv-options > summary::-webkit-details-marker { display: none; }
+    .adv-options-body { padding: 12px 13px 14px; border-top: 1px solid #e5e8ef; display: flex; flex-direction: column; gap: 12px; }
+    .btn-gold {
+      width: 100%; background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+      border: none; color: #ffffff; padding: 14px 20px; font-size: 0.98rem;
+      font-weight: 800; border-radius: 14px; box-shadow: 0 8px 18px rgba(37, 99, 235, 0.28);
+    }
+    .btn-gold:hover:not(:disabled) { background: linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%); }
+    .form-footer { flex-direction: column; align-items: stretch; gap: 10px; border-top: none; padding-top: 8px; }
+    .profile-drawer { margin-top: 10px; border: 1px solid var(--border); border-radius: 12px; background: #f8fafc; }
+    .profile-drawer > summary {
+      list-style: none; cursor: pointer; padding: 9px 13px; font-size: 0.8rem; font-weight: 700; color: var(--text);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .profile-drawer > summary::-webkit-details-marker { display: none; }
+    .profile-drawer-body { padding: 10px 13px 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- C안: 모바일 앱 네이티브 상단 앱바 -->
+    <header class="native-topbar">
+      <div class="native-brand">
+        <div class="native-logo">命</div>
+        <div>
+          <h1>사주프로</h1>
+          <span>18권 명리 원서 · 실제 상담 사례 기반</span>
+        </div>
+      </div>
+      <span class="native-badge">무료 · 비저장</span>
+    </header>
+
+    <!-- 간결한 1줄 앱 인사 배너 -->
+    <div class="native-greeting">
+      <h2>오늘의 흐름부터 10년 대운까지</h2>
+      <p>생년월일만 입력하면 1초 만에 쉬운 사주 리포트를 보여드려요.</p>
+    </div>
+
+    <!-- 결과 생성 후 나타나는 깔끔한 액션 칩 바 -->
+    <div id="resultActionsBar" class="hero-actions hidden">
+      <button id="btnCopySummary" class="btn" disabled>요약 복사</button>
+      <button id="btnCopyAiPrompt" class="btn" disabled title="내 만세력 데이터와 질문 양식을 복사해 ChatGPT·Gemini·Claude에 바로 붙여넣기">AI 질문 프롬프트 복사</button>
+      <button id="btnCopyJson" class="btn hidden" disabled>JSON 복사</button>
+      <button id="btnReinterpret" class="btn" disabled>다시 분석</button>
+      <button id="btnPrint" class="btn" disabled>인쇄 / PDF</button>
+    </div>
+
+    <!-- 하단 고정 네이티브 5탭바 -->
+    <nav class="theme-nav" id="mainNav">
+      <button type="button" class="main-nav-btn active" data-panel="panelPersonal">
+        <span class="tab-ico">📜</span>
+        <span class="theme-card-title">정통사주</span>
+      </button>
+      <button type="button" class="main-nav-btn" data-panel="panelTimeline">
+        <span class="tab-ico">🌙</span>
+        <span class="theme-card-title">오늘·월운</span>
+      </button>
+      <button type="button" class="main-nav-btn" data-panel="panelDivination">
+        <span class="tab-ico">🔮</span>
+        <span class="theme-card-title">타로·점술</span>
+      </button>
+      <button type="button" class="main-nav-btn" data-panel="panelPsych">
+        <span class="tab-ico">🧠</span>
+        <span class="theme-card-title">심리테스트</span>
+      </button>
+      <button type="button" class="main-nav-btn" data-panel="panelTools">
+        <span class="tab-ico">🤝</span>
+        <span class="theme-card-title">궁합·택일</span>
+      </button>
+    </nav>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 1: 개인 만세력 & 10대 심층 리포트 & AI 상담 챗봇 -->
+    <!-- ================================================================ -->
+    <div id="panelPersonal">
+      <!-- C안: 입력 카드를 화면 최상단에 배치 (모바일 첫 화면 바로 입력) -->
+      <details id="inputFormDetails" class="input-details" open>
+        <summary>
+          <span id="inputSummaryTitle">생년월일 · 태어난 시간 입력</span>
+          <span id="inputToggleHint" class="input-toggle-hint">접기 ▴</span>
+        </summary>
+        <div class="input-details-body">
+          <form id="sajuForm">
+            <div class="form-row-top">
+              <div class="field"><label for="name">이름 (선택)</label><input id="name" type="text" placeholder="예: 홍길동" /></div>
+              <div class="field">
+                <label for="gender">성별</label>
+                <select id="gender"><option value="남" selected>남자</option><option value="여">여자</option></select>
+              </div>
+              <div class="field">
+                <label for="calendarType">양력 / 음력</label>
+                <select id="calendarType">
+                  <option value="solar" selected>양력</option>
+                  <option value="lunar">음력 (평달)</option>
+                  <option value="lunar_leap">음력 (윤달)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row-birth">
+              <div class="field"><label for="year">출생 연도</label><input id="year" type="number" value="1990" min="1800" max="2200" required /></div>
+              <div class="field"><label for="month">월</label><input id="month" type="number" value="5" min="1" max="12" required /></div>
+              <div class="field"><label for="day">일</label><input id="day" type="number" value="15" min="1" max="31" required /></div>
+              <div class="field"><label for="hour">시 (0~23)</label><input id="hour" type="number" value="14" min="0" max="23" /></div>
+              <div class="field"><label for="minute">분 (0~59)</label><input id="minute" type="number" value="30" min="0" max="59" /></div>
+            </div>
+
+            <!-- 상세 설정 (기본 접힘) -->
+            <details class="adv-options">
+              <summary>
+                <span>⚙ 상세 설정 (출생 지역 진태양시 · 야자시 · 전문가 모드)</span>
+                <span>열기 ▾</span>
+              </summary>
+              <div class="adv-options-body">
+                <div style="display:flex; align-items:flex-end; gap:14px; flex-wrap:wrap;">
+                  <div class="field" style="min-width:190px; flex:1; max-width:260px;">
+                    <label for="birthCity">출생 지역 (선택 · 진태양시 보정)</label>
+                    <input id="birthCity" list="koreaCityList" type="text" placeholder="예: 서울, 부산 (비우면 표준시)" />
+                    <datalist id="koreaCityList"></datalist>
+                  </div>
+                  <label class="checkbox-label" style="padding-bottom:9px;" title="23:00~23:59 출생 시 금일 일진 유지 (해제 시 조자시)"><input id="useYajasi" type="checkbox" checked /> 야자시 적용</label>
+                  <label class="checkbox-label" style="padding-bottom:9px;" title="출생 지역 입력 시 계절별 태양 궤도 균시차(±15분)까지 반영"><input id="applyEot" type="checkbox" /> 균시차(EoT) 보정</label>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div class="tone-toggle" id="engineToggle" title="분석 방식 선택">
+                    <button type="button" class="tone-btn active" data-engine="local">정밀 분석 (빠른 보기)</button>
+                    <button type="button" class="tone-btn" data-engine="gemini">AI 심층 서술</button>
+                  </div>
+                  <div class="tone-toggle" id="toneToggle" title="풀이 표현 선택">
+                    <button type="button" class="tone-btn active" data-tone="modern">쉬운 설명</button>
+                    <button type="button" class="tone-btn" data-tone="expert">전문가 용어</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div class="form-footer">
+              <label class="checkbox-label"><input id="unknownTime" type="checkbox" /> 태어난 시간을 모릅니다 (삼주 기준)</label>
+              <button id="btnSubmit" type="submit" class="btn btn-gold">내 사주 바로 보기</button>
+            </div>
+            <div class="privacy-note">※ 생년월일은 계산에만 쓰이며 서버에 저장되지 않습니다.</div>
+          </form>
+
+          <!-- 저장된 프로필 불러오기 -->
+          <details class="profile-drawer">
+            <summary>
+              <span>📁 저장된 프로필 불러오기 · 관리</span>
+              <span>열기 ▾</span>
+            </summary>
+            <div class="profile-drawer-body">
+              <button id="btnSaveProfile" type="button" class="btn btn-sm">+ 현재 입력 저장</button>
+              <div id="profileList" class="badge-list"></div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <!-- 2x2 앱형 퀵 미리보기 타일 (조회 후 자동 숨김) -->
+      <section id="magazinePreviewShelf" class="preview-shelf">
+        <div class="preview-grid">
+          <div class="preview-item">
+            <div class="preview-num">✦ 핵심 요약</div>
+            <div class="preview-name">성격 · 강점 · 6대 점수</div>
+            <div class="preview-sub">최고의 성과가 날 때와 방전되는 조건</div>
+          </div>
+          <div class="preview-item">
+            <div class="preview-num">💰 재물 · 직업</div>
+            <div class="preview-name">돈이 모이는 나만의 공식</div>
+            <div class="preview-sub">잘 맞는 직무와 자산 관리 포인트</div>
+          </div>
+          <div class="preview-item">
+            <div class="preview-num">💞 연애 · 귀인</div>
+            <div class="preview-name">배우자 · 대인관계 흐름</div>
+            <div class="preview-sub">오래가는 파트너십과 갈등 예방</div>
+          </div>
+          <div class="preview-item">
+            <div class="preview-num">⏳ 대운 · 세운</div>
+            <div class="preview-name">올해 운세 &amp; 10년 전환기</div>
+            <div class="preview-sub">앞 5년·뒤 5년 흐름과 체질 관리</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 1순위: 한눈에 보는 요약 & 10대 심층 리포트 (맨 위 배치) -->
+      <section id="interpretSection" class="card hidden">
+        <div class="card-title">
+          <span>한눈에 보는 내 사주 요약 &amp; 10대 심층 리포트</span>
+          <span id="interpretModelBadge" class="badge">명리 원서 18권 · 실제 상담 사례 기반</span>
+        </div>
+        <div id="interpretLoading" class="interpret-loading hidden">
+          <div class="spinner"></div>
+          <div>
+            <strong>명리 원서 18권과 실제 상담 사례를 바탕으로 리포트를 정리하고 있습니다...</strong>
+            <div style="font-size:0.83rem; margin-top:4px;">잠시만 기다려 주세요.</div>
+          </div>
+        </div>
+        <div id="interpretNotice" class="notice-banner hidden"></div>
+        <div id="personaHero" class="hidden"></div>
+        <div id="powerModes" class="power-grid hidden"></div>
+        <div id="scoreGrid" class="score-grid hidden"></div>
+        <div id="luckyGrid" class="lucky-grid hidden"></div>
+        <div id="tabBar" class="tab-bar hidden">
+          <button type="button" class="tab-btn active" data-group="all">전체 10개 리포트</button>
+          <button type="button" class="tab-btn" data-group="core">핵심·성격</button>
+          <button type="button" class="tab-btn" data-group="career">재물·직업</button>
+          <button type="button" class="tab-btn" data-group="relation">연애·대인관계</button>
+          <button type="button" class="tab-btn" data-group="timing">대운·올해운</button>
+          <button type="button" class="tab-btn" data-group="health">건강·개운플랜</button>
+        </div>
+        <div id="interpretGrid" class="interpret-grid"></div>
+        <div id="reportClosingBox" class="closing-box hidden"></div>
+      </section>
+
+      <!-- 전문가용 만세력 원국표 & 80년 세운표 (기본 접힘) -->
+      <section id="manseryeokSection" class="hidden" style="margin-bottom:18px;">
+        <details id="expertManseryeokDetails" class="expert-details">
+          <summary>
+            <span>전문가용 상세 보기 (전통 만세력 원국표 · 10년 대운 · 80년 세운표)</span>
+            <span style="font-size:0.78rem; color:#475569; font-weight:600;">눌러서 펼치기 ▾</span>
+          </summary>
+          <div class="expert-details-body">
+            <span id="elapsedBadge" class="hidden"></span>
+            <div id="infoStrip" class="info-strip"></div>
+            <div id="astroGrid" class="astro-grid"></div>
+            <div class="pillars-table-wrap">
+              <table class="pillars-table">
+                <thead><tr><th>구분</th><th>시주 (時柱)</th><th>일주 (日柱)</th><th>월주 (月柱)</th><th>년주 (年柱)</th></tr></thead>
+                <tbody id="pillarsBody"></tbody>
+              </table>
+            </div>
+            <div id="extraBar" class="extra-bar"></div>
+            <div class="sub-block">
+              <div class="card-title" style="margin-bottom:10px; font-size:0.96rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
+              <div id="ohengBars" class="oheng-bars"></div>
+            </div>
+            <div class="sub-block">
+              <div class="card-title" style="margin-bottom:10px; font-size:0.96rem;">
+                <span>대운 (10년 단위 큰 흐름)</span>
+                <span id="daeunSummaryBadge" class="badge"></span>
+              </div>
+              <div id="daeunStrip" class="daeun-strip"></div>
+            </div>
+            <div class="sub-block">
+              <div class="card-title" style="margin-bottom:10px; font-size:0.96rem;">
+                <span>세운 (그해의 흐름) — 올해 · 내년 먼저 보기</span>
+              </div>
+              <div class="saeun-legend">
+                <span><strong>⚠ 표시:</strong> 변화와 주의가 겹치는 고비 시기 (안전·건강·계약 점검 권장)</span>
+                <span>· 카드를 누르면 아래에 상세 분석이 열립니다.</span>
+              </div>
+              <div id="saeunTwoYearPreview" class="saeun-two-year"></div>
+              <div id="saeunDetailPanel" class="saeun-detail-panel hidden"></div>
+              <details class="expert-details" style="margin-top:12px;">
+                <summary style="padding:10px 14px; font-size:0.86rem;">
+                  <span>전체 80년 세운 흐름표 펼치기</span>
+                  <span style="font-size:0.75rem; color:#475569;">연도 클릭 시 상세 보기 ▾</span>
+                </summary>
+                <div class="expert-details-body" style="padding:10px;">
+                  <div id="saeunWrap" class="saeun-wrap"></div>
+                </div>
+              </details>
+            </div>
+            <details class="expert-details" style="margin-top:12px;">
+              <summary style="padding:10px 14px; font-size:0.84rem;">
+                <span>참고한 명리 핵심 항목 보기 (전문가용)</span>
+                <span style="font-size:0.74rem; color:#475569;">▾</span>
+              </summary>
+              <div class="expert-details-body" style="padding:10px;">
+                <div id="matchedCardBadges" class="badge-list"></div>
+              </div>
+            </details>
+          </div>
+        </details>
+      </section>
+
+      <!-- 내 사주 전용 1:1 AI 상담 챗봇 -->
+      <section id="chatCard" class="card hidden">
+        <div class="card-title">
+          <span>내 사주 전용 1:1 AI 심층 상담 챗봇</span>
+          <span class="badge">원국 · 대운 · 세운 · 지식카드 컨텍스트 고정</span>
+        </div>
+        <div class="chat-box">
+          <div class="chat-suggestions" id="chatSuggestions">
+            <button type="button" class="chat-chip">올해 하반기에 이직을 시도해도 괜찮을까요?</button>
+            <button type="button" class="chat-chip">내 사주에 맞는 재테크·투자 방식은 무엇인가요?</button>
+            <button type="button" class="chat-chip">지금 대운에서 가장 조심해야 할 함정은?</button>
+            <button type="button" class="chat-chip">나와 시너지가 좋은 동료·배우자 성향은?</button>
+          </div>
+          <div id="chatMessages" class="chat-messages">
+            <div class="chat-msg assistant">안녕하세요! 조회하신 만세력 원국과 정통 사주 지식 카드를 바탕으로 무엇이든 구체적으로 질문해 주세요.</div>
+          </div>
+          <form id="chatForm" class="chat-input-row">
+            <input id="chatInput" type="text" placeholder="예: 내년 봄에 창업이나 부업을 시작하면 어떨까요?" autocomplete="off" />
+            <button id="btnSendChat" type="submit" class="btn btn-primary">질문하기</button>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 2: 오늘의 일진 운세 + 올해 12개월 월운 차트 + 인생 대운 타임라인 -->
+    <!-- ================================================================ -->
+    <div id="panelTimeline" class="hidden">
+      <div id="timelineEmpty" class="card empty-hint">
+        먼저 <strong>① 개인 만세력 & 10대 리포트</strong> 탭에서 생년월일시를 조회해 주세요.
+      </div>
+      <div id="timelineContent" class="hidden">
+        <section class="card">
+          <div class="card-title">
+            <span>오늘의 일진 운세</span>
+            <span id="todayDateBadge" class="badge"></span>
+          </div>
+          <div id="todayFortuneBox"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>올해 12개월 월운 흐름 차트</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <input id="monthlyYearInput" type="number" min="1950" max="2100" style="width:92px; height:32px; padding:0 8px; border:1px solid var(--border); border-radius:7px;" />
+              <button id="btnReloadMonthly" type="button" class="btn btn-sm">연도 변경</button>
+            </div>
+          </div>
+          <div id="monthlyChart" class="monthly-chart"></div>
+          <div class="two-col" style="margin-top:16px;">
+            <div>
+              <div class="card-title" style="font-size:0.94rem; color:#1d6f36;">기회인 달 (BEST 3)</div>
+              <div id="bestMonthsList"></div>
+            </div>
+            <div>
+              <div class="card-title" style="font-size:0.94rem; color:#b42318;">조심할 달 (CAUTION 3)</div>
+              <div id="cautionMonthsList"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title"><span>인생 10년 대운 점수 타임라인</span></div>
+          <div id="daeunTimelineChart" class="monthly-chart" style="grid-template-columns: repeat(8, 1fr);"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 3: 타로 · 주역 64괘 · 기문둔갑 · 대육임 통합 허브 -->
+    <!-- ================================================================ -->
+    <div id="panelDivination" class="hidden">
+      <div class="sub-pill-bar" id="divSubNav">
+        <button type="button" class="sub-pill-btn active" data-sub="divTarot">🃏 타로점</button>
+        <button type="button" class="sub-pill-btn" data-sub="divIching">☯ 주역 64괘</button>
+        <button type="button" class="sub-pill-btn" data-sub="divQimen">🧭 기문둔갑</button>
+        <button type="button" class="sub-pill-btn" data-sub="divLiuren">⚖ 대육임</button>
+      </div>
+
+      <!-- 3-1. 타로점 -->
+      <section id="divTarot" class="card">
+        <div class="card-title">
+          <span>타로점 · 메이저 아르카나 22장</span>
+          <span class="badge">정방향 · 역방향 자동 풀이</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="field">
+            <label for="tarotQuestion">지금 마음속에 궁금한 질문 (선택)</label>
+            <input id="tarotQuestion" type="text" placeholder="예: 이번 달 이직 제안을 받아들여도 괜찮을까요?" />
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary tarot-draw-btn" data-spread="one">오늘의 1장 뽑기</button>
+            <button type="button" class="btn tarot-draw-btn" data-spread="three">과거·현재·미래 3장</button>
+            <button type="button" class="btn tarot-draw-btn" data-spread="love">연애·관계 3장</button>
+          </div>
+        </div>
+        <div id="tarotResultBox" style="margin-top:14px;"></div>
+      </section>
+
+      <!-- 3-2. 주역 64괘 -->
+      <section id="divIching" class="card hidden">
+        <div class="card-title">
+          <span>주역점 · 64괘 본괘 · 변효 · 지괘</span>
+          <span class="badge">동전점 · 시각점</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="field">
+            <label for="ichingQuestion">궁금한 일이나 결정할 사안 (선택)</label>
+            <input id="ichingQuestion" type="text" placeholder="예: 새로운 계약이나 프로젝트를 지금 시작해도 좋을까요?" />
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary iching-cast-btn" data-method="coin">🪙 동전 6회 던져 괘 뽑기</button>
+            <button type="button" class="btn iching-cast-btn" data-method="time">🕒 현재 시각으로 점치기</button>
+          </div>
+        </div>
+        <div id="ichingResultBox" style="margin-top:14px;"></div>
+      </section>
+
+      <!-- 3-3. 기문둔갑 -->
+      <section id="divQimen" class="card hidden">
+        <div class="card-title">
+          <span>기문둔갑 · 시가전반 9궁 방위 포국</span>
+          <span class="badge">양둔·음둔 9국 · 팔문·구성·팔신</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="field">
+            <label for="qimenQuestion">확인할 사안 (선택)</label>
+            <input id="qimenQuestion" type="text" placeholder="예: 오늘 중요한 미팅·계약에 유리한 방위와 흐름은?" />
+          </div>
+          <div>
+            <button type="button" id="btnRunQimen" class="btn btn-primary">🧭 현재 시각 기문 9궁 포국하기</button>
+          </div>
+        </div>
+        <div id="qimenResultBox" style="margin-top:14px;"></div>
+      </section>
+
+      <!-- 3-4. 대육임 -->
+      <section id="divLiuren" class="card hidden">
+        <div class="card-title">
+          <span>대육임 · 월장가시 사과·삼전 포국</span>
+          <span class="badge">사과 · 삼전 · 12천장</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="field">
+            <label for="liurenQuestion">성패가 궁금한 사건 (선택)</label>
+            <input id="liurenQuestion" type="text" placeholder="예: 지금 진행 중인 협상이 순조롭게 마무리될까요?" />
+          </div>
+          <div>
+            <button type="button" id="btnRunLiuren" class="btn btn-primary">⚖ 현재 시각 대육임 포국하기</button>
+          </div>
+        </div>
+        <div id="liurenResultBox" style="margin-top:14px;"></div>
+      </section>
+
+      <!-- 박경진 본사주 예정 안내 카드 -->
+      <section class="card" style="background:#f8fafc; border-style:dashed;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong style="color:#1e293b; font-size:0.9rem;">📖 박경진 도인 『본사주』(본사주경 · 신역경 · 진역경)</strong>
+            <div style="font-size:0.8rem; color:#4b5563; margin-top:3px;">책 촬영본이 준비되면 OCR 정리를 거쳐 별도 전용 풀이 탭으로 추가될 예정입니다.</div>
+          </div>
+          <span class="badge">준비 중</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 4: 심리테스트 3종 (오행 기질 · 연애 스타일 · 재물 심리) -->
+    <!-- ================================================================ -->
+    <div id="panelPsych" class="hidden">
+      <section class="card">
+        <div class="card-title">
+          <span>사주 × 심리테스트 3종</span>
+          <span class="badge">약 1분 · 즉시 결과</span>
+        </div>
+        <div id="psychTestList"></div>
+        <div id="psychRunner" class="hidden"></div>
+        <div id="psychResult" class="hidden"></div>
+      </section>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 5: 궁합 · 택일 통합 도구 -->
+    <!-- ================================================================ -->
+    <div id="panelTools" class="hidden">
+      <div class="sub-pill-bar" id="toolsSubNav">
+        <button type="button" class="sub-pill-btn active" data-tool="panelCompat">🤝 2인 정밀 궁합</button>
+        <button type="button" class="sub-pill-btn" data-tool="panelAuspicious">📅 좋은 날 택일</button>
+      </div>
+    <div id="panelCompat">
+      <section class="card">
+        <div class="card-title">
+          <span>2인 정밀 궁합 분석</span>
+          <div class="tone-toggle" id="compatTypeToggle">
+            <button type="button" class="tone-btn active" data-rel="romance">연인 · 배우자 궁합</button>
+            <button type="button" class="tone-btn" data-rel="business">직장 · 동업 궁합</button>
+          </div>
+        </div>
+        <form id="compatForm">
+          <div class="two-col">
+            <div class="astro-box">
+              <div class="astro-box-title" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>사람 A (기준)</span>
+                <button type="button" id="btnFillAFromPersonal" class="btn btn-sm">현재 조회자 불러오기</button>
+              </div>
+              <div class="form-grid" style="grid-template-columns: repeat(2, 1fr);">
+                <div class="field"><label>이름</label><input id="aName" type="text" value="나" /></div>
+                <div class="field"><label>성별</label><select id="aGender"><option value="남" selected>남자</option><option value="여">여자</option></select></div>
+                <div class="field"><label>양/음력</label><select id="aCal"><option value="solar" selected>양력</option><option value="lunar">음력</option><option value="lunar_leap">윤달</option></select></div>
+                <div class="field"><label>연도</label><input id="aYear" type="number" value="1990" required /></div>
+                <div class="field"><label>월</label><input id="aMonth" type="number" value="5" required /></div>
+                <div class="field"><label>일</label><input id="aDay" type="number" value="15" required /></div>
+                <div class="field"><label>시</label><input id="aHour" type="number" value="14" /></div>
+                <div class="field"><label>분</label><input id="aMin" type="number" value="30" /></div>
+              </div>
+            </div>
+            <div class="astro-box">
+              <div class="astro-box-title"><span>사람 B (상대방)</span></div>
+              <div class="form-grid" style="grid-template-columns: repeat(2, 1fr);">
+                <div class="field"><label>이름</label><input id="bName" type="text" value="상대방" /></div>
+                <div class="field"><label>성별</label><select id="bGender"><option value="여" selected>여자</option><option value="남">남자</option></select></div>
+                <div class="field"><label>양/음력</label><select id="bCal"><option value="solar" selected>양력</option><option value="lunar">음력</option><option value="lunar_leap">윤달</option></select></div>
+                <div class="field"><label>연도</label><input id="bYear" type="number" value="1992" required /></div>
+                <div class="field"><label>월</label><input id="bMonth" type="number" value="8" required /></div>
+                <div class="field"><label>일</label><input id="bDay" type="number" value="20" required /></div>
+                <div class="field"><label>시</label><input id="bHour" type="number" value="10" /></div>
+                <div class="field"><label>분</label><input id="bMin" type="number" value="0" /></div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:14px; text-align:right;">
+            <button id="btnRunCompat" type="submit" class="btn btn-primary">2인 궁합 분석하기</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="compatResultCard" class="card hidden">
+        <div id="compatLoading" class="interpret-loading hidden">
+          <div class="spinner"></div>
+          <strong>두 사람의 원국 오행 보완도와 합·충 시너지를 분석하고 있습니다...</strong>
+        </div>
+        <div id="compatResultBody"></div>
+      </section>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- PANEL 4: 주요 결정 택일·타이밍 시뮬레이터 -->
+    <!-- ================================================================ -->
+    <div id="panelAuspicious" class="hidden">
+      <div id="auspEmpty" class="card empty-hint">
+        먼저 <strong>① 개인 만세력 & 10대 리포트</strong> 탭에서 생년월일시를 조회해 주세요.
+      </div>
+      <div id="auspContent" class="hidden">
+        <section class="card">
+          <div class="card-title"><span>주요 결정 택일 · 타이밍 시뮬레이터</span></div>
+          <form id="auspForm" class="form-grid">
+            <div class="field">
+              <label for="auspPurpose">결정 목적</label>
+              <select id="auspPurpose">
+                <option value="계약/비즈니스">계약 / 비즈니스</option>
+                <option value="이직/면접">이직 / 면접</option>
+                <option value="창업/오픈">창업 / 오픈</option>
+                <option value="이사/이동">이사 / 이동</option>
+                <option value="고백/중요미팅">고백 / 중요 미팅</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="auspStart">탐색 시작일</label>
+              <input id="auspStart" type="date" />
+            </div>
+            <div class="field">
+              <label for="auspDays">탐색 기간</label>
+              <select id="auspDays">
+                <option value="30" selected>향후 30일</option>
+                <option value="60">향후 60일</option>
+                <option value="90">향후 90일</option>
+              </select>
+            </div>
+            <div class="field">
+              <button type="submit" class="btn btn-primary">길일 탐색하기</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="auspResultCard" class="card hidden">
+          <div class="two-col">
+            <div>
+              <div class="card-title" style="color:#1d6f36;">추천 길일 TOP 5</div>
+              <div id="auspBestList"></div>
+            </div>
+            <div>
+              <div class="card-title" style="color:#b42318;">피해야 할 주의일 TOP 3</div>
+              <div id="auspAvoidList"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    </div><!-- /panelTools -->
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
