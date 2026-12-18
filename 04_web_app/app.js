@@ -35,7 +35,7 @@
   function isReducedMotion() {
     return (
       document.body.classList.contains("reduce-motion") ||
-      (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      Boolean($("reduceMotionToggle")?.checked)
     );
   }
 

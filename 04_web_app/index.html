@@ -663,9 +663,7 @@
     .compat-oh-col { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 6px; text-align: center; font-size: 0.76rem; }
     .color-swatch { display: inline-block; width: 13px; height: 13px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.2); vertical-align: middle; margin-right: 4px; }
 
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-    }
+    /* 애니메이션 끄기 토글(body.reduce-motion) 활성화 시 즉시 표시 */
     body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after {
       animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;
     }
@@ -1383,6 +1381,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261219b"></script>
 </body>
 </html>
