@@ -1455,7 +1455,7 @@
       }
       await flow.wait(ANIM_TIMING.tarotFlipDurMs);
 
-      // 7단계: 요약 → 카드별 해석 → 오늘의 행동 순차 페이드인 (0.6초 간격)
+      // 7단계: 요약 → 카드별 해석 → 오늘의 행동 순차 페이드인 (0.6초 간격, 1장 기준 1.8초 이상)
       const interpWrap = $("tarotInterpWrap");
       if (interpWrap) {
         const blocks = [
@@ -1478,8 +1478,8 @@
         interpWrap.innerHTML = blocks.join("");
         const blockEls = Array.from(interpWrap.querySelectorAll(".tarot-interp-block"));
         for (let i = 0; i < blockEls.length; i++) {
+          await flow.wait(ANIM_TIMING.tarotInterpStepMs);
           blockEls[i].classList.add("visible");
-          if (i < blockEls.length - 1) await flow.wait(ANIM_TIMING.tarotInterpStepMs);
         }
       }
       if ($("btnTarotSkipReveal")) $("btnTarotSkipReveal").classList.add("hidden");
@@ -1549,35 +1549,34 @@
         await flow.wait(ANIM_TIMING.tarotCalmMs);
 
         // 2단계: 카드 섞기 3회 (좌우 갈라져 교차 섞기 + 실제 슬롯 순서 재배치 = 3.0초)
+        flow.reset();
         let slotOrder = Array.from({ length: 12 }, (_, i) => i);
-        if (!flow.isSkipped) {
-          stageBox.innerHTML = `
-            <div class="tarot-stage-box">
-              <div class="tarot-guide-msg" id="tarotShuffleMsg">카드를 정성껏 섞고 있어요... (1 / ${ANIM_TIMING.tarotShuffleRounds})</div>
-              <div class="tarot-deck" id="tarotShuffleGrid"></div>
-              <button type="button" id="btnTarotSkipShuffle" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);">섞기 건너뛰기</button>
-            </div>
-          `;
-          if ($("btnTarotSkipShuffle")) $("btnTarotSkipShuffle").addEventListener("click", () => flow.skip());
-          for (let round = 1; round <= ANIM_TIMING.tarotShuffleRounds; round++) {
-            if (flow.isSkipped) break;
-            if ($("tarotShuffleMsg")) $("tarotShuffleMsg").textContent = `카드를 정성껏 섞고 있어요... (${round} / ${ANIM_TIMING.tarotShuffleRounds})`;
-            // 실제 자리 섞기 (Fisher-Yates)
-            for (let i = slotOrder.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [slotOrder[i], slotOrder[j]] = [slotOrder[j], slotOrder[i]];
-            }
-            const grid = $("tarotShuffleGrid");
-            if (grid) {
-              grid.innerHTML = slotOrder.map((slotId, pos) => `
-                <div class="tarot-back ${pos % 2 === 0 ? "shuffle-left" : "shuffle-right"}" style="pointer-events:none; animation-delay:${(pos % 6) * 45}ms;">
-                  <span>✦</span>
-                  <span style="font-size:0.68rem; opacity:0.8;">${slotId + 1}</span>
-                </div>
-              `).join("");
-            }
-            await flow.wait(ANIM_TIMING.tarotShuffleRoundMs);
+        stageBox.innerHTML = `
+          <div class="tarot-stage-box">
+            <div class="tarot-guide-msg" id="tarotShuffleMsg">카드를 정성껏 섞고 있어요... (1 / ${ANIM_TIMING.tarotShuffleRounds})</div>
+            <div class="tarot-deck" id="tarotShuffleGrid"></div>
+            <button type="button" id="btnTarotSkipShuffle" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);">섞기 건너뛰기</button>
+          </div>
+        `;
+        if ($("btnTarotSkipShuffle")) $("btnTarotSkipShuffle").addEventListener("click", () => flow.skip());
+        for (let round = 1; round <= ANIM_TIMING.tarotShuffleRounds; round++) {
+          if (flow.isSkipped) break;
+          if ($("tarotShuffleMsg")) $("tarotShuffleMsg").textContent = `카드를 정성껏 섞고 있어요... (${round} / ${ANIM_TIMING.tarotShuffleRounds})`;
+          // 실제 자리 섞기 (Fisher-Yates)
+          for (let i = slotOrder.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [slotOrder[i], slotOrder[j]] = [slotOrder[j], slotOrder[i]];
           }
+          const grid = $("tarotShuffleGrid");
+          if (grid) {
+            grid.innerHTML = slotOrder.map((slotId, pos) => `
+              <div class="tarot-back ${pos % 2 === 0 ? "shuffle-left" : "shuffle-right"}" style="pointer-events:none; animation-delay:${(pos % 6) * 45}ms;">
+                <span>✦</span>
+                <span style="font-size:0.68rem; opacity:0.8;">${slotId + 1}</span>
+              </div>
+            `).join("");
+          }
+          await flow.wait(ANIM_TIMING.tarotShuffleRoundMs);
         }
 
         // 3단계 + 4단계: 12장 순차 펼치기 (1.5초) → 사용자 직접 선택 대기
@@ -1659,7 +1658,7 @@
   // 2) 주역 64괘 (안내 2s → 엽전 3개 솟구침/낙하 1.6s + 효 확정 0.6s × 6 → 괘 완성 1.5s → 해석 순차 2.4s)
   let ichingBusy = false;
 
-  async function fetchAndRenderIching(method, question, linesVal = null, isTimeOrSkip = false) {
+  async function fetchAndRenderIching(method, question, linesVal = null, revealMode = "normal") {
     const box = $("ichingResultBox");
     if (!box) return;
     const flow = createCancellableWait();
@@ -1672,12 +1671,17 @@
     }).then((r) => r.json());
 
     try {
-      if (isTimeOrSkip && !isReducedMotion()) {
+      if (revealMode === "skip" || isReducedMotion()) {
+        box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">완성된 6효의 괘를 읽고 있어요...</div>`;
+        const d = await fetchPromise;
+        await renderIchingProgressive(d, box, true);
+        return;
+      }
+
+      if (revealMode === "time") {
         box.innerHTML = `
           <div class="coin-stage anim-fade-up">
-            <div style="font-size:0.9rem; font-weight:800; color:#78510d;">
-              ${method === "time" ? "현재 시각의 기운을 읽고 있어요..." : "6효의 괘를 정성껏 읽고 있어요..."}
-            </div>
+            <div style="font-size:0.9rem; font-weight:800; color:#78510d;">현재 시각의 기운을 읽고 있어요...</div>
             <div class="stage-progress-track"><div class="stage-progress-fill" style="width:72%;"></div></div>
             <button type="button" id="btnIchingSkipTime" class="btn btn-sm" style="margin-top:10px;">건너뛰기</button>
           </div>
@@ -1688,20 +1692,15 @@
         return;
       }
 
-      if (!isReducedMotion()) {
-        box.innerHTML = `
-          <div class="coin-stage anim-fade-up">
-            <div style="font-size:0.9rem; font-weight:800; color:#78510d;">6효가 모두 완성되었습니다. 본괘와 변효를 연결하고 있어요...</div>
-            <button type="button" id="btnIchingSkipComplete" class="btn btn-sm" style="margin-top:10px;">건너뛰기</button>
-          </div>
-        `;
-        if ($("btnIchingSkipComplete")) $("btnIchingSkipComplete").addEventListener("click", () => flow.skip());
-        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.ichingCompleteMs)]);
-        await renderIchingProgressive(d, box, flow.isSkipped);
-      } else {
-        const d = await fetchPromise;
-        await renderIchingProgressive(d, box, true);
-      }
+      box.innerHTML = `
+        <div class="coin-stage anim-fade-up">
+          <div style="font-size:0.9rem; font-weight:800; color:#78510d;">6효가 모두 완성되었습니다. 본괘와 변효를 연결하고 있어요...</div>
+          <button type="button" id="btnIchingSkipComplete" class="btn btn-sm" style="margin-top:10px;">건너뛰기</button>
+        </div>
+      `;
+      if ($("btnIchingSkipComplete")) $("btnIchingSkipComplete").addEventListener("click", () => flow.skip());
+      const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.ichingCompleteMs)]);
+      await renderIchingProgressive(d, box, flow.isSkipped);
     } catch (err) {
       box.innerHTML = `<div class="notice-banner">주역 계산 오류: ${escapeHtml(err.message)}</div>`;
     }
@@ -1777,7 +1776,7 @@
         ichingBusy = true;
         document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = true; });
         try {
-          await fetchAndRenderIching(method === "time" ? "time" : "coin", question, null, method === "time");
+          await fetchAndRenderIching(method === "time" ? "time" : "coin", question, null, method === "time" ? "time" : "skip");
         } finally {
           ichingBusy = false;
           document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = false; });
@@ -1785,10 +1784,11 @@
         return;
       }
 
-      // 엽전 3개 6회 던지기 연출 (수동 / 자동 모두 연출 포함)
+      // 엽전 3개 6회 던지기 연출 (수동 / 자동 모두 연출 포함 · 건너뛰기 시 1초 이내 즉시 완료)
       const thrownLines = [];
       let spinning = false;
       const guideFlow = createCancellableWait();
+      const autoFlow = createCancellableWait();
 
       const renderCoinStage = (
         lastCoins = [3, 3, 2],
@@ -1845,26 +1845,41 @@
             if (spinning || thrownLines.length >= 6) return;
             await runOneToss(ANIM_TIMING.ichingCoinThrowMs, ANIM_TIMING.ichingLineRevealMs);
             if (thrownLines.length === 6) {
-              await fetchAndRenderIching("coin", question, thrownLines, false);
+              await fetchAndRenderIching("coin", question, thrownLines, "normal");
             }
           });
         }
         if ($("btnTossAuto")) {
           $("btnTossAuto").addEventListener("click", async () => {
             if (spinning || thrownLines.length >= 6) return;
-            while (thrownLines.length < 6) {
-              await runOneToss(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68), Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32));
+            while (thrownLines.length < 6 && !autoFlow.isSkipped) {
+              spinning = true;
+              const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 3 : 2));
+              renderCoinStage(coins, `${thrownLines.length + 1}효 엽전을 던지고 있어요...`, true, -1, true);
+              await autoFlow.wait(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68));
+              if (autoFlow.isSkipped) break;
+              const sum = coins[0] + coins[1] + coins[2];
+              thrownLines.push(sum);
+              const lbl = sum === 9 ? "노양(변효 · 양→음)" : sum === 6 ? "노음(변효 · 음→양)" : sum === 7 ? "소양(양효)" : "소음(음효)";
+              spinning = false;
+              renderCoinStage(coins, `${thrownLines.length}효 확정: 합 ${sum} → ${lbl}`, false, thrownLines.length - 1, true);
+              await autoFlow.wait(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32));
             }
-            await fetchAndRenderIching("coin", question, thrownLines, false);
+            spinning = false;
+            if (!autoFlow.isSkipped && thrownLines.length === 6) {
+              await fetchAndRenderIching("coin", question, thrownLines, "normal");
+            }
           });
         }
         if ($("btnTossInstantSkip")) {
           $("btnTossInstantSkip").addEventListener("click", async () => {
+            autoFlow.skip();
+            spinning = false;
             while (thrownLines.length < 6) {
               thrownLines.push([0, 1, 2].reduce((acc) => acc + (Math.random() < 0.5 ? 3 : 2), 0));
             }
             renderCoinStage([3, 2, 3], "6효를 모두 완성했습니다!", false, 5, false);
-            await fetchAndRenderIching("coin", question, thrownLines, true);
+            await fetchAndRenderIching("coin", question, thrownLines, "skip");
           });
         }
       };
@@ -1886,18 +1901,21 @@
 
         renderCoinStage();
         if (method === "instant") {
-          // "한 번에 6회 던지기"도 0.95초 간격 자동 연출 재생 (합계 8초 이상)
-          while (thrownLines.length < 6) {
+          // "한 번에 6회 던지기"도 0.95초 간격 자동 연출 재생 (합계 8초 이상 · 건너뛰기 시 즉시 중단)
+          while (thrownLines.length < 6 && !autoFlow.isSkipped) {
             const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 3 : 2));
             renderCoinStage(coins, `${thrownLines.length + 1}효 엽전을 던지고 있어요...`, true, -1, true);
-            await new Promise((r) => setTimeout(r, Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68)));
+            await autoFlow.wait(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68));
+            if (autoFlow.isSkipped) break;
             const sum = coins[0] + coins[1] + coins[2];
             thrownLines.push(sum);
             const lbl = sum === 9 ? "노양(변효 · 양→음)" : sum === 6 ? "노음(변효 · 음→양)" : sum === 7 ? "소양(양효)" : "소음(음효)";
             renderCoinStage(coins, `${thrownLines.length}효 확정: 합 ${sum} → ${lbl}`, false, thrownLines.length - 1, true);
-            await new Promise((r) => setTimeout(r, Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32)));
+            await autoFlow.wait(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32));
           }
-          await fetchAndRenderIching("coin", question, thrownLines, false);
+          if (!autoFlow.isSkipped && thrownLines.length === 6) {
+            await fetchAndRenderIching("coin", question, thrownLines, "normal");
+          }
         }
       } finally {
         ichingBusy = false;
