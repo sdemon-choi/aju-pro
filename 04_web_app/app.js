@@ -2416,7 +2416,18 @@
         });
         $("btnFinderRetry").addEventListener("click", renderStart);
       } catch (err) {
-        card.innerHTML = `<div class="notice-banner">채점 오류: ${escapeHtml(err.message)}</div>`;
+        const msg = err.message === "Failed to fetch"
+          ? "서버와 일시적으로 연결이 끊어졌어요. 아래 버튼을 누르면 답하신 내용 그대로 다시 채점합니다."
+          : `채점 오류: ${err.message}`;
+        card.innerHTML = `
+          <div class="notice-banner" style="margin-bottom:10px;">${escapeHtml(msg)}</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btnFinderRetryEval" class="btn btn-primary" style="min-height:44px;">다시 채점하기</button>
+            <button type="button" id="btnFinderErrBack" class="btn" style="min-height:44px;">처음으로</button>
+          </div>
+        `;
+        if ($("btnFinderRetryEval")) $("btnFinderRetryEval").addEventListener("click", evaluateAndRender);
+        if ($("btnFinderErrBack")) $("btnFinderErrBack").addEventListener("click", renderStart);
       }
     };
 
