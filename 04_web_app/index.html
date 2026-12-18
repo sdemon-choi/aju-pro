@@ -527,6 +527,10 @@
       from { transform: scaleX(0); transform-origin: left; }
       to { transform: scaleX(1); transform-origin: left; }
     }
+    @keyframes colGrow {
+      from { transform: scaleY(0); transform-origin: bottom; }
+      to { transform: scaleY(1); transform-origin: bottom; }
+    }
     @keyframes movingGlow {
       0%, 100% { box-shadow: 0 0 0 rgba(220, 38, 38, 0); }
       50% { box-shadow: 0 0 10px rgba(220, 38, 38, 0.55); }
@@ -534,6 +538,15 @@
     .anim-fade-up { animation: fadeSlideUp 0.38s ease both; }
     .anim-flip-in { animation: cardFlipIn 0.52s ease both; }
     .anim-bar-grow { animation: barGrow 0.65s ease both; }
+    .anim-col-grow { animation: colGrow 0.55s ease both; }
+    .today-hero-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .today-iljin-big { font-size: 1.55rem; font-weight: 900; letter-spacing: -0.02em; color: #ffffff; line-height: 1.15; }
+    .today-score-big { font-size: 1.85rem; font-weight: 900; color: #fde68a; line-height: 1; }
+    .today-gauge-track { width: 100%; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.18); overflow: hidden; margin: 10px 0 10px; }
+    .today-gauge-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fde68a 0%, #34d399 100%); }
+    .today-delta-pill { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.14); color: #f8fafc; margin-bottom: 10px; }
+    .lucky-icon-head { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 800; color: var(--primary); margin-bottom: 4px; }
+    .lucky-icon-emoji { font-size: 1.05rem; }
 
     /* 타로 5단계 인터랙티브 UI */
     .tarot-stage-box {
@@ -1066,7 +1079,7 @@
             <input id="ichingQuestion" type="text" placeholder="예: 새로운 계약이나 프로젝트를 지금 시작해도 좋을까요?" />
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary iching-cast-btn" data-method="coin" style="min-height:44px;">🪙 엽전 던지기 시작 (6회)</button>
+            <button type="button" class="btn btn-primary iching-cast-btn" data-method="coin" style="min-height:44px;">◎ 엽전 던지기 시작 (6회)</button>
             <button type="button" class="btn iching-cast-btn" data-method="instant" style="min-height:44px;">⚡ 한 번에 6회 던지기</button>
             <button type="button" class="btn iching-cast-btn" data-method="time" style="min-height:44px;">🕒 현재 시각으로 점치기</button>
           </div>

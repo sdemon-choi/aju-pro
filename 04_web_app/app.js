@@ -811,12 +811,12 @@
           const tags = it?.interactions?.all_tags || [];
           return `
             <div class="lucky-card">
-              <div class="lucky-label">${ld.title} · ${ld.sub}</div>
+              <div class="lucky-label">${escapeHtml(ld.title)} · ${escapeHtml(ld.sub)}</div>
               <div style="font-weight:800; color:var(--primary); margin-bottom:5px;">
-                ${it ? `${it.ganji}(${it.ganji_kr}) · ${it.sipsung}` : "-"}
+                ${it ? `${escapeHtml(it.ganji)}(${escapeHtml(it.ganji_kr)}) · ${escapeHtml(it.sipsung)}` : "-"}
               </div>
               <div class="badge-list">
-                ${tags.length ? tags.map((t) => `<span class="badge" style="font-size:0.72rem;">${t}</span>`).join("") : `<span style="font-size:0.76rem;color:var(--muted);">특이 합충·살 없음</span>`}
+                ${tags.length ? tags.map((t) => `<span class="badge" style="font-size:0.72rem;">${escapeHtml(t)}</span>`).join("") : `<span style="font-size:0.76rem;color:var(--muted);">특이 합충·살 없음</span>`}
               </div>
             </div>
           `;
@@ -824,71 +824,98 @@
       </div>
     `;
 
+    const colorHex = td.lucky_color_hex || "#334155";
+    const diff = Number(td.score_diff ?? 0);
+    const diffBadgeText = td.yesterday_compare
+      || (diff > 0 ? `어제보다 +${diff}점 상승한 흐름이에요.` : diff < 0 ? `어제보다 ${diff}점 차분해진 흐름이에요.` : "어제와 비슷한 안정적인 흐름이에요.");
+
     $("todayDateBadge").textContent = `${td.date} · 일진 ${td.iljin.ganji}(${td.iljin.ganji_kr}) · ${td.sipsung}`;
     $("todayFortuneBox").innerHTML = `
       ${fourLayersHtml}
-      <div class="persona-hero" style="padding:18px 20px; margin-bottom:14px;">
-        <div class="persona-eyebrow">TODAY'S FORTUNE · ${td.iljin.ganji}(${td.iljin.ganji_kr})일</div>
-        <h2 class="persona-title">오늘의 종합 운세 ${td.overall_score}점 — ${td.sipsung}의 날</h2>
-        <p class="persona-sub" style="margin-bottom:8px;">${td.summary}</p>
-        <div class="persona-keywords">${td.reasons.map((r) => `<span class="persona-kw">${r}</span>`).join("")}</div>
+      <div class="persona-hero anim-fade-up" style="padding:20px 22px; margin-bottom:14px;">
+        <div class="today-hero-top">
+          <div>
+            <div class="persona-eyebrow">${escapeHtml(td.date)} · 오늘의 일진</div>
+            <div class="today-iljin-big">${escapeHtml(td.iljin.ganji)}(${escapeHtml(td.iljin.ganji_kr)})일 · ${escapeHtml(td.sipsung)}의 날</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.74rem; color:#c7d2fe; font-weight:700;">오늘의 종합 운세</div>
+            <div class="today-score-big"><span id="todayScoreCount">0점</span></div>
+          </div>
+        </div>
+        <div class="today-gauge-track">
+          <div class="today-gauge-fill anim-bar-grow" style="width:${Number(td.overall_score || 0)}%;"></div>
+        </div>
+        <div class="today-delta-pill">${diff > 0 ? "▲" : diff < 0 ? "▼" : "•"} ${escapeHtml(diffBadgeText)}</div>
+        <p class="persona-sub" style="margin-bottom:8px;">${escapeHtml(td.summary)}</p>
+        <div class="persona-keywords">${(td.reasons || []).map((r) => `<span class="persona-kw">${escapeHtml(r)}</span>`).join("")}</div>
       </div>
       <div class="score-grid">
-        ${Object.entries(td.sub_scores).map(([k, v]) => `
-          <div class="score-card">
-            <div class="score-head"><span class="score-label">${k}</span><span class="score-val">${v}점</span></div>
-            <div class="score-bar"><div class="score-fill" style="width:${v}%"></div></div>
+        ${Object.entries(td.sub_scores || {}).map(([k, v], idx) => `
+          <div class="score-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 70}ms;">
+            <div class="score-head"><span class="score-label">${escapeHtml(k)}</span><span class="score-val">${Number(v)}점</span></div>
+            <div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${Number(v)}%; animation-delay:${isReducedMotion() ? 0 : idx * 80}ms;"></div></div>
           </div>
         `).join("")}
       </div>
       <div class="lucky-grid">
-        <div class="lucky-card"><div class="lucky-label">오늘의 길시 (추천 시간)</div>${td.lucky_time}</div>
-        <div class="lucky-card"><div class="lucky-label">행운 컬러</div>${td.lucky_color}</div>
-        <div class="lucky-card"><div class="lucky-label">추천 개운 행동</div>${td.lucky_action}</div>
+        <div class="lucky-card anim-fade-up">
+          <div class="lucky-icon-head"><span class="lucky-icon-emoji">⏰</span><span>오늘의 길시 (추천 시간)</span></div>
+          <div style="font-weight:700; color:#0f172a;">${escapeHtml(td.lucky_time)}</div>
+        </div>
+        <div class="lucky-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : 70}ms;">
+          <div class="lucky-icon-head"><span class="lucky-icon-emoji">🎨</span><span>행운 컬러</span></div>
+          <div style="font-weight:700; color:#0f172a;"><span class="color-swatch" style="background:${escapeHtml(colorHex)};"></span>${escapeHtml(td.lucky_color)}</div>
+        </div>
+        <div class="lucky-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : 140}ms;">
+          <div class="lucky-icon-head"><span class="lucky-icon-emoji">✨</span><span>추천 개운 행동</span></div>
+          <div style="font-weight:600; color:#0f172a;">${escapeHtml(td.lucky_action)}</div>
+        </div>
       </div>
     `;
+    animateCountUp($("todayScoreCount"), Number(td.overall_score || 0), "점", 700);
 
-    // Monthly 12-bar chart
+    // Monthly 12-bar chart (순서대로 자라는 애니메이션)
     const mo = data.monthly;
     $("monthlyYearInput").value = mo.year;
     const bestSet = new Set(mo.best_months.map((x) => x.month));
     const cautionSet = new Set(mo.caution_months.map((x) => x.month));
-    $("monthlyChart").innerHTML = mo.months.map((m) => {
+    $("monthlyChart").innerHTML = mo.months.map((m, idx) => {
       const cls = bestSet.has(m.month) ? "best" : (cautionSet.has(m.month) ? "caution" : "");
       return `
-        <div class="m-col" title="${m.label} ${m.ganji}(${m.sipsung}) ${m.score}점 - ${m.reasons.join(', ')}">
-          <div class="m-score">${m.score}</div>
-          <div class="m-bar-wrap"><div class="m-bar ${cls}" style="height:${m.score}%"></div></div>
-          <div class="m-label">${m.label}</div>
-          <div class="m-gj">${m.ganji}</div>
+        <div class="m-col" title="${escapeHtml(m.label)} ${escapeHtml(m.ganji)}(${escapeHtml(m.sipsung)}) ${Number(m.score)}점 - ${escapeHtml((m.reasons || []).join(", "))}">
+          <div class="m-score">${Number(m.score)}</div>
+          <div class="m-bar-wrap"><div class="m-bar anim-col-grow ${cls}" style="height:${Number(m.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 45}ms;"></div></div>
+          <div class="m-label">${escapeHtml(m.label)}</div>
+          <div class="m-gj">${escapeHtml(m.ganji)}</div>
         </div>
       `;
     }).join("");
 
     $("bestMonthsList").innerHTML = mo.best_months.map((x) => `
       <div class="list-item-card good">
-        <div><strong>${x.month}월 (${x.ganji})</strong><div style="font-size:0.8rem; color:var(--muted);">${x.reason}</div></div>
-        <strong style="color:#1d6f36; font-size:1.05rem;">${x.score}점</strong>
+        <div><strong>${Number(x.month)}월 (${escapeHtml(x.ganji)})</strong><div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(x.reason)}</div></div>
+        <strong style="color:#1d6f36; font-size:1.05rem;">${Number(x.score)}점</strong>
       </div>
     `).join("");
 
     $("cautionMonthsList").innerHTML = mo.caution_months.map((x) => `
       <div class="list-item-card bad">
-        <div><strong>${x.month}월 (${x.ganji})</strong><div style="font-size:0.8rem; color:var(--muted);">${x.reason}</div></div>
-        <strong style="color:#b42318; font-size:1.05rem;">${x.score}점</strong>
+        <div><strong>${Number(x.month)}월 (${escapeHtml(x.ganji)})</strong><div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(x.reason)}</div></div>
+        <strong style="color:#b42318; font-size:1.05rem;">${Number(x.score)}점</strong>
       </div>
     `).join("");
 
     // Daeun Timeline (상·하반기 5년 7:3 배분 포함)
     const dtList = data.daeun_timeline || [];
     const maxScore = Math.max(...dtList.map((d) => d.score), 0);
-    $("daeunTimelineChart").innerHTML = dtList.map((d) => `
-      <div class="m-col" title="${d.age_range}세 ${d.ganji}(천간 ${d.sipsung} / 지지 ${d.branch_sipsung || "-"}) | 상반기(${d.first_half_age_range}세, 천간7:지지3) ${d.first_half_score}점 → 하반기(${d.second_half_age_range}세, 천간3:지지7) ${d.second_half_score}점 (${d.trend_label || ""}) - ${d.reasons.join(', ')}">
-        <div class="m-score">${d.score}</div>
-        <div class="m-bar-wrap"><div class="m-bar ${d.score === maxScore ? "best" : ""}" style="height:${d.score}%"></div></div>
-        <div class="m-label">${d.age_range}세</div>
-        <div class="m-gj">${d.ganji} · ${d.sipsung}</div>
-        <div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">상${d.first_half_score} / 하${d.second_half_score}</div>
+    $("daeunTimelineChart").innerHTML = dtList.map((d, idx) => `
+      <div class="m-col" title="${escapeHtml(d.age_range)}세 ${escapeHtml(d.ganji)}(천간 ${escapeHtml(d.sipsung)} / 지지 ${escapeHtml(d.branch_sipsung || "-")}) | 상반기(${escapeHtml(d.first_half_age_range)}세, 천간7:지지3) ${Number(d.first_half_score)}점 → 하반기(${escapeHtml(d.second_half_age_range)}세, 천간3:지지7) ${Number(d.second_half_score)}점 (${escapeHtml(d.trend_label || "")}) - ${escapeHtml((d.reasons || []).join(", "))}">
+        <div class="m-score">${Number(d.score)}</div>
+        <div class="m-bar-wrap"><div class="m-bar anim-col-grow ${d.score === maxScore ? "best" : ""}" style="height:${Number(d.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 55}ms;"></div></div>
+        <div class="m-label">${escapeHtml(d.age_range)}세</div>
+        <div class="m-gj">${escapeHtml(d.ganji)} · ${escapeHtml(d.sipsung)}</div>
+        <div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">상${Number(d.first_half_score)} / 하${Number(d.second_half_score)}</div>
       </div>
     `).join("");
   }
@@ -1225,17 +1252,19 @@
   let psychTestsCache = null;
 
   // 1) 타로점 5단계 인터랙티브 흐름 (질문 → 마음 가다듬기 → 섞기/펼치기 → 직접 선택 → 한 장씩 뒤집기)
-  async function fetchAndRenderTarot(spread, question, selectedIndices) {
+  async function fetchAndRenderTarot(spread, question, selectedIndices, deckSeed = null) {
     const stageBox = $("tarotStageBox");
     const box = $("tarotResultBox");
     if (!box) return;
     if (stageBox) stageBox.innerHTML = "";
     box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">선택하신 카드의 메시지를 읽고 있어요...</div>`;
     try {
+      const payload = { spread, question, selected_indices: selectedIndices };
+      if (deckSeed !== null) payload.deck_seed = deckSeed;
       const res = await fetch("/api/tarot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ spread, question, selected_indices: selectedIndices }),
+        body: JSON.stringify(payload),
       });
       const d = await res.json();
       box.innerHTML = `
@@ -1274,13 +1303,14 @@
       const question = $("tarotQuestion")?.value.trim() || "";
       const stageBox = $("tarotStageBox");
       const resultBox = $("tarotResultBox");
+      const deckSeed = Math.floor(Math.random() * 2_000_000_000) + 1;
       if (resultBox) resultBox.innerHTML = "";
       if (!stageBox || isReducedMotion()) {
-        fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i));
+        fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i), deckSeed);
         return;
       }
 
-      // 2단계: 마음 가다듬기 (1.8초 후 자동 진행 · 건너뛰기 가능)
+      // 2단계: 마음 가다듬기 (1.6초 후 자동 진행 · 건너뛰기 가능)
       let timer = null;
       const showDeck = () => {
         if (timer) clearTimeout(timer);
@@ -1303,10 +1333,10 @@
           </div>
         `;
         $("btnTarotQuick").addEventListener("click", () => {
-          fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i));
+          fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i), deckSeed);
         });
         $("btnTarotReveal").addEventListener("click", () => {
-          if (picked.length === needCount) fetchAndRenderTarot(spread, question, picked);
+          if (picked.length === needCount) fetchAndRenderTarot(spread, question, picked, deckSeed);
         });
         stageBox.querySelectorAll(".tarot-back").forEach((cardBtn) => {
           cardBtn.addEventListener("click", () => {
@@ -1422,7 +1452,7 @@
       const thrownLines = [];
       let spinning = false;
 
-      const renderCoinStage = (lastCoins = [3, 3, 2], lastNote = "엽전 앞면(通寶)=양(3), 뒷면=음(2) · 합이 6(노음)·9(노양)이면 변효예요.") => {
+      const renderCoinStage = (lastCoins = [3, 3, 2], lastNote = "엽전 앞면(통보)=양(3), 뒷면=음(2) · 합이 6(노음)·9(노양)이면 변효예요.") => {
         const stepNum = thrownLines.length;
         const builtHtml = thrownLines.map((v, i) => {
           const isYang = v === 7 || v === 9;
@@ -1438,7 +1468,7 @@
             <div class="coin-row" id="coinRow">
               ${lastCoins.map((cv) => `
                 <div class="brass-coin ${cv === 2 ? "back" : ""}">
-                  <span>${cv === 3 ? "通寶" : "뒷면"}</span>
+                  <span>${cv === 3 ? "앞면" : "뒷면"}</span>
                   <span style="font-size:0.68rem;">${cv === 3 ? "양(3)" : "음(2)"}</span>
                 </div>
               `).join("")}
@@ -1446,7 +1476,7 @@
             <div style="font-size:0.78rem; color:#57534e; margin-bottom:10px;">${escapeHtml(lastNote)}</div>
             ${thrownLines.length ? `<div class="hex-lines" style="min-height:20px;">${builtHtml}</div>` : ""}
             <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
-              ${stepNum < 6 ? `<button type="button" id="btnTossCoin" class="btn btn-primary" style="min-height:44px;">🪙 엽전 던지기 (${stepNum + 1}/6)</button>` : ""}
+              ${stepNum < 6 ? `<button type="button" id="btnTossCoin" class="btn btn-primary" style="min-height:44px;">◎ 엽전 던지기 (${stepNum + 1}/6)</button>` : ""}
               ${stepNum < 6 ? `<button type="button" id="btnTossAuto" class="btn" style="min-height:44px;">⚡ 나머지 한 번에 던지기</button>` : ""}
             </div>
           </div>

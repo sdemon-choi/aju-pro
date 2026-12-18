@@ -136,11 +136,19 @@ def test_empty_gender_blocks_both_gender_keywords() -> None:
 def test_tarot_and_iching_interactive_payloads() -> None:
     from divination_engine import cast_iching, draw_tarot
 
-    # 타로: 3카드 선택 인덱스 및 질문 반영 확인 (샘플 5건)
+    # 타로: 3카드 선택 인덱스 및 질문 반영 확인 (샘플 5건) + 같은 덱(deck_seed)·같은 자리 동일 카드 배정 확인
     for i, q in enumerate(["이직운", "재물 흐름", "연애 관계", "건강 관리", "올해 핵심"]):
-        res = draw_tarot(spread="three", question=q, selected_indices=[1, 5, 10])
+        res = draw_tarot(spread="three", question=q, selected_indices=[1, 5, 10], deck_seed=1000 + i)
+        res_same = draw_tarot(spread="three", question=q, selected_indices=[1, 5, 10], deck_seed=1000 + i)
+        res_swapped = draw_tarot(spread="three", question=q, selected_indices=[10, 5, 1], deck_seed=1000 + i)
         assert len(res["cards"]) == 3
         assert [c["chosen_slot"] for c in res["cards"]] == [2, 6, 11]
+        assert [(c["id"], c["is_reversed"]) for c in res["cards"]] == [
+            (c["id"], c["is_reversed"]) for c in res_same["cards"]
+        ]
+        assert [(c["id"], c["is_reversed"]) for c in res["cards"]] == list(
+            reversed([(c["id"], c["is_reversed"]) for c in res_swapped["cards"]])
+        )
         assert q in res["summary"]
         assert q in res["cards"][0]["meaning"]
 
@@ -150,4 +158,16 @@ def test_tarot_and_iching_interactive_payloads() -> None:
     assert ic["original"]["name"] == "중천건"
     assert ic["moving_lines"] == [1]
     assert ic["changed"] is not None and ic["changed"]["name"] == "천택리"
-    assert "효(爻)" in ic["term_guide"]
+    assert "효(선 1개)" in ic["term_guide"]
+
+
+def test_today_fortune_includes_yesterday_delta_and_color_hex() -> None:
+    from python_src import calculate_saju
+    from saju_features import compute_today_fortune
+
+    chart = calculate_saju(year=1990, month=5, day=15, hour=14, minute=30, gender="남")
+    td = compute_today_fortune(chart)
+    assert isinstance(td["yesterday_score"], int)
+    assert td["score_diff"] == td["overall_score"] - td["yesterday_score"]
+    assert "어제(" in td["yesterday_compare"]
+    assert td["lucky_color_hex"].startswith("#") and len(td["lucky_color_hex"]) == 7

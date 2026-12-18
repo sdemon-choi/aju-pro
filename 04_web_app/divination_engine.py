@@ -120,8 +120,13 @@ def draw_tarot(
     spread: str = "one",
     question: str = "",
     selected_indices: list[int] | None = None,
+    deck_seed: int | None = None,
 ) -> dict[str, Any]:
-    """타로 카드 뽑기 (one: 오늘의 1장, three: 과거·현재·미래, love: 연애·관계 3장)."""
+    """타로 카드 뽑기 (one: 오늘의 1장, three: 과거·현재·미래, love: 연애·관계 3장).
+
+    deck_seed를 기준으로 22장 덱과 각 자리의 정/역방향을 먼저 섞어 고정한 뒤,
+    사용자가 선택한 슬롯(selected_indices) 위치의 카드를 그대로 뒤집어 배정합니다.
+    """
     spread_defs = {
         "one": ("오늘의 원카드", ["오늘의 핵심 메시지"]),
         "three": ("과거 · 현재 · 미래 3카드", ["과거 (배경)", "현재 (핵심 흐름)", "미래 (다가올 방향)"]),
@@ -129,11 +134,32 @@ def draw_tarot(
     }
     spread_title, positions = spread_defs.get(spread, spread_defs["one"])
     clean_q = question.strip()
-    picked = random.sample(TAROT_MAJOR_22, len(positions))
+
+    seed = int(deck_seed) if deck_seed is not None else random.SystemRandom().randint(1, 2_147_483_647)
+    rng = random.Random(seed)
+    shuffled_deck = list(TAROT_MAJOR_22)
+    rng.shuffle(shuffled_deck)
+    slot_reversed = [rng.random() < 0.32 for _ in range(len(shuffled_deck))]
+
+    chosen_slots: list[int] = []
+    if selected_indices:
+        for raw_idx in selected_indices:
+            slot_idx = int(raw_idx) % len(shuffled_deck)
+            if slot_idx not in chosen_slots:
+                chosen_slots.append(slot_idx)
+            if len(chosen_slots) == len(positions):
+                break
+    for fallback_idx in range(len(shuffled_deck)):
+        if len(chosen_slots) >= len(positions):
+            break
+        if fallback_idx not in chosen_slots:
+            chosen_slots.append(fallback_idx)
+
     cards_out = []
-    for i, (pos, card) in enumerate(zip(positions, picked)):
-        is_reversed = random.random() < 0.32
-        chosen_slot = (selected_indices[i] + 1) if (selected_indices and i < len(selected_indices)) else (i + 1)
+    for pos, slot_idx in zip(positions, chosen_slots):
+        card = shuffled_deck[slot_idx]
+        is_reversed = slot_reversed[slot_idx]
+        chosen_slot = slot_idx + 1
         meaning_base = card["rev"] if is_reversed else card["up"]
         q_link = f"'{clean_q}'에 대한 흐름으로 보면, {meaning_base}" if clean_q else meaning_base
         cards_out.append({
@@ -161,6 +187,7 @@ def draw_tarot(
         "spread": spread,
         "spread_title": spread_title,
         "question": clean_q or "지금 나에게 가장 필요한 조언",
+        "deck_seed": seed,
         "cards": cards_out,
         "summary": summary,
     }
@@ -292,7 +319,7 @@ def cast_iching(
         "method": method,
         "method_note": "지금 이 순간의 기운으로 뽑았습니다." if method == "time" else "직접 던진 엽전 6회의 결과로 완성된 괘입니다.",
         "question": question.strip() or "지금 궁금한 일의 흐름과 해법",
-        "term_guide": "효(爻)는 아래(1효)부터 위(6효)로 쌓이는 6개의 선이며, 하괘(아래 3효)는 내면·기반, 상괘(위 3효)는 바깥 환경·결과를 뜻해요. 변효(노양·노음)는 상황이 바뀌어 지괘로 이어지는 전환점이에요.",
+        "term_guide": "효(선 1개)는 아래(1효)부터 위(6효)로 쌓이는 6개의 선이며, 하괘(아래 3효)는 내면·기반, 상괘(위 3효)는 바깥 환경·결과를 뜻해요. 변효(노양·노음)는 상황이 바뀌어 지괘로 이어지는 전환점이에요.",
         "lines": [
             {
                 "pos": i + 1,

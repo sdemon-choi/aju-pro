@@ -4532,6 +4532,7 @@ class TarotRequest(BaseModel):
     spread: Literal["one", "three", "love"] = Field(default="one")
     question: str = Field(default="", max_length=200)
     selected_indices: list[int] | None = Field(default=None, max_length=10)
+    deck_seed: int | None = Field(default=None)
 
 
 class IchingRequest(BaseModel):
@@ -4557,7 +4558,12 @@ class PsychScoreRequest(BaseModel):
 @app.post("/api/tarot")
 async def api_tarot(req: TarotRequest) -> dict[str, Any]:
     from divination_engine import draw_tarot
-    return draw_tarot(spread=req.spread, question=req.question, selected_indices=req.selected_indices)
+    return draw_tarot(
+        spread=req.spread,
+        question=req.question,
+        selected_indices=req.selected_indices,
+        deck_seed=req.deck_seed,
+    )
 
 
 @app.post("/api/iching")

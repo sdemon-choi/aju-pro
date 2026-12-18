@@ -31,6 +31,13 @@ OH_COLOR_INFO = {
     "금": ("화이트 / 실버 그레이", "메탈 액세서리, 책상 미니멀 정리"),
     "수": ("딥 네이비 / 차콜 블랙", "충분한 수분 섭취, 조용한 독서·명상"),
 }
+OH_COLOR_HEX = {
+    "목": "#1f7a4c",
+    "화": "#c84b4b",
+    "토": "#c9a25e",
+    "금": "#d8dee9",
+    "수": "#1e3a5f",
+}
 
 CHEONGAN_HAP_SET = {
     frozenset({0, 5}),  # 甲己
@@ -359,6 +366,28 @@ def compute_today_fortune(
     def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
     lucky_oh = def_elems[0] if def_elems else OH_NORM[GAN_OH[tp["gan_idx"]][0]]
     lucky_color, lucky_tip = OH_COLOR_INFO[lucky_oh]
+    lucky_color_hex = OH_COLOR_HEX.get(lucky_oh, "#334155")
+
+    # 어제 일진 점수 대비 변화량 계산
+    ydt = dt - datetime.timedelta(days=1)
+    y_chart = calculate_saju(
+        year=ydt.year,
+        month=ydt.month,
+        day=ydt.day,
+        hour=12,
+        minute=0,
+        gender="남",
+        daeun_count=5,
+    )
+    yp = y_chart["pillars"]["day"]
+    y_score, _, _ = _score_stem_branch_against_chart(saju_data, yp["gan_idx"], yp["ji_idx"])
+    score_diff = score - y_score
+    if score_diff > 0:
+        yesterday_compare = f"어제({y_score}점)보다 +{score_diff}점 올라간 활기찬 흐름이에요."
+    elif score_diff < 0:
+        yesterday_compare = f"어제({y_score}점)보다 {score_diff}점 차분해진 흐름이에요. 속도를 조절해 보세요."
+    else:
+        yesterday_compare = f"어제({y_score}점)와 비슷한 안정적인 흐름이 이어져요."
 
     # 영역별 세부 점수
     work_score = min(98, max(40, score + (6 if sipsung in ("정관", "편관", "식신", "정인") else -2)))
@@ -385,6 +414,9 @@ def compute_today_fortune(
         },
         "sipsung": sipsung,
         "overall_score": score,
+        "yesterday_score": y_score,
+        "score_diff": score_diff,
+        "yesterday_compare": yesterday_compare,
         "sub_scores": {
             "업무·학업": work_score,
             "재물·소비": money_score,
@@ -394,7 +426,9 @@ def compute_today_fortune(
         "reasons": reasons,
         "summary": SIPSUNG_TODAY_HINT.get(sipsung, "균형 잡힌 하루를 보내기 좋은 흐름입니다."),
         "lucky_time": sijin_ranges[hap_ji_idx],
+        "lucky_oh": lucky_oh,
         "lucky_color": lucky_color,
+        "lucky_color_hex": lucky_color_hex,
         "lucky_action": lucky_tip,
     }
 
