@@ -4546,8 +4546,10 @@ class HoraryRequest(BaseModel):
     month: int | None = Field(default=None, ge=1, le=12)
     day: int | None = Field(default=None, ge=1, le=31)
     hour: int | None = Field(default=None, ge=0, le=23)
-    minute: int = Field(default=0, ge=0, le=59)
+    minute: int | None = Field(default=None, ge=0, le=59)
     question: str = Field(default="", max_length=200)
+    category: str = Field(default="general", max_length=30)
+    personal_day_gan: str | None = Field(default=None, max_length=4)
 
 
 class PsychScoreRequest(BaseModel):
@@ -4579,6 +4581,7 @@ async def api_qimen(req: HoraryRequest) -> dict[str, Any]:
         return compute_qimen(
             year=req.year, month=req.month, day=req.day,
             hour=req.hour, minute=req.minute, question=req.question,
+            category=req.category, personal_day_gan=req.personal_day_gan,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"기문둔갑 포국 오류: {exc}") from exc
@@ -4591,6 +4594,7 @@ async def api_liuren(req: HoraryRequest) -> dict[str, Any]:
         return compute_liuren(
             year=req.year, month=req.month, day=req.day,
             hour=req.hour, minute=req.minute, question=req.question,
+            category=req.category, personal_day_gan=req.personal_day_gan,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"대육임 포국 오류: {exc}") from exc

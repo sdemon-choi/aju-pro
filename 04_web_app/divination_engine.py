@@ -358,8 +358,9 @@ def cast_iching(
 
 
 # ===========================================================================
-# 3. 기문둔갑 (순수 Python 시가전반 9궁 포국 · 절보법)
+# 3. 기문둔갑 (순수 Python 시가전반 9궁 포국 · 절보법 · 순공/마성/문박/용신/본인궁)
 # ===========================================================================
+_KST = datetime.timezone(datetime.timedelta(hours=9))
 _QIMEN_SANQI_LIUYI = ["戊", "己", "庚", "辛", "壬", "癸", "丁", "丙", "乙"]
 _QIMEN_STARS = ["천봉(天蓬)", "천예(天芮)", "천충(天沖)", "천보(天輔)", "천금(天禽)", "천심(天心)", "천주(天柱)", "천임(天任)", "천영(天英)"]
 _QIMEN_DOORS = ["휴문(休門)", "사문(死門)", "상문(傷門)", "두문(杜門)", "중궁(中宮)", "개문(開門)", "경문(驚門)", "생문(生門)", "경문(景門)"]
@@ -375,7 +376,27 @@ _PALACE_META = {
     8: ("간8궁", "북동(東北)", "토(土)"),
     9: ("리9궁", "정남(南)", "화(火)"),
 }
+# 오행 숫자: 목0 화1 토2 금3 수4
+_PALACE_OH_NUM = {1: 4, 2: 2, 3: 0, 4: 0, 5: 2, 6: 3, 7: 3, 8: 2, 9: 1}
+_DOOR_OH_NUM = {
+    "휴문(休門)": 4, "생문(生門)": 2, "상문(傷門)": 0, "두문(杜門)": 0,
+    "경문(景門)": 1, "사문(死門)": 2, "경문(驚門)": 3, "개문(開門)": 3,
+}
+_STAR_SCORE = {
+    "천심(天心)": 2, "천보(天輔)": 2, "천임(天任)": 2, "천금(天禽)": 1,
+    "천충(天沖)": 1, "천영(天英)": 0, "천주(天柱)": -1, "천예(天芮)": -1, "천봉(天蓬)": -1,
+}
+_GOD_SCORE = {
+    "직부(直符)": 2, "육합(六合)": 2, "태음(太陰)": 1, "구천(九天)": 1, "구지(九地)": 1,
+    "등사(騰蛇)": -1, "백호(白虎)": -1, "현무(玄武)": -1,
+}
+_DOOR_SCORE = {
+    "개문(開門)": 2, "생문(生門)": 2, "휴문(休門)": 2,
+    "경문(景門)": 0, "두문(杜門)": 0,
+    "상문(傷門)": -1, "경문(驚門)": -1, "사문(死門)": -2,
+}
 _RING_ORDER = [1, 8, 3, 4, 9, 2, 7, 6]  # 낙서 외곽 8궁 시계방향 순환
+_JI_TO_PALACE = {0: 1, 1: 8, 2: 8, 3: 3, 4: 4, 5: 4, 6: 9, 7: 2, 8: 2, 9: 7, 10: 6, 11: 6}
 # 24절기(입춘=0..대한=23)별 (양둔여부, 상원국, 중원국, 하원국)
 _TERM_JU_TABLE: dict[int, tuple[bool, int, int, int]] = {
     0: (True, 8, 5, 2),   # 입춘
@@ -404,15 +425,86 @@ _TERM_JU_TABLE: dict[int, tuple[bool, int, int, int]] = {
     23: (True, 3, 9, 6),  # 대한
 }
 _DOOR_PLAIN = {
-    "개문(開門)": ("대길", "새로운 시작·계약·개업·면접에 가장 유리하게 열리는 문이에요."),
+    "개문(開門)": ("대길", "새로운 시작·계약·개업·면접에 유리하게 열리는 문이에요."),
     "휴문(休門)": ("길", "귀인의 도움과 휴식·협상·인간관계가 편안하게 풀리는 문이에요."),
-    "생문(生門)": ("대길", "재물·사업 확장·투자·생산적인 성과가 살아나는 문이에요."),
-    "경문(景門)": ("평", "문서·홍보·시험·아이디어 표현에 유리하지만 급한 결정은 점검이 좋아요."),
-    "두문(杜門)": ("평", "겉으로 드러내기보다 연구·준비·비밀 유지에 적합한 차분한 문이에요."),
-    "상문(傷門)": ("주의", "추진력은 강하지만 다툼이나 무리수가 생기기 쉬우니 안전을 챙기세요."),
-    "경문(驚門)": ("주의", "구설이나 깜짝 변수가 생길 수 있어 말과 서류를 한 번 더 확인하세요."),
-    "사문(死門)": ("주의", "새로운 시작보다 오래된 일을 정리하고 휴식을 취하는 편이 유리해요."),
+    "생문(生門)": ("대길", "재물·사업 확장·생산적인 성과가 살아나는 문이에요."),
+    "경문(景門)": ("평", "문서·홍보·시험·아이디어 표현에 적합하지만 급한 결정은 점검이 좋아요."),
+    "두문(杜門)": ("평", "겉으로 드러내기보다 연구·준비·내실 다지기에 어울리는 차분한 문이에요."),
+    "상문(傷門)": ("주의", "추진력은 강하지만 다툼이나 무리수가 생기기 쉬워 속도 조절이 좋아요."),
+    "경문(驚門)": ("주의", "구설이나 예상치 못한 변수가 생길 수 있어 말과 서류를 한 번 더 확인하세요."),
+    "사문(死門)": ("주의", "새로운 시작보다 오래된 일을 정리하고 휴식을 챙기는 편이 유리해요."),
 }
+_QIMEN_PATTERNS: dict[tuple[str, str], tuple[str, str, int]] = {
+    ("丙", "戊"): ("비조질혈(飛鳥跌穴)", "기회가 자연스럽게 찾아오는 대표 길격이에요.", 2),
+    ("戊", "丙"): ("청룡반수(靑龍返首)", "추진하던 일이 순조롭게 결실로 이어지는 대표 길격이에요.", 2),
+    ("乙", "丙"): ("기순삼기(奇順)", "귀인의 협조와 부드러운 소통이 따르는 길한 조합이에요.", 1),
+    ("丙", "乙"): ("일월병행(日月並行)", "명예와 문서·협력 흐름이 밝아지는 조합이에요.", 1),
+    ("丁", "丙"): ("성수입태(星隨月轉)", "서류·아이디어·발표가 주목받기 좋은 조합이에요.", 1),
+    ("庚", "庚"): ("태백동궁(太白同宮)", "의견 충돌이나 지체가 생기기 쉬워 합의점을 먼저 맞추세요.", -2),
+    ("庚", "戊"): ("직부비궁(值符飛宮)", "계획이 흔들리거나 변동이 잦을 수 있어 조건을 재확인하세요.", -1),
+    ("戊", "庚"): ("직부비궁(值符飛宮)", "자리·계획 변동이 생기기 쉬워 무리한 확장은 신중히 보세요.", -1),
+    ("辛", "乙"): ("백호창광(白虎猖狂)", "감정이 앞서면 마찰이 커지기 쉬워 한 템포 쉬어 가는 편이 좋아요.", -2),
+    ("壬", "癸"): ("유녀간음(幼女姦淫)", "약속이나 정보가 흐려지기 쉬워 핵심 조건을 문서로 남기세요.", -1),
+}
+_QIMEN_CATEGORY_META: dict[str, dict[str, str]] = {
+    "general": {"label": "일반 흐름", "target_type": "door", "target_val": "개문(開門)", "desc": "개문(일이 열리는 문)과 길문 전반"},
+    "contract": {"label": "계약·사업", "target_type": "door", "target_val": "개문(開門)", "desc": "개문(계약·직장·개업이 열리는 문)"},
+    "wealth": {"label": "재물·투자", "target_type": "door", "target_val": "생문(生門)", "desc": "생문(재물과 성장이 살아나는 문)"},
+    "move": {"label": "이동·여행", "target_type": "maxing", "target_val": "마성(馬星)", "desc": "마성(이동·출장·이사의 움직임 궁)"},
+    "exam": {"label": "시험·문서", "target_type": "door", "target_val": "경문(景門)", "desc": "경문(시험·문서·발표가 빛나는 문)"},
+    "relation": {"label": "연애·인간관계", "target_type": "god", "target_val": "육합(六合)", "desc": "육합(인연과 화합을 돕는 신)"},
+    "health": {"label": "건강·컨디션", "target_type": "star", "target_val": "천심(天心)", "desc": "천심성(회복과 조율을 돕는 별)"},
+}
+
+
+def _oh_generates(a: int, b: int) -> bool:
+    return (a + 1) % 5 == b  # 목0생화1, 화1생토2, 토2생금3, 금3생수4, 수4생목0
+
+
+def _oh_relation_text(self_oh: int, target_oh: int, target_label: str) -> tuple[str, int]:
+    """본인 궁(self_oh)과 용신 궁(target_oh)의 오행 생극 관계 판정."""
+    if _oh_generates(target_oh, self_oh):
+        return (f"{target_label} 궁이 본인 궁을 생(生)해 주는 구조라, 흐름이 나를 돕고 순조롭게 열리기 쉬워요.", 2)
+    if self_oh == target_oh:
+        return (f"본인 궁과 {target_label} 궁의 오행이 같아(비화), 무리 없이 호흡을 맞추며 진행하기 좋아요.", 1)
+    if _oh_controls(self_oh, target_oh):
+        return (f"본인 궁이 {target_label} 궁을 주도(극)하는 구조라, 내가 적극적으로 움직이면 원하는 방향으로 이끌 수 있어요.", 1)
+    if _oh_generates(self_oh, target_oh):
+        return (f"본인 궁이 {target_label} 궁에 에너지를 쏟는(생) 구조라, 준비 품이 들지만 정성을 들인 만큼 성과로 이어져요.", 0)
+    return (f"{target_label} 궁이 본인 궁을 압박(극)하는 구조라, 서두르기보다 조건을 꼼꼼히 점검하며 속도를 조절하는 편이 안전해요.", -1)
+
+
+def _xunkong_branches(ganji_idx: int) -> tuple[int, int]:
+    """60갑자 인덱스(0..59)의 순공(공망) 지지 2개 반환."""
+    xun_head = (ganji_idx // 10) * 10
+    head_ji = xun_head % 12
+    return ((head_ji - 2) % 12, (head_ji - 1) % 12)
+
+
+def _yima_branch(ji_idx: int) -> int:
+    """지지 인덱스(0..11)의 역마(마성) 지지 반환."""
+    if ji_idx in (8, 0, 4):   # 신자진 -> 인
+        return 2
+    if ji_idx in (2, 6, 10):  # 인오술 -> 신
+        return 8
+    if ji_idx in (5, 9, 1):   # 사유축 -> 해
+        return 11
+    return 5                  # 해묘미 -> 사
+
+
+def _chaibu_yuan_from_futou(day_idx: int) -> tuple[int, str, str]:
+    """절보법(拆補法) 부두(符頭) 기준 상·중·하원 판별.
+
+    갑/기 부두의 지지가 자오묘유(4왕지)면 상원, 인신사해(4생지)면 중원, 진술축미(4고지)면 하원.
+    """
+    futou_idx = (day_idx // 5) * 5
+    futou_ganji = GAN[futou_idx % 10] + JI[futou_idx % 12]
+    futou_ji = futou_idx % 12
+    if futou_ji in (0, 3, 6, 9):
+        return 0, "상원(上元)", futou_ganji
+    if futou_ji in (2, 5, 8, 11):
+        return 1, "중원(中元)", futou_ganji
+    return 2, "하원(下元)", futou_ganji
 
 
 def compute_qimen(
@@ -420,24 +512,28 @@ def compute_qimen(
     month: int | None = None,
     day: int | None = None,
     hour: int | None = None,
-    minute: int = 0,
+    minute: int | None = None,
     question: str = "",
+    category: str = "general",
+    personal_day_gan: str | None = None,
 ) -> dict[str, Any]:
-    """시가전반 기문둔갑 9궁 자동 포국 (01_engine 24절기·60갑자 연동)."""
-    now = datetime.datetime.now()
+    """시가전반 기문둔갑 9궁 자동 포국 (절보법 · 순공/마성/문박/격국/용신/본인궁)."""
+    now = datetime.datetime.now(_KST)
     y = year or now.year
     mo = month or now.month
     d = day or now.day
     h = hour if hour is not None else now.hour
+    mi = minute if minute is not None else now.minute
 
-    so24 = sydtoso24yd(y, mo, d, h, minute, use_yajasi=True, use_30min_offset=True)
-    terms = solor_to_so24(y, mo, d, h, minute, use_30min_offset=True)
+    so24 = sydtoso24yd(y, mo, d, h, mi, use_yajasi=True, use_30min_offset=True)
+    terms = solor_to_so24(y, mo, d, h, mi, use_30min_offset=True)
 
-    # 절기 인덱스(0..23) 및 상·중·하원 판별 (일주 60갑자 % 15 기준)
-    term_idx = terms.ingi_idx % 24
+    # 현재 시각이 중기(mid_dt) 이후면 중기(홀수 절기), 이전이면 입절(짝수 절기) 선택
+    cur_dt_tuple = (y, mo, d, h, mi)
+    mid_dt_tuple = (terms.mid_dt.year, terms.mid_dt.month, terms.mid_dt.day, terms.mid_dt.hour, terms.mid_dt.minute)
+    term_idx = (terms.mid_idx if cur_dt_tuple >= mid_dt_tuple else terms.ingi_idx) % 24
     is_yang, ju_u, ju_m, ju_l = _TERM_JU_TABLE.get(term_idx, (True, 1, 7, 4))
-    yuan_idx = (so24.day_idx % 15) // 5
-    yuan_name = ("상원(上元)", "중원(中元)", "하원(下元)")[yuan_idx]
+    yuan_idx, yuan_name, futou_ganji = _chaibu_yuan_from_futou(so24.day_idx)
     ju_num = (ju_u, ju_m, ju_l)[yuan_idx]
 
     # 1) 지반 삼기육의 9궁 배치
@@ -450,6 +546,8 @@ def compute_qimen(
         earth_plate[p] = stem
 
     # 2) 시주 순수(旬首) 육의 → 직부성·직사문 결정
+    day_gan = GAN[so24.day_idx % 10]
+    day_ji = JI[so24.day_idx % 12]
     hour_gan = GAN[so24.hour_idx % 10]
     hour_ji = JI[so24.hour_idx % 12]
     xun_head_idx = (so24.hour_idx // 10) % 6  # 갑자/갑술/갑신/갑오/갑진/갑인
@@ -468,7 +566,7 @@ def compute_qimen(
     dst_pos = _RING_ORDER.index(target_ring_palace)
     star_shift = (dst_pos - src_pos) % 8
 
-    # 직사문 이동 (시지 순수 경과 수만큼 양둔 순행 / 음둔 역행)
+    # 직사문 이동 (시주 순수 경과 수만큼 양둔 순행 / 음둔 역행)
     hour_offset = so24.hour_idx % 10
     if is_yang:
         door_dst_palace = ((zhifu_orig_palace - 1 + hour_offset) % 9) + 1
@@ -476,6 +574,12 @@ def compute_qimen(
         door_dst_palace = ((zhifu_orig_palace - 1 - hour_offset) % 9) + 1
     door_dst_ring = 2 if door_dst_palace == 5 else door_dst_palace
     door_shift = (_RING_ORDER.index(door_dst_ring) - src_pos) % 8
+
+    # 4) 시주 순공(旬空) & 마성(馬星) 궁 계산
+    xk_ji1, xk_ji2 = _xunkong_branches(so24.hour_idx)
+    xunkong_palaces = {_JI_TO_PALACE[xk_ji1], _JI_TO_PALACE[xk_ji2]}
+    maxing_ji = _yima_branch(so24.hour_idx % 12)
+    maxing_palace = _JI_TO_PALACE[maxing_ji]
 
     palaces: dict[int, dict[str, Any]] = {}
     for p in range(1, 10):
@@ -485,6 +589,7 @@ def compute_qimen(
                 "palace": 5, "name": pname, "direction": direction, "oheng": oh,
                 "earth_stem": earth_plate[5], "heaven_stem": earth_plate[5],
                 "star": "천금(天禽)", "door": "중궁(中宮)", "god": "중심(기곤2궁)",
+                "is_xunkong": False, "is_maxing": False, "is_menpo": False, "pattern": "",
                 "grade": "기준", "summary": "사건의 중심축을 나타내며 곤2궁(남서)의 기운과 함께 살핍니다.",
             }
             continue
@@ -493,51 +598,173 @@ def compute_qimen(
         door_src_p = _RING_ORDER[(r_idx - door_shift) % 8]
         god_idx = ((r_idx - dst_pos) if is_yang else (dst_pos - r_idx)) % 8
         door_name = _QIMEN_DOORS[door_src_p - 1]
-        grade, d_desc = _DOOR_PLAIN.get(door_name, ("평", "균형을 지키며 차분히 살펴보는 방위예요."))
+        star_name = _QIMEN_STARS[star_src_p - 1]
+        god_name = _QIMEN_GODS[god_idx]
+        h_stem = earth_plate[star_src_p]
+        e_stem = earth_plate[p]
+        is_xk = p in xunkong_palaces
+        is_mx = p == maxing_palace
+        is_mp = _oh_controls(_DOOR_OH_NUM[door_name], _PALACE_OH_NUM[p])
+
+        # 격국 판별
+        pat_name, pat_desc, pat_score = "", "", 0
+        if (h_stem, e_stem) in _QIMEN_PATTERNS:
+            pat_name, pat_desc, pat_score = _QIMEN_PATTERNS[(h_stem, e_stem)]
+        elif h_stem == e_stem:
+            pat_name, pat_desc, pat_score = ("복음(伏吟)", "변화가 더디고 기존 상태를 유지하기 좋은 정적인 흐름이에요.", -1)
+
+        # 궁 전체 조합(문+성+신+격국+문박+공망) 종합 등급 산출
+        combo_score = (
+            _DOOR_SCORE.get(door_name, 0)
+            + _STAR_SCORE.get(star_name, 0)
+            + _GOD_SCORE.get(god_name, 0)
+            + pat_score
+            + (-1 if is_mp else 0)
+            + (-1 if is_xk else 0)
+        )
+        if combo_score >= 4:
+            grade = "대길"
+        elif combo_score >= 2:
+            grade = "길"
+        elif combo_score <= -2:
+            grade = "주의"
+        else:
+            grade = "평"
+
+        _, d_desc = _DOOR_PLAIN.get(door_name, ("평", "균형을 지키며 차분히 살펴보는 방위예요."))
+        extra_notes: list[str] = []
+        if pat_name:
+            extra_notes.append(f"{pat_name}: {pat_desc}")
+        if is_mp:
+            extra_notes.append("문박(문이 궁을 압박해 힘이 다소 줄어듦)")
+        if is_xk:
+            extra_notes.append("공망(속이 비어 변동·지연 가능)")
+        if is_mx:
+            extra_notes.append("마성(움직임·속도가 빨라짐)")
+        summary_full = d_desc + (f" ({' · '.join(extra_notes)})" if extra_notes else "")
+
         palaces[p] = {
             "palace": p,
             "name": pname,
             "direction": direction,
             "oheng": oh,
-            "earth_stem": earth_plate[p],
-            "heaven_stem": earth_plate[star_src_p],
-            "star": _QIMEN_STARS[star_src_p - 1],
+            "earth_stem": e_stem,
+            "heaven_stem": h_stem,
+            "star": star_name,
             "door": door_name,
-            "god": _QIMEN_GODS[god_idx],
+            "god": god_name,
+            "is_xunkong": is_xk,
+            "is_maxing": is_mx,
+            "is_menpo": is_mp,
+            "pattern": pat_name,
+            "combo_score": combo_score,
             "grade": grade,
-            "summary": d_desc,
+            "summary": summary_full,
         }
+
+    # 5) 본인 궁(내 사주 일간 연결 또는 점시 일간) & 질문 카테고리별 용신 궁 선정
+    valid_personal = personal_day_gan if (personal_day_gan in GAN) else None
+    self_raw_stem = valid_personal or day_gan
+    self_stem = xun_yi if self_raw_stem == "甲" else self_raw_stem
+    self_palace_num = next((p for p in _RING_ORDER if palaces[p]["heaven_stem"] == self_stem), None)
+    if self_palace_num is None:
+        self_palace_num = next((p for p in _RING_ORDER if palaces[p]["earth_stem"] == self_stem), 2)
+    self_palace = palaces[self_palace_num]
+    personal_basis = (
+        f"내 사주 일간({valid_personal}) 기준 (천반 {self_stem} → {self_palace['name']} {self_palace['direction']})"
+        if valid_personal else
+        f"점시 일간({day_gan}) 기준 (내 사주 미연결 · 천반 {self_stem} → {self_palace['name']} {self_palace['direction']})"
+    )
+
+    cat_key = category if category in _QIMEN_CATEGORY_META else "general"
+    cat_meta = _QIMEN_CATEGORY_META[cat_key]
+    if cat_meta["target_type"] == "maxing":
+        ys_palace_num = maxing_palace
+    elif cat_meta["target_type"] == "god":
+        ys_palace_num = next((p for p in _RING_ORDER if palaces[p]["god"] == cat_meta["target_val"]), _RING_ORDER[0])
+    elif cat_meta["target_type"] == "star":
+        ys_palace_num = next((p for p in _RING_ORDER if palaces[p]["star"] == cat_meta["target_val"]), _RING_ORDER[0])
+    else:
+        ys_palace_num = next((p for p in _RING_ORDER if palaces[p]["door"] == cat_meta["target_val"]), _RING_ORDER[0])
+    ys_palace = palaces[ys_palace_num]
+    rel_text, rel_score = _oh_relation_text(_PALACE_OH_NUM[self_palace_num], _PALACE_OH_NUM[ys_palace_num], cat_meta["desc"])
 
     # 3x3 낙서 방위 그리드 순서 (위: 남쪽 4-9-2, 중: 3-5-7, 아래: 북쪽 8-1-6)
     grid_order = [4, 9, 2, 3, 5, 7, 8, 1, 6]
     good_dirs = [f"{palaces[p]['direction']}({palaces[p]['door']})" for p in _RING_ORDER if palaces[p]["grade"] in ("대길", "길")]
     caut_dirs = [f"{palaces[p]['direction']}({palaces[p]['door']})" for p in _RING_ORDER if palaces[p]["grade"] == "주의"]
+    health_note = " 건강 관련 해석은 참고용이며, 증상이 있으면 반드시 전문가와 상담하세요." if cat_key == "health" else ""
+    wealth_note = " 재물 해석은 흐름 참고용이며, 실제 투자·계약 조건을 함께 확인하세요." if cat_key == "wealth" else ""
+
+    basis_label = (
+        f"{y}-{mo:02d}-{d:02d} {h:02d}:{mi:02d} (한국 시간 KST · 30분 시보정) · "
+        f"시가전반 절보법 · {'양둔' if is_yang else '음둔'} {ju_num}국 {yuan_name} (부두 {futou_ganji})"
+    )
+    overall_advice = (
+        f"[{cat_meta['label']}] {rel_text} "
+        f"용신 궁은 {ys_palace['name']}({ys_palace['direction']}, {ys_palace['door']}·{ys_palace['star']}·{ys_palace['god']}, 종합 {ys_palace['grade']})이며, "
+        f"실천 방위는 {', '.join(good_dirs[:2]) or ys_palace['direction']} 쪽을 활용하고 "
+        f"{caut_dirs[0] if caut_dirs else '주의 방위'} 쪽 일정은 조건을 한 번 더 점검한 뒤 움직이면 안전해요."
+        f"{health_note}{wealth_note}"
+    )
 
     return {
-        "datetime": f"{y}-{mo:02d}-{d:02d} {h:02d}:{minute:02d}",
-        "question": question.strip() or "현재 시각의 길방·추진 타이밍",
+        "method_id": "qimen-shijia-zhuanpan-chaibu",
+        "basis_label": basis_label,
+        "datetime": f"{y}-{mo:02d}-{d:02d} {h:02d}:{mi:02d}",
+        "timezone": "Asia/Seoul",
+        "question": question.strip() or f"{cat_meta['label']} 흐름과 유리한 방위",
+        "category": cat_key,
+        "category_label": cat_meta["label"],
+        "personal_connected": bool(valid_personal),
+        "personal_basis": personal_basis,
         "pillars": {
             "year": GAN[so24.year_idx % 10] + JI[so24.year_idx % 12],
             "month": GAN[so24.month_idx % 10] + JI[so24.month_idx % 12],
-            "day": GAN[so24.day_idx % 10] + JI[so24.day_idx % 12],
+            "day": day_gan + day_ji,
             "hour": hour_gan + hour_ji,
         },
+        "is_yang": is_yang,
+        "ju_num": ju_num,
+        "yuan_name": yuan_name,
+        "futou": futou_ganji,
         "dun_label": f"{'양둔(陽遁)' if is_yang else '음둔(陰遁)'} {ju_num}국 · {yuan_name}",
         "zhifu": zhifu_star,
         "zhishi": zhishi_door,
+        "xunkong": [JI[xk_ji1], JI[xk_ji2]],
+        "xunkong_palaces": sorted(xunkong_palaces),
+        "maxing": f"{JI[maxing_ji]}({palaces[maxing_palace]['name']} {palaces[maxing_palace]['direction']})",
+        "self_palace": {
+            "palace": self_palace_num,
+            "name": self_palace["name"],
+            "direction": self_palace["direction"],
+            "door": self_palace["door"],
+            "star": self_palace["star"],
+            "god": self_palace["god"],
+            "grade": self_palace["grade"],
+        },
+        "yongshen_palace": {
+            "label": cat_meta["desc"],
+            "palace": ys_palace_num,
+            "name": ys_palace["name"],
+            "direction": ys_palace["direction"],
+            "door": ys_palace["door"],
+            "star": ys_palace["star"],
+            "god": ys_palace["god"],
+            "grade": ys_palace["grade"],
+            "relation_note": rel_text,
+            "relation_score": rel_score,
+        },
         "grid": [palaces[p] for p in grid_order],
         "good_directions": good_dirs,
         "caution_directions": caut_dirs,
-        "overall_advice": (
-            f"지금 시각은 {'양둔' if is_yang else '음둔'} {ju_num}국으로 {zhishi_door}이 주도하는 흐름이에요. "
-            f"중요한 미팅·계약·이동은 {', '.join(good_dirs[:2]) or '길방'} 방향이 유리하며, "
-            f"{caut_dirs[0] if caut_dirs else '주의 방위'} 쪽 일정은 한 번 더 점검한 뒤 움직이면 안전합니다."
-        ),
+        "overall_advice": overall_advice,
+        "disclaimer": "전통 술수 규칙(시가전반 절보법)에 따른 참고용 해석이에요. 중요한 결정은 실제 조건과 함께 살펴보세요.",
     }
 
 
 # ===========================================================================
-# 4. 대육임 (순수 Python 월장가시 천지반 · 사과 · 삼전 · 12천장 포국)
+# 4. 대육임 (순수 Python 월장가시 천지반 · 사과 · 구종법 삼전 · 12천장 · 육친/공망)
 # ===========================================================================
 _GAN_JIGONG = {"甲": 2, "乙": 4, "丙": 5, "丁": 7, "戊": 5, "己": 7, "庚": 8, "辛": 10, "壬": 11, "癸": 1}
 _GUIREN_DAY = {"甲": 1, "戊": 1, "庚": 1, "乙": 0, "己": 0, "丙": 11, "丁": 11, "壬": 3, "癸": 3, "辛": 6}
@@ -558,10 +785,235 @@ _TWELVE_GENERALS = [
 ]
 _JI_OH_NUM = {0: 4, 1: 2, 2: 0, 3: 0, 4: 2, 5: 1, 6: 1, 7: 2, 8: 3, 9: 3, 10: 2, 11: 4}  # 목0 화1 토2 금3 수4
 _GAN_OH_NUM = {0: 0, 1: 0, 2: 1, 3: 1, 4: 2, 5: 2, 6: 3, 7: 3, 8: 4, 9: 4}
+# 복음과 형(刑) 매핑 (子↔卯, 寅→巳→申→寅, 丑→戌→未→丑, 자형 辰午酉亥는 None)
+_XING_NEXT = {0: 3, 3: 0, 2: 5, 5: 8, 8: 2, 1: 10, 10: 7, 7: 1}
+_LIUREN_CATEGORY_YONG = {
+    "general": ("일반 흐름", {"관귀", "처재", "부모", "자손"}, "사건의 전체 흐름"),
+    "contract": ("계약·사업", {"관귀", "부모", "처재"}, "계약·문서(부모)와 성사(관귀·처재)"),
+    "wealth": ("재물·투자", {"처재", "자손"}, "재물(처재)과 수익 원천(자손)"),
+    "move": ("이동·여행", {"자손", "부모"}, "이동·여정(부모·자손)과 안전"),
+    "exam": ("시험·문서", {"부모", "관귀"}, "문서·합격(부모·관귀)"),
+    "relation": ("연애·인간관계", {"처재", "관귀", "형제"}, "인연과 조화(처재·관귀)"),
+    "health": ("건강·컨디션", {"자손", "부모"}, "회복력(자손)과 관리(부모)"),
+}
 
 
 def _oh_controls(a: int, b: int) -> bool:
     return (a + 2) % 5 == b  # 목0극토2, 토2극수4, 수4극화1, 화1극금3, 금3극목0
+
+
+def _liuqin_of(day_gan_oh: int, ji_idx: int) -> tuple[str, str]:
+    """일간 오행 대비 지지 육친(부모·형제·자손·처재·관귀)과 쉬운 설명."""
+    t_oh = _JI_OH_NUM[ji_idx]
+    if _oh_generates(t_oh, day_gan_oh):
+        return ("부모", "문서·도움·기반")
+    if t_oh == day_gan_oh:
+        return ("형제", "동료·경쟁·분담")
+    if _oh_generates(day_gan_oh, t_oh):
+        return ("자손", "해결·회복·실행력")
+    if _oh_controls(day_gan_oh, t_oh):
+        return ("처재", "재물·실속·성과")
+    return ("관귀", "직장·명예·책임·압박")
+
+
+def _shehai_depth(top_ji: int, earth_pos: int, is_lower_kill: bool) -> int:
+    """섭해과(涉害課) 천반신이 지반 본가에서 현재 자리까지 돌아오는 동안 겪는 극의 횟수."""
+    top_oh = _JI_OH_NUM[top_ji]
+    palace_gans: dict[int, list[int]] = {i: [] for i in range(12)}
+    for g_idx, g_char in enumerate(GAN):
+        palace_gans[_GAN_JIGONG[g_char]].append(_GAN_OH_NUM[g_idx])
+
+    count = 0
+    cur = earth_pos
+    for _ in range(12):
+        oh_list = [_JI_OH_NUM[cur]] + palace_gans[cur]
+        for o in oh_list:
+            if is_lower_kill and _oh_controls(o, top_oh):
+                count += 1
+            elif (not is_lower_kill) and _oh_controls(top_oh, o):
+                count += 1
+        if cur == top_ji:
+            break
+        cur = (cur + 1) % 12
+    return count
+
+
+def _resolve_liuren_sanchuan(
+    day_gan_idx: int,
+    day_ji_idx: int,
+    shift: int,
+    heaven_on: dict[int, int],
+    gan_jigong: int,
+    k1_up: int,
+    k2_up: int,
+    k3_up: int,
+    k4_up: int,
+) -> tuple[int, int, int, str, str]:
+    """대육임 구종법(九宗法) 전체 발용 규칙.
+
+    반환: (초전, 중전, 말전, 과체 코드명, 과체 쉬운 설명)
+    """
+    is_yang_day = (day_gan_idx % 2 == 0)
+    day_gan_oh = _GAN_OH_NUM[day_gan_idx]
+
+    lesson_specs = [
+        (day_gan_oh, _JI_OH_NUM[k1_up], k1_up, gan_jigong),
+        (_JI_OH_NUM[k1_up], _JI_OH_NUM[k2_up], k2_up, k1_up),
+        (_JI_OH_NUM[day_ji_idx], _JI_OH_NUM[k3_up], k3_up, day_ji_idx),
+        (_JI_OH_NUM[k3_up], _JI_OH_NUM[k4_up], k4_up, k3_up),
+    ]
+
+    # 1) 복음과(伏吟課): 천지반 동일 (shift == 0)
+    if shift == 0:
+        has_ke = _oh_controls(day_gan_oh, _JI_OH_NUM[k1_up]) or _oh_controls(_JI_OH_NUM[k1_up], day_gan_oh)
+        if has_ke:
+            chu = k1_up
+            keti_code = "복음과(伏吟課 · 유극)"
+            keti_desc = "흐름이 잠시 머물러 있지만 내부 변화의 계기가 있어 차분히 풀면 실마리가 보이는 국면이에요."
+        elif is_yang_day:
+            chu = k1_up
+            keti_code = "복음과(伏吟課 · 자임)"
+            keti_desc = "움직임이 더디고 제자리를 지키기 쉬운 흐름이라, 서두르기보다 기본을 다지며 때를 기다리는 편이 유리해요."
+        else:
+            chu = day_ji_idx
+            keti_code = "복음과(伏吟課 · 자신)"
+            keti_desc = "바깥 변화가 느린 정적인 흐름이라, 기존 계획을 안정적으로 지키며 내실을 챙기기 좋아요."
+        zhong = _XING_NEXT.get(chu)
+        if zhong is None:
+            zhong = day_ji_idx if chu == k1_up else k1_up
+            if zhong == chu:
+                zhong = (chu + 6) % 12
+        mo = _XING_NEXT.get(zhong)
+        if mo is None or mo == chu or mo == zhong:
+            mo = (zhong + 6) % 12
+        return chu, zhong, mo, keti_code, keti_desc
+
+    def _collect_ke(lower_kills: bool) -> list[tuple[int, int]]:
+        seen: set[int] = set()
+        out: list[tuple[int, int]] = []
+        for lo_oh, up_oh, top_ji, e_pos in lesson_specs:
+            cond = _oh_controls(lo_oh, up_oh) if lower_kills else _oh_controls(up_oh, lo_oh)
+            if cond and top_ji not in seen:
+                seen.add(top_ji)
+                out.append((top_ji, e_pos))
+        return out
+
+    lower_ke = _collect_ke(True)
+    upper_ke = _collect_ke(False)
+    active_ke = lower_ke if lower_ke else upper_ke
+    is_lower_kill = bool(lower_ke)
+
+    # 2) 반음과(反吟課): 천지반 대충 (shift == 6)
+    is_fanyin = (shift == 6)
+    if is_fanyin and not active_ke:
+        chu = _yima_branch(day_ji_idx)
+        zhong = k3_up
+        mo = k1_up
+        return (
+            chu, zhong, mo,
+            "반음과(反吟課 · 무극 정란)",
+            "상황이 빠르게 뒤바뀌거나 왕복 변동이 생기기 쉬운 흐름이라, 유연하게 대안을 준비하면 좋아요.",
+        )
+
+    # 3) 적극과(중심·원수) / 4) 비용과 / 5) 섭해과
+    if active_ke:
+        if len(active_ke) == 1:
+            chu = active_ke[0][0]
+            if is_fanyin:
+                keti_code = "반음과(反吟課 · 유극)"
+                keti_desc = "변동성이 큰 국면이지만 중심 축이 뚜렷해 핵심만 잡으면 빠르게 반전할 수 있어요."
+            elif is_lower_kill:
+                keti_code = "적극과(賊剋課 · 중심)"
+                keti_desc = "아래에서 위로 움직이는 변화가 뚜렷해, 현장의 목소리와 세부 조건을 먼저 살필수록 유리해요."
+            else:
+                keti_code = "적극과(賊剋課 · 원수)"
+                keti_desc = "위에서 아래로 순리대로 질서가 잡히는 흐름이라, 원칙과 계획을 따라 추진하기 좋아요."
+        else:
+            same_pol = [(t, e) for t, e in active_ke if (t % 2) == (day_gan_idx % 2)]
+            if len(same_pol) == 1:
+                chu = same_pol[0][0]
+                keti_code = "반음·비용과(反吟比用)" if is_fanyin else "비용과(比用課)"
+                keti_desc = "여러 선택지 중 나와 결이 맞는 방향을 가려내는 국면이라, 기준을 분명히 세우면 깔끔하게 풀려요."
+            else:
+                pool = same_pol if same_pol else active_ke
+                def _meng_rank(ji: int) -> int:
+                    if ji in (2, 8, 5, 11):
+                        return 2
+                    if ji in (0, 6, 3, 9):
+                        return 1
+                    return 0
+                best = max(pool, key=lambda item: (_shehai_depth(item[0], item[1], is_lower_kill), _meng_rank(item[0])))
+                chu = best[0]
+                keti_code = "반음·섭해과(反吟涉害)" if is_fanyin else "섭해과(涉害課)"
+                keti_desc = "여러 변수가 겹쳐 단계별로 풀어가야 하는 흐름이라, 급하게 결론 내리기보다 순서를 밟으면 안정적이에요."
+        zhong = heaven_on[chu]
+        mo = heaven_on[zhong]
+        return chu, zhong, mo, keti_code, keti_desc
+
+    # 6) 팔전과(八專課): 일간 기궁 == 일지(2과 중복)이고 상하 극 없음
+    if gan_jigong == day_ji_idx:
+        if is_yang_day:
+            chu = (k1_up + 2) % 12
+        else:
+            chu = (k4_up - 2) % 12
+        return (
+            chu, k1_up, k1_up,
+            "팔전과(八專課)",
+            "한쪽으로 기운이 집중되는 흐름이라, 분산하기보다 가장 중요한 한 가지에 집중하면 힘이 붙어요.",
+        )
+
+    # 7) 요극과(遙剋課): 사과 상단 지지와 일간 사이의 원격 상극 (호시 → 탄사)
+    unique_tops: list[int] = []
+    for _, _, top_ji, _ in lesson_specs:
+        if top_ji not in unique_tops:
+            unique_tops.append(top_ji)
+    hoshi = [t for t in unique_tops if _oh_controls(_JI_OH_NUM[t], day_gan_oh)]
+    tansa = [t for t in unique_tops if _oh_controls(day_gan_oh, _JI_OH_NUM[t])]
+    yao_pool = hoshi if hoshi else tansa
+    if yao_pool:
+        if len(yao_pool) > 1:
+            same_pol = [t for t in yao_pool if (t % 2) == (day_gan_idx % 2)]
+            chu = same_pol[0] if same_pol else yao_pool[0]
+        else:
+            chu = yao_pool[0]
+        zhong = heaven_on[chu]
+        mo = heaven_on[zhong]
+        sub_lbl = "호시" if hoshi else "탄사"
+        return (
+            chu, zhong, mo,
+            f"요극과(遙剋課 · {sub_lbl})",
+            "당장 눈앞보다 조금 떨어진 변수나 원거리 조건이 영향을 주는 흐름이라, 전체 판을 넓게 보고 움직이면 좋아요.",
+        )
+
+    # 사과 중복 여부 확인 (3과 이하 불비과 → 별책과 / 4과 구비 → 묘성과)
+    lesson_pairs = {(gan_jigong, k1_up), (k1_up, k2_up), (day_ji_idx, k3_up), (k3_up, k4_up)}
+    if len(lesson_pairs) < 4:
+        # 8) 별책과(別責課)
+        if is_yang_day:
+            he_gan = GAN[(day_gan_idx + 5) % 10]
+            chu = heaven_on[_GAN_JIGONG[he_gan]]
+        else:
+            chu = (day_ji_idx + 4) % 12
+        return (
+            chu, k1_up, k1_up,
+            "별책과(別責課)",
+            "혼자 밀어붙이기보다 외부 조력자나 새로운 대안을 빌려올 때 의외의 돌파구가 열리는 흐름이에요.",
+        )
+
+    # 9) 묘성과(昴星課): 4과 구비 + 무극·무요극
+    if is_yang_day:
+        chu = heaven_on[9]  # 지반 유(酉) 위 천반신
+        zhong = k3_up
+        mo = k1_up
+    else:
+        chu = (9 - shift) % 12  # 천반 유(酉) 아래 지반신
+        zhong = k1_up
+        mo = k3_up
+    return (
+        chu, zhong, mo,
+        "묘성과(昴星課)",
+        "겉으로는 조용하지만 숨은 변수와 타이밍이 중요한 흐름이라, 성급한 행동보다 차분한 관찰과 준비가 유리해요.",
+    )
 
 
 def compute_liuren(
@@ -569,36 +1021,39 @@ def compute_liuren(
     month: int | None = None,
     day: int | None = None,
     hour: int | None = None,
-    minute: int = 0,
+    minute: int | None = None,
     question: str = "",
+    category: str = "general",
+    personal_day_gan: str | None = None,
 ) -> dict[str, Any]:
-    """대육임 월장가시(月將加時) 천지반 · 사과 · 삼전 · 12천장 포국."""
-    now = datetime.datetime.now()
+    """대육임 월장가시(月將加時) 천지반 · 사과 · 구종법 삼전 · 12천장 · 육친/공망 포국."""
+    now = datetime.datetime.now(_KST)
     y = year or now.year
-    mo = month or now.month
+    mon = month or now.month
     d = day or now.day
     h = hour if hour is not None else now.hour
+    mi = minute if minute is not None else now.minute
 
-    so24 = sydtoso24yd(y, mo, d, h, minute, use_yajasi=True, use_30min_offset=True)
-    terms = solor_to_so24(y, mo, d, h, minute, use_30min_offset=True)
+    so24 = sydtoso24yd(y, mon, d, h, mi, use_yajasi=True, use_30min_offset=True)
+    terms = solor_to_so24(y, mon, d, h, mi, use_30min_offset=True)
 
     day_gan_idx = so24.day_idx % 10
     day_ji_idx = so24.day_idx % 12
     hour_ji_idx = so24.hour_idx % 12
     day_gan = GAN[day_gan_idx]
     day_ji = JI[day_ji_idx]
+    day_gan_oh = _GAN_OH_NUM[day_gan_idx]
 
-    # 월장(중기 기준): 입춘(0)/우수(1)→해(11) ... 순환
-    # 중기 인덱스 기반 표준 월장 (우수=해11, 춘분=술10, 곡우=유9, 소만=신8, 하지=미7, 대서=오6, 처서=사5, 추분=진4, 상강=묘3, 소설=인2, 동지=축1, 대한=자0)
-    mid_idx = terms.mid_idx % 24
+    # 중기(mid_dt) 통과 여부로 정확한 월장 산출 (중기 이전이면 직전 중기 유지)
+    cur_dt_tuple = (y, mon, d, h, mi)
+    mid_dt_tuple = (terms.mid_dt.year, terms.mid_dt.month, terms.mid_dt.day, terms.mid_dt.hour, terms.mid_dt.minute)
+    mid_idx = (terms.mid_idx if cur_dt_tuple >= mid_dt_tuple else (terms.mid_idx - 2)) % 24
     woljang_idx = (11 - (mid_idx // 2)) % 12
     woljang_name = f"{JI[woljang_idx]}({JI_KR[woljang_idx]})장"
 
-    # 월장가시 천지반: 지반(earth) 위에 올라탄 천반(heaven)
     shift = (woljang_idx - hour_ji_idx) % 12
     heaven_on = {earth: (earth + shift) % 12 for earth in range(12)}
 
-    # 12천장 배치 (주귀인 05~17시 / 야귀인 17~05시)
     is_daytime = 5 <= h < 17
     guiren_heaven = (_GUIREN_DAY if is_daytime else _GUIREN_NIGHT)[day_gan]
     guiren_earth = (guiren_heaven - shift) % 12
@@ -608,7 +1063,6 @@ def compute_liuren(
         h_pos = (guiren_heaven + step * gen_dir) % 12
         general_on[h_pos] = ginfo
 
-    # 사과(四課)
     gan_jigong = _GAN_JIGONG[day_gan]
     k1_up = heaven_on[gan_jigong]
     k2_up = heaven_on[k1_up]
@@ -622,50 +1076,85 @@ def compute_liuren(
         {"name": "4과 (환경의 변화)", "bottom": f"{JI[k3_up]}({JI_KR[k3_up]})", "top": f"{JI[k4_up]}({JI_KR[k4_up]})", "general": general_on[k4_up][0], "grade": general_on[k4_up][1]},
     ]
 
-    # 삼전(三傳) 발용: 하극상(적극) 우선 → 상극하(원수) → 무극 시 일간 상신(k1_up)
-    pairs = [
-        (_GAN_OH_NUM[day_gan_idx], _JI_OH_NUM[k1_up], k1_up),
-        (_JI_OH_NUM[k1_up], _JI_OH_NUM[k2_up], k2_up),
-        (_JI_OH_NUM[day_ji_idx], _JI_OH_NUM[k3_up], k3_up),
-        (_JI_OH_NUM[k3_up], _JI_OH_NUM[k4_up], k4_up),
-    ]
-    lower_kills_upper = [top for lo, up, top in pairs if _oh_controls(lo, up)]
-    upper_kills_lower = [top for lo, up, top in pairs if _oh_controls(up, lo)]
-    if lower_kills_upper:
-        chu = lower_kills_upper[0]
-        keti = "적극과(賊剋課 · 아래에서 위로 움직이는 변화)"
-    elif upper_kills_lower:
-        chu = upper_kills_lower[0]
-        keti = "원수과(元首課 · 위에서 아래로 순리대로 풀리는 흐름)"
-    else:
-        chu = k1_up
-        keti = "평화과(조용히 본래 흐름대로 이어지는 국면)"
-    zhong = heaven_on[chu]
-    mo = heaven_on[zhong]
+    chu, zhong, mo, keti_code, keti_desc = _resolve_liuren_sanchuan(
+        day_gan_idx, day_ji_idx, shift, heaven_on, gan_jigong, k1_up, k2_up, k3_up, k4_up
+    )
 
-    transmissions = [
-        {"stage": "초전 (시작·원인)", "ji": f"{JI[chu]}({JI_KR[chu]})", "general": general_on[chu][0], "grade": general_on[chu][1], "desc": general_on[chu][2]},
-        {"stage": "중전 (진행·과정)", "ji": f"{JI[zhong]}({JI_KR[zhong]})", "general": general_on[zhong][0], "grade": general_on[zhong][1], "desc": general_on[zhong][2]},
-        {"stage": "말전 (결말·결과)", "ji": f"{JI[mo]}({JI_KR[mo]})", "general": general_on[mo][0], "grade": general_on[mo][1], "desc": general_on[mo][2]},
-    ]
+    km1, km2 = _xunkong_branches(so24.day_idx)
+    kongwang_set = {km1, km2}
 
+    cat_key = category if category in _LIUREN_CATEGORY_YONG else "general"
+    cat_label, yong_liuqin_set, cat_yong_desc = _LIUREN_CATEGORY_YONG[cat_key]
+    valid_personal = personal_day_gan if (personal_day_gan in GAN) else None
+    personal_oh = _GAN_OH_NUM[GAN.index(valid_personal)] if valid_personal else day_gan_oh
+    personal_basis = (
+        f"내 사주 일간({valid_personal}) 기준 삼전 생극 대조 포함"
+        if valid_personal else
+        f"점시 일간({day_gan}) 기준 (내 사주 미연결)"
+    )
+
+    stage_defs = [
+        ("초전 (시작·원인)", chu),
+        ("중전 (진행·과정)", zhong),
+        ("말전 (결말·결과)", mo),
+    ]
+    transmissions = []
+    for stage_lbl, ji_val in stage_defs:
+        lq_name, lq_plain = _liuqin_of(day_gan_oh, ji_val)
+        is_kw = ji_val in kongwang_set
+        g_name, g_grade, g_desc = general_on[ji_val]
+        kw_note = " (공망이 걸려 일정이 지연되거나 조건이 바뀔 수 있어요)" if is_kw else ""
+        transmissions.append({
+            "stage": stage_lbl,
+            "ji_idx": ji_val,
+            "ji": f"{JI[ji_val]}({JI_KR[ji_val]})",
+            "liuqin": lq_name,
+            "liuqin_desc": lq_plain,
+            "is_kongwang": is_kw,
+            "general": g_name,
+            "grade": g_grade,
+            "desc": f"{lq_name}({lq_plain}) · {g_desc}{kw_note}",
+        })
+
+    yong_hits = [t["stage"].split(" ")[0] for t in transmissions if t["liuqin"] in yong_liuqin_set and not t["is_kongwang"]]
     good_cnt = sum(1 for t in transmissions if t["grade"] in ("대길", "길"))
-    verdict = (
-        "전반적으로 순조롭게 풀리는 길한 흐름이에요. 준비한 방향대로 자신 있게 추진해 보세요."
-        if good_cnt >= 2 else
-        "변수가 섞여 있어 속도를 조절하며 점검할수록 유리한 흐름이에요. 핵심 조건만 확인하면 안정적으로 넘길 수 있어요."
+    kw_cnt = sum(1 for t in transmissions if t["is_kongwang"])
+    mo_rel_text, _ = _oh_relation_text(personal_oh, _JI_OH_NUM[mo], f"말전({JI[mo]}·{transmissions[2]['liuqin']})")
+    health_note = " 건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요." if cat_key == "health" else ""
+    wealth_note = " 재물 흐름은 참고 지표이며, 실제 계약·투자 조건을 함께 살피세요." if cat_key == "wealth" else ""
+
+    if yong_hits and good_cnt >= 2 and kw_cnt == 0:
+        flow_tone = f"{cat_yong_desc} 기운이 {', '.join(yong_hits)}에 살아 있어 전반적으로 순조롭게 전개되는 흐름이에요."
+    elif kw_cnt > 0:
+        flow_tone = "삼전 중 공망이 포함되어 초반 예상과 다르게 일정·조건이 바뀔 여지가 있으니 여유를 두고 점검하세요."
+    else:
+        flow_tone = f"{cat_yong_desc} 관점에서 속도를 조절하며 핵심 조건을 차례로 확인하면 안정적으로 풀리는 흐름이에요."
+
+    basis_label = (
+        f"{y}-{mon:02d}-{d:02d} {h:02d}:{mi:02d} (한국 시간 KST · 30분 시보정) · "
+        f"월장가시({woljang_name}) · {'주귀인' if is_daytime else '야귀인'} · {keti_code}"
     )
 
     return {
-        "datetime": f"{y}-{mo:02d}-{d:02d} {h:02d}:{minute:02d}",
-        "question": question.strip() or "진행 중인 일의 성패와 흐름",
+        "method_id": "liuren-yuejiang-jiashi",
+        "basis_label": basis_label,
+        "datetime": f"{y}-{mon:02d}-{d:02d} {h:02d}:{mi:02d}",
+        "timezone": "Asia/Seoul",
+        "question": question.strip() or f"{cat_label} 사안의 전개와 결과",
+        "category": cat_key,
+        "category_label": cat_label,
+        "personal_connected": bool(valid_personal),
+        "personal_basis": personal_basis,
         "day_pillar": f"{day_gan}{day_ji}({GAN_KR[day_gan_idx]}{JI_KR[day_ji_idx]})",
         "hour_branch": f"{JI[hour_ji_idx]}({JI_KR[hour_ji_idx]})시",
         "woljang": woljang_name,
-        "keti": keti,
+        "kongwang": [JI[km1], JI[km2]],
+        "keti": keti_code,
+        "keti_desc": keti_desc,
         "lessons": lessons,
         "transmissions": transmissions,
-        "verdict": verdict,
+        "verdict": f"[{cat_label}] {keti_desc} {flow_tone} {mo_rel_text}{health_note}{wealth_note}",
+        "disclaimer": "전통 대육임 구종법 규칙에 따른 참고용 해석이에요. 중요한 결정은 실제 조건과 함께 살펴보세요.",
     }
 
 

@@ -1924,41 +1924,96 @@
     });
   });
 
+  // 기문·대육임 점시 입력 헬퍼 (한국 시간 기본값 + 사주 일간 자동 연결)
+  function getLocalDatetimeInputValue() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  }
+  function parseHoraryDateTime(inputEl) {
+    const val = inputEl?.value;
+    if (!val || !val.includes("T")) return {};
+    const [dPart, tPart] = val.split("T");
+    const [y, m, d] = dPart.split("-").map(Number);
+    const [h, mi] = tPart.split(":").map(Number);
+    if (!y || !m || !d || Number.isNaN(h) || Number.isNaN(mi)) return {};
+    return { year: y, month: m, day: d, hour: h, minute: mi };
+  }
+  function getPersonalDayGan(linkCheckboxEl) {
+    if (!linkCheckboxEl?.checked) return null;
+    const gan = currentManseryeokData?.pillars?.day?.gan;
+    return gan || null;
+  }
+  if ($("qimenDateTime") && !$("qimenDateTime").value) $("qimenDateTime").value = getLocalDatetimeInputValue();
+  if ($("liurenDateTime") && !$("liurenDateTime").value) $("liurenDateTime").value = getLocalDatetimeInputValue();
+  if ($("btnQimenNow")) $("btnQimenNow").addEventListener("click", () => { if ($("qimenDateTime")) $("qimenDateTime").value = getLocalDatetimeInputValue(); });
+  if ($("btnLiurenNow")) $("btnLiurenNow").addEventListener("click", () => { if ($("liurenDateTime")) $("liurenDateTime").value = getLocalDatetimeInputValue(); });
+
   // 3) 기문둔갑 9궁 포국
   if ($("btnRunQimen")) {
     $("btnRunQimen").addEventListener("click", async () => {
       const question = $("qimenQuestion")?.value.trim() || "";
+      const category = $("qimenCategory")?.value || "general";
+      const dtPayload = parseHoraryDateTime($("qimenDateTime"));
+      const personalDayGan = getPersonalDayGan($("qimenLinkSaju"));
       const box = $("qimenResultBox");
       if (!box) return;
       const flow = createCancellableWait();
-      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">현재 시각 9궁 기문 방위를 읽고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
+      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">선택하신 시각의 9궁 기문 방위와 용신을 읽고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
       try {
         const fetchPromise = fetch("/api/qimen", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question }),
+          body: JSON.stringify({ ...dtPayload, question, category, personal_day_gan: personalDayGan }),
         }).then((r) => r.json());
         const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)]);
+        const sp = d.self_palace || {};
+        const yp = d.yongshen_palace || {};
         box.innerHTML = `
-          <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem;">
-            <strong>${escapeHtml(d.datetime)}</strong> · <span class="badge">${escapeHtml(d.dun_label)}</span> · 직부 ${escapeHtml(d.zhifu)} / 직사 ${escapeHtml(d.zhishi)}
-            <div style="margin-top:6px; color:#0f172a; line-height:1.55;">${escapeHtml(d.overall_advice)}</div>
-            <div style="margin-top:6px; font-size:0.79rem; color:#15803d; font-weight:700;">길방: ${escapeHtml(d.good_directions.join(", "))}</div>
-            <div style="font-size:0.79rem; color:#b91c1c; font-weight:600;">주의 방위: ${escapeHtml(d.caution_directions.join(", "))}</div>
+          <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.83rem; margin-bottom:10px;">
+            <div style="font-size:0.75rem; color:#475569; margin-bottom:4px;"><strong>포국 기준:</strong> ${escapeHtml(d.basis_label || d.datetime)}</div>
+            <div style="font-size:0.76rem; color:#1d4ed8; font-weight:700; margin-bottom:6px;">
+              ${escapeHtml(d.personal_basis || "")} · 순공(${escapeHtml((d.xunkong || []).join("·"))}) · 마성(${escapeHtml(d.maxing || "-")})
+            </div>
+            <div style="margin-top:4px; color:#0f172a; line-height:1.6; font-weight:600;">${escapeHtml(d.overall_advice)}</div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-top:10px;">
+              <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:9px 11px;">
+                <div style="font-size:0.74rem; color:#475569; font-weight:700;">본인 궁 (${d.personal_connected ? "내 사주 연결됨" : "점시 일간 기준"})</div>
+                <div style="font-weight:800; color:#0f172a; margin-top:2px;">${escapeHtml(sp.name || "-")} · ${escapeHtml(sp.direction || "")} <span class="badge">${escapeHtml(sp.grade || "")}</span></div>
+                <div style="font-size:0.76rem; color:#475569; margin-top:2px;">${escapeHtml(sp.door || "")} · ${escapeHtml(sp.star || "")} · ${escapeHtml(sp.god || "")}</div>
+              </div>
+              <div style="background:#ffffff; border:1px solid #bfdbfe; border-radius:10px; padding:9px 11px;">
+                <div style="font-size:0.74rem; color:#1d4ed8; font-weight:700;">질문 용신 · ${escapeHtml(d.category_label || "일반")}</div>
+                <div style="font-weight:800; color:#0f172a; margin-top:2px;">${escapeHtml(yp.name || "-")} · ${escapeHtml(yp.direction || "")} <span class="badge">${escapeHtml(yp.grade || "")}</span></div>
+                <div style="font-size:0.76rem; color:#475569; margin-top:2px;">${escapeHtml(yp.door || "")} · ${escapeHtml(yp.star || "")} · ${escapeHtml(yp.god || "")}</div>
+              </div>
+            </div>
+            <div style="margin-top:8px; font-size:0.78rem; color:#15803d; font-weight:700;">길방: ${escapeHtml((d.good_directions || []).join(", ") || "중립 흐름")}</div>
+            <div style="font-size:0.78rem; color:#b91c1c; font-weight:600;">주의 방위: ${escapeHtml((d.caution_directions || []).join(", ") || "특이 주의 방위 없음")}</div>
           </div>
           <div class="qimen-grid anim-fade-up">
-            ${d.grid.map((cell) => {
+            ${(d.grid || []).map((cell) => {
               const cls = cell.palace === 5 ? "center" : (cell.grade === "대길" || cell.grade === "길") ? "good" : cell.grade === "주의" ? "caution" : "";
+              const tags = [
+                cell.palace === sp.palace ? "본인" : "",
+                cell.palace === yp.palace ? "용신" : "",
+                cell.is_xunkong ? "공망" : "",
+                cell.is_maxing ? "마성" : "",
+                cell.is_menpo ? "문박" : "",
+                cell.pattern ? cell.pattern.split("(")[0] : "",
+              ].filter(Boolean);
               return `
                 <div class="qimen-cell ${cls}">
                   <div class="qimen-head"><span>${escapeHtml(cell.direction)}</span><span>${escapeHtml(cell.grade)}</span></div>
                   <div><strong>${escapeHtml(cell.door)}</strong> · ${escapeHtml(cell.star)}</div>
                   <div style="color:#475569;">${escapeHtml(cell.god)} · 천${escapeHtml(cell.heaven_stem)}/지${escapeHtml(cell.earth_stem)}</div>
+                  ${tags.length ? `<div style="margin-top:3px; display:flex; gap:3px; flex-wrap:wrap;">${tags.map((t) => `<span class="badge" style="font-size:0.65rem; padding:1px 5px;">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
                   <div style="margin-top:4px; color:#1e293b;">${escapeHtml(cell.summary)}</div>
                 </div>
               `;
             }).join("")}
           </div>
+          <div style="font-size:0.75rem; color:var(--muted); margin-top:8px;">※ ${escapeHtml(d.disclaimer || "")}</div>
         `;
       } catch (err) {
         box.innerHTML = `<div class="notice-banner">기문둔갑 포국 오류: ${escapeHtml(err.message)}</div>`;
@@ -1966,40 +2021,50 @@
     });
   }
 
-  // 4) 대육임 사과·삼전 포국
+  // 4) 대육임 사과·삼전 포국 (구종법 전체)
   if ($("btnRunLiuren")) {
     $("btnRunLiuren").addEventListener("click", async () => {
       const question = $("liurenQuestion")?.value.trim() || "";
+      const category = $("liurenCategory")?.value || "general";
+      const dtPayload = parseHoraryDateTime($("liurenDateTime"));
+      const personalDayGan = getPersonalDayGan($("liurenLinkSaju"));
       const box = $("liurenResultBox");
       if (!box) return;
       const flow = createCancellableWait();
-      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">월장가시 사과·삼전의 흐름을 풀고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
+      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">월장가시 사과와 구종법 삼전의 흐름을 풀고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
       try {
         const fetchPromise = fetch("/api/liuren", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question }),
+          body: JSON.stringify({ ...dtPayload, question, category, personal_day_gan: personalDayGan }),
         }).then((r) => r.json());
         const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)]);
         box.innerHTML = `
-          <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem; margin-bottom:12px;">
-            <strong>${escapeHtml(d.datetime)}</strong> · 일진 ${escapeHtml(d.day_pillar)} · ${escapeHtml(d.hour_branch)} · 월장 ${escapeHtml(d.woljang)}<br/>
-            <span class="badge" style="margin-top:4px;">${escapeHtml(d.keti)}</span>
-            <div style="margin-top:8px; color:#0f172a; font-weight:600; line-height:1.55;">${escapeHtml(d.verdict)}</div>
+          <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.83rem; margin-bottom:12px;">
+            <div style="font-size:0.75rem; color:#475569; margin-bottom:4px;"><strong>포국 기준:</strong> ${escapeHtml(d.basis_label || d.datetime)}</div>
+            <div style="font-size:0.76rem; color:#1d4ed8; font-weight:700; margin-bottom:6px;">
+              ${escapeHtml(d.personal_basis || "")} · 일진 ${escapeHtml(d.day_pillar)} · ${escapeHtml(d.hour_branch)} · 공망(${escapeHtml((d.kongwang || []).join("·"))})
+            </div>
+            <span class="badge" style="margin-top:2px;">${escapeHtml(d.keti)}</span>
+            <div style="margin-top:8px; color:#0f172a; font-weight:600; line-height:1.6;">${escapeHtml(d.verdict)}</div>
           </div>
           <div style="font-size:0.84rem; font-weight:800; color:#1d4ed8; margin-bottom:6px;">삼전 (사건의 시작 → 진행 → 결말)</div>
           <div class="anim-fade-up" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:12px;">
-            ${d.transmissions.map((t) => `
+            ${(d.transmissions || []).map((t) => `
               <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; padding:12px;">
-                <div style="font-size:0.76rem; color:#475569; font-weight:700;">${escapeHtml(t.stage)}</div>
-                <div style="font-size:0.98rem; font-weight:800; color:#0f172a; margin:3px 0;">${escapeHtml(t.ji)} · ${escapeHtml(t.general)} <span class="badge">${escapeHtml(t.grade)}</span></div>
-                <div style="font-size:0.81rem; color:#1e293b; line-height:1.5;">${escapeHtml(t.desc)}</div>
+                <div style="font-size:0.76rem; color:#475569; font-weight:700;">${escapeHtml(t.stage)} · ${escapeHtml(t.liuqin || "")}</div>
+                <div style="font-size:0.98rem; font-weight:800; color:#0f172a; margin:3px 0;">
+                  ${escapeHtml(t.ji)} · ${escapeHtml(t.general)}
+                  <span class="badge">${escapeHtml(t.grade)}</span>
+                  ${t.is_kongwang ? `<span class="badge" style="background:#fef2f2; color:#b91c1c; border-color:#fecaca;">공망</span>` : ""}
+                </div>
+                <div style="font-size:0.81rem; color:#1e293b; line-height:1.55;">${escapeHtml(t.desc)}</div>
               </div>
             `).join("")}
           </div>
           <div style="font-size:0.84rem; font-weight:800; color:#1e293b; margin-bottom:6px;">사과 (나와 상대의 입장)</div>
           <div class="anim-fade-up" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
-            ${d.lessons.map((l) => `
+            ${(d.lessons || []).map((l) => `
               <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 11px; font-size:0.8rem;">
                 <div style="color:#475569; font-weight:700;">${escapeHtml(l.name)}</div>
                 <div style="font-weight:800; color:#0f172a; margin-top:2px;">상 ${escapeHtml(l.top)} / 하 ${escapeHtml(l.bottom)}</div>
@@ -2007,6 +2072,7 @@
               </div>
             `).join("")}
           </div>
+          <div style="font-size:0.75rem; color:var(--muted); margin-top:8px;">※ ${escapeHtml(d.disclaimer || "")}</div>
         `;
       } catch (err) {
         box.innerHTML = `<div class="notice-banner">대육임 포국 오류: ${escapeHtml(err.message)}</div>`;
