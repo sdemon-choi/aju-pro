@@ -984,6 +984,31 @@
     return `📌 ${tag}`;
   }
 
+  const KR_FIXED_HOLIDAYS = {
+    "01-01": "신정", "03-01": "삼일절", "05-05": "어린이날", "06-06": "현충일",
+    "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "성탄절",
+  };
+  const KR_VARIABLE_HOLIDAYS = {
+    // 2025
+    "2025-01-28": "설날연휴", "2025-01-29": "설날", "2025-01-30": "설날연휴",
+    "2025-03-03": "대체공휴일", "2025-05-06": "대체공휴일",
+    "2025-10-05": "추석연휴", "2025-10-06": "추석", "2025-10-07": "추석연휴", "2025-10-08": "대체공휴일",
+    // 2026
+    "2026-02-16": "설날연휴", "2026-02-17": "설날", "2026-02-18": "설날연휴",
+    "2026-03-02": "대체공휴일", "2026-05-24": "부처님오신날", "2026-05-25": "대체공휴일",
+    "2026-08-17": "대체공휴일", "2026-09-24": "추석연휴", "2026-09-25": "추석", "2026-09-26": "추석연휴",
+    "2026-10-05": "대체공휴일",
+    // 2027
+    "2027-02-06": "설날연휴", "2027-02-07": "설날", "2027-02-08": "설날연휴", "2027-02-09": "대체공휴일",
+    "2027-05-13": "부처님오신날", "2027-08-16": "대체공휴일",
+    "2027-09-14": "추석연휴", "2027-09-15": "추석", "2027-09-16": "추석연휴",
+    "2027-10-04": "대체공휴일", "2027-10-11": "대체공휴일", "2027-12-27": "대체공휴일",
+  };
+  function getKoreanHolidayName(dateStr) {
+    if (!dateStr || dateStr.length < 10) return "";
+    return KR_VARIABLE_HOLIDAYS[dateStr] || KR_FIXED_HOLIDAYS[dateStr.slice(5)] || "";
+  }
+
   function renderFortuneCalendar(cal) {
     const grid = $("fortuneCalendarGrid");
     if (!grid || !cal) return;
@@ -1002,10 +1027,14 @@
       const scCls = dayObj.grade === "좋음" ? "cal-score-good" : dayObj.grade === "차분" ? "cal-score-low" : "cal-score-mid";
       const isSelected = currentSelectedCalDate === dayObj.date;
       const w = getCalendarWeatherIcon(dayObj.score, cal.month);
+      const holidayName = getKoreanHolidayName(dayObj.date);
+      const isSun = dayObj.weekday === "일";
+      const isSat = dayObj.weekday === "토";
+      const dayColor = (isSun || holidayName) ? "#dc2626" : (isSat ? "#2563eb" : "#0f172a");
       return `
-        <button type="button" class="cal-cell ${dayObj.is_today ? "today" : ""} ${isSelected ? "active" : ""}" data-date="${escapeHtml(dayObj.date)}" title="${escapeHtml(dayObj.date)} · ${w.label} (${dayObj.score}점)">
+        <button type="button" class="cal-cell ${dayObj.is_today ? "today" : ""} ${isSelected ? "active" : ""}" data-date="${escapeHtml(dayObj.date)}" title="${escapeHtml(dayObj.date)}${holidayName ? ` (${holidayName})` : ""} · ${w.label} (${dayObj.score}점)">
           <div class="cal-day-row">
-            <span>${dayObj.day}</span>
+            <span style="color:${dayColor};">${dayObj.day}${holidayName ? `<span style="font-size:0.62rem; font-weight:700; margin-left:3px;">${escapeHtml(holidayName)}</span>` : ""}</span>
             <span class="${scCls}">${w.icon} ${dayObj.score}점</span>
           </div>
           ${(dayObj.tags || []).map((t) => `<span class="cal-tag">${escapeHtml(formatCalendarTagWithIcon(t))}</span>`).join("")}
