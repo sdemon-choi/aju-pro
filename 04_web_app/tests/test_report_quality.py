@@ -131,3 +131,23 @@ def test_empty_gender_blocks_both_gender_keywords() -> None:
     out = app_main._filter_gender_sentences(sample, "")
     assert "자궁" not in out and "부인과" not in out and "전립선" not in out
     assert "기본 체력은 양호합니다." in out
+
+
+def test_tarot_and_iching_interactive_payloads() -> None:
+    from divination_engine import cast_iching, draw_tarot
+
+    # 타로: 3카드 선택 인덱스 및 질문 반영 확인 (샘플 5건)
+    for i, q in enumerate(["이직운", "재물 흐름", "연애 관계", "건강 관리", "올해 핵심"]):
+        res = draw_tarot(spread="three", question=q, selected_indices=[1, 5, 10])
+        assert len(res["cards"]) == 3
+        assert [c["chosen_slot"] for c in res["cards"]] == [2, 6, 11]
+        assert q in res["summary"]
+        assert q in res["cards"][0]["meaning"]
+
+    # 주역: 사용자가 던진 6효(lines_val)와 서버 본괘·변효·지괘 일치 확인
+    # [9, 7, 7, 7, 7, 7] -> 본괘 111111(중천건), 1효 변효 -> 지괘 011111(천택리)
+    ic = cast_iching(method="coin", question="계약 성사", lines_val=[9, 7, 7, 7, 7, 7])
+    assert ic["original"]["name"] == "중천건"
+    assert ic["moving_lines"] == [1]
+    assert ic["changed"] is not None and ic["changed"]["name"] == "천택리"
+    assert "효(爻)" in ic["term_guide"]

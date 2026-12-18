@@ -4531,11 +4531,13 @@ async def api_auspicious_dates(req: AuspiciousRequest) -> dict[str, Any]:
 class TarotRequest(BaseModel):
     spread: Literal["one", "three", "love"] = Field(default="one")
     question: str = Field(default="", max_length=200)
+    selected_indices: list[int] | None = Field(default=None, max_length=10)
 
 
 class IchingRequest(BaseModel):
     method: Literal["coin", "random", "time"] = Field(default="coin")
     question: str = Field(default="", max_length=200)
+    lines_val: list[int] | None = Field(default=None, min_length=6, max_length=6)
 
 
 class HoraryRequest(BaseModel):
@@ -4555,13 +4557,13 @@ class PsychScoreRequest(BaseModel):
 @app.post("/api/tarot")
 async def api_tarot(req: TarotRequest) -> dict[str, Any]:
     from divination_engine import draw_tarot
-    return draw_tarot(spread=req.spread, question=req.question)
+    return draw_tarot(spread=req.spread, question=req.question, selected_indices=req.selected_indices)
 
 
 @app.post("/api/iching")
 async def api_iching(req: IchingRequest) -> dict[str, Any]:
     from divination_engine import cast_iching
-    return cast_iching(method=req.method, question=req.question)
+    return cast_iching(method=req.method, question=req.question, lines_val=req.lines_val)
 
 
 @app.post("/api/qimen")

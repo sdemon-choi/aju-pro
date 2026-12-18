@@ -116,7 +116,11 @@ TAROT_MAJOR_22: list[dict[str, Any]] = [
 ]
 
 
-def draw_tarot(spread: str = "one", question: str = "") -> dict[str, Any]:
+def draw_tarot(
+    spread: str = "one",
+    question: str = "",
+    selected_indices: list[int] | None = None,
+) -> dict[str, Any]:
     """타로 카드 뽑기 (one: 오늘의 1장, three: 과거·현재·미래, love: 연애·관계 3장)."""
     spread_defs = {
         "one": ("오늘의 원카드", ["오늘의 핵심 메시지"]),
@@ -124,12 +128,17 @@ def draw_tarot(spread: str = "one", question: str = "") -> dict[str, Any]:
         "love": ("연애 · 관계 3카드", ["나의 마음", "상대의 마음", "관계의 흐름"]),
     }
     spread_title, positions = spread_defs.get(spread, spread_defs["one"])
+    clean_q = question.strip()
     picked = random.sample(TAROT_MAJOR_22, len(positions))
     cards_out = []
-    for pos, card in zip(positions, picked):
+    for i, (pos, card) in enumerate(zip(positions, picked)):
         is_reversed = random.random() < 0.32
+        chosen_slot = (selected_indices[i] + 1) if (selected_indices and i < len(selected_indices)) else (i + 1)
+        meaning_base = card["rev"] if is_reversed else card["up"]
+        q_link = f"'{clean_q}'에 대한 흐름으로 보면, {meaning_base}" if clean_q else meaning_base
         cards_out.append({
             "position": pos,
+            "chosen_slot": chosen_slot,
             "id": card["id"],
             "num": card["num"],
             "name": card["name"],
@@ -138,19 +147,20 @@ def draw_tarot(spread: str = "one", question: str = "") -> dict[str, Any]:
             "orientation": "역방향" if is_reversed else "정방향",
             "is_reversed": is_reversed,
             "keywords": card["keywords"],
-            "meaning": card["rev"] if is_reversed else card["up"],
+            "meaning": q_link,
             "advice": card["advice"],
         })
 
     card_labels = ", ".join(f"{c['name']}({c['orientation']})" for c in cards_out)
+    q_prefix = f"질문하신 '{clean_q}'에 대해 " if clean_q else ""
     summary = (
-        f"뽑으신 카드는 {card_labels}입니다. "
-        f"지금 흐름의 핵심은 '{cards_out[-1]['keywords'][0]}'이며, {cards_out[-1]['advice']}"
+        f"{q_prefix}직접 선택하신 카드는 {card_labels}입니다. "
+        f"지금 흐름의 핵심 키워드는 '{cards_out[-1]['keywords'][0]}'이며, {cards_out[-1]['advice']}"
     )
     return {
         "spread": spread,
         "spread_title": spread_title,
-        "question": question.strip() or "지금 나에게 가장 필요한 조언",
+        "question": clean_q or "지금 나에게 가장 필요한 조언",
         "cards": cards_out,
         "summary": summary,
     }
@@ -239,11 +249,17 @@ ICHING_64: dict[str, tuple[int, str, str, str, str, str]] = {
 }
 
 
-def cast_iching(method: str = "coin", question: str = "") -> dict[str, Any]:
-    """주역 64괘 점치기 (coin: 동전 6회, random: 원클릭, time: 현재 시각점)."""
+def cast_iching(
+    method: str = "coin",
+    question: str = "",
+    lines_val: list[int] | None = None,
+) -> dict[str, Any]:
+    """주역 64괘 점치기 (coin: 사용자 직접 동전 6회 또는 자동, random: 원클릭, time: 현재 시각점)."""
     now = datetime.datetime.now()
-    lines_val: list[int] = []  # 6(노음 변효), 7(소양), 8(소음), 9(노양 변효)
-    if method == "time":
+    final_lines: list[int] = []  # 6(노음 변효), 7(소양), 8(소음), 9(노양 변효)
+    if lines_val and len(lines_val) == 6 and all(v in (6, 7, 8, 9) for v in lines_val):
+        final_lines = list(lines_val)
+    elif method == "time":
         lower_idx = (now.year + now.month + now.day) % 8
         upper_idx = (now.year + now.month + now.day + now.hour) % 8
         moving_pos = (now.year + now.month + now.day + now.hour + now.minute) % 6  # 0..5
@@ -251,21 +267,20 @@ def cast_iching(method: str = "coin", question: str = "") -> dict[str, Any]:
         bits = tri_keys[lower_idx] + tri_keys[upper_idx]
         for i, b in enumerate(bits):
             if i == moving_pos:
-                lines_val.append(9 if b == "1" else 6)
+                final_lines.append(9 if b == "1" else 6)
             else:
-                lines_val.append(7 if b == "1" else 8)
+                final_lines.append(7 if b == "1" else 8)
     else:
         for _ in range(6):
-            # 동전 3개 (앞=3, 뒤=2) 합계 6/7/8/9
             s = sum(random.choice((2, 3)) for _ in range(3))
-            lines_val.append(s)
+            final_lines.append(s)
 
-    orig_bits = "".join("1" if v in (7, 9) else "0" for v in lines_val)
+    orig_bits = "".join("1" if v in (7, 9) else "0" for v in final_lines)
     changed_bits = "".join(
         ("0" if v == 9 else "1" if v == 6 else ("1" if v == 7 else "0"))
-        for v in lines_val
+        for v in final_lines
     )
-    moving_lines = [i + 1 for i, v in enumerate(lines_val) if v in (6, 9)]
+    moving_lines = [i + 1 for i, v in enumerate(final_lines) if v in (6, 9)]
 
     num, name, hanja, grade, meaning, advice = ICHING_64[orig_bits]
     c_num, c_name, c_hanja, c_grade, c_meaning, c_advice = ICHING_64[changed_bits]
@@ -275,7 +290,9 @@ def cast_iching(method: str = "coin", question: str = "") -> dict[str, Any]:
 
     return {
         "method": method,
+        "method_note": "지금 이 순간의 기운으로 뽑았습니다." if method == "time" else "직접 던진 엽전 6회의 결과로 완성된 괘입니다.",
         "question": question.strip() or "지금 궁금한 일의 흐름과 해법",
+        "term_guide": "효(爻)는 아래(1효)부터 위(6효)로 쌓이는 6개의 선이며, 하괘(아래 3효)는 내면·기반, 상괘(위 3효)는 바깥 환경·결과를 뜻해요. 변효(노양·노음)는 상황이 바뀌어 지괘로 이어지는 전환점이에요.",
         "lines": [
             {
                 "pos": i + 1,
@@ -284,7 +301,7 @@ def cast_iching(method: str = "coin", question: str = "") -> dict[str, Any]:
                 "is_moving": v in (6, 9),
                 "label": f"{i+1}효 ({'양효·변효' if v == 9 else '음효·변효' if v == 6 else '양효' if v == 7 else '음효'})",
             }
-            for i, v in enumerate(lines_val)
+            for i, v in enumerate(final_lines)
         ],
         "original": {
             "number": num,
@@ -297,6 +314,11 @@ def cast_iching(method: str = "coin", question: str = "") -> dict[str, Any]:
             "advice": advice,
         },
         "moving_lines": moving_lines,
+        "moving_note": (
+            f"{', '.join(f'{m}효' for m in moving_lines)}에서 기운이 움직여 현재의 '{name}' 흐름이 점차 '{c_name}' 방향으로 전환되는 모습이에요."
+            if moving_lines else
+            "변효가 없어 현재 본괘의 흐름이 큰 흔들림 없이 차분히 유지되는 모습이에요."
+        ),
         "changed": {
             "number": c_num,
             "name": c_name,
@@ -805,7 +827,8 @@ def score_psych_test(test_id: str, answers: list[str]) -> dict[str, Any]:
     for a in answers:
         counts[a] = counts.get(a, 0) + 1
     top_key = max(counts.items(), key=lambda x: x[1])[0] if counts else next(iter(test["results"].keys()))
-    res = test["results"].get(top_key) or next(iter(test["results"].values()))
+    res = dict(test["results"].get(top_key) or next(iter(test["results"].values())))
+    res["soft_headline"] = f"{res['name']} 기질이 가장 뚜렷하게 나타나는 편이에요."
     total = max(1, len(answers))
     breakdown = [
         {"key": k, "name": test["results"][k]["name"], "percent": round(counts.get(k, 0) * 100 / total)}
