@@ -230,7 +230,8 @@
     .saeun-sub { font-size: 0.65rem; color: var(--muted); line-height: 1.25; margin-top: 2px; }
     .saeun-detail-panel { margin-top: 12px; padding: 14px 16px; border-radius: 12px; background: #f8fafd; border: 1px solid #d7e2f2; }
     .saeun-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
-    .saeun-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+    .saeun-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 720px) { .saeun-detail-grid { grid-template-columns: 1fr; } }
     .saeun-detail-box { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 10px 12px; font-size: 0.81rem; }
     .saeun-detail-box h4 { margin: 0 0 6px; font-size: 0.8rem; color: var(--primary); }
     .saeun-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #edf2f7; }
@@ -998,15 +999,6 @@
                 </div>
               </details>
             </div>
-            <details class="expert-details" style="margin-top:12px;">
-              <summary style="padding:10px 14px; font-size:0.84rem;">
-                <span>참고한 명리 핵심 항목 보기 (전문가용)</span>
-                <span style="font-size:0.74rem; color:#475569;">▾</span>
-              </summary>
-              <div class="expert-details-body" style="padding:10px;">
-                <div id="matchedCardBadges" class="badge-list"></div>
-              </div>
-            </details>
           </div>
         </details>
       </section>
@@ -1429,6 +1421,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261219c"></script>
+  <script src="/app.js?v=20261219d"></script>
 </body>
 </html>

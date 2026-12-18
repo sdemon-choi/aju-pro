@@ -725,7 +725,7 @@
     $("luckyGrid").classList.add("hidden");
     $("tabBar").classList.add("hidden");
     $("interpretGrid").innerHTML = "";
-    $("matchedCardBadges").innerHTML = "";
+    if ($("matchedCardBadges")) $("matchedCardBadges").innerHTML = "";
     $("interpretModelBadge").textContent = currentTone === "expert" ? "정통 명리 전문가 모드 생성 중..." : "10대 심층 리포트 생성 중...";
     $("btnReinterpret").disabled = true;
 
