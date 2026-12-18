@@ -941,31 +941,31 @@
       <!-- 태어난 시간 찾기 인터랙티브 카드 (BIRTH-TIME-FINDER-SPEC.md) -->
       <section id="birthTimeFinderCard" class="card hidden" aria-live="polite"></section>
 
-      <!-- 기본 사주 원국 (화면 상단 항상 표시) + 만세력 상세 보기 (신살·대운·세운 기본 접힘) -->
+      <!-- 기본 사주 원국표 (화면 상단 항상 표시) + 상세 보기 (기본정보·오행·신살·대운·세운 기본 접힘) -->
       <section id="manseryeokSection" class="card hidden" style="margin-bottom:18px;">
         <div class="card-title">
-          <span>기본 사주 원국 (사주팔자 · 오행 분포)</span>
-          <span class="badge">년주 · 월주 · 일주 · 시주</span>
+          <span>기본 사주 원국</span>
+          <span class="badge">시주 · 일주 · 월주 · 년주</span>
         </div>
         <span id="elapsedBadge" class="hidden"></span>
-        <div id="infoStrip" class="info-strip"></div>
         <div class="pillars-table-wrap">
           <table class="pillars-table">
             <thead><tr><th>구분</th><th>시주 (時柱)</th><th>일주 (日柱)</th><th>월주 (月柱)</th><th>년주 (年柱)</th></tr></thead>
             <tbody id="pillarsBody"></tbody>
           </table>
         </div>
-        <div class="sub-block" style="margin-top:12px;">
-          <div class="card-title" style="margin-bottom:8px; font-size:0.94rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
-          <div id="ohengBars" class="oheng-bars"></div>
-        </div>
 
         <details id="expertManseryeokDetails" class="expert-details" style="margin-top:14px;">
           <summary>
-            <span>상세 보기 (신살 · 길신 · 10년 대운 · 80년 세운표 · 전문가 정보)</span>
+            <span>상세 보기 (기본 정보 · 오행 분포 · 신살 · 10년 대운 · 80년 세운표)</span>
             <span style="font-size:0.78rem; color:#475569; font-weight:600;">눌러서 펼치기 ▾</span>
           </summary>
           <div class="expert-details-body">
+            <div id="infoStrip" class="info-strip"></div>
+            <div class="sub-block" style="margin-top:8px;">
+              <div class="card-title" style="margin-bottom:8px; font-size:0.94rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
+              <div id="ohengBars" class="oheng-bars"></div>
+            </div>
             <div id="extraBar" class="extra-bar"></div>
             <div id="astroGrid" class="astro-grid"></div>
             <div class="sub-block">
