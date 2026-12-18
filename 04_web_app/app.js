@@ -966,13 +966,34 @@
     animateCountUp($("todayScoreCount"), Number(item.overall_score || 0), "점", 1100);
   }
 
+  function getCalendarWeatherIcon(score, month) {
+    const s = Number(score) || 0;
+    const isWinter = month === 12 || month === 1 || month === 2;
+    if (s >= 82) return { icon: "☀️", label: "맑음(좋은 흐름)" };
+    if (s >= 70) return { icon: "⛅", label: "구름 조금(무난한 흐름)" };
+    if (s >= 60) return { icon: "☁️", label: "흐림(차분한 흐름)" };
+    return isWinter
+      ? { icon: "❄️", label: "눈(휴식·점검 권장)" }
+      : { icon: "🌧️", label: "비(휴식·점검 권장)" };
+  }
+
+  function formatCalendarTagWithIcon(tag) {
+    if (tag.includes("이사")) return `🚚 ${tag}`;
+    if (tag.includes("이발")) return `✂️ ${tag}`;
+    if (tag.includes("미팅")) return `🤝 ${tag}`;
+    return `📌 ${tag}`;
+  }
+
   function renderFortuneCalendar(cal) {
     const grid = $("fortuneCalendarGrid");
     if (!grid || !cal) return;
     currentCalYear = cal.year;
     currentCalMonth = cal.month;
     if ($("calMonthLabel")) $("calMonthLabel").textContent = `${cal.year}년 ${cal.month}월`;
-    if ($("calGuideText") && cal.guide_text) $("calGuideText").textContent = cal.guide_text;
+    const isWinter = cal.month === 12 || cal.month === 1 || cal.month === 2;
+    if ($("calGuideText")) {
+      $("calGuideText").innerHTML = `${escapeHtml(cal.guide_text || "날짜를 눌러 그날의 운세를 확인해 보세요.")}<br/><span style="font-size:0.76rem; color:#64748b;">☀️ 82점+ · ⛅ 70점+ · ☁️ 60점+ · ${isWinter ? "❄️" : "🌧️"} 60점 미만 &nbsp;|&nbsp; 🚚 이사 무난 · ✂️ 이발 무난 · 🤝 미팅 무난</span>`;
+    }
 
     const dows = ["일", "월", "화", "수", "목", "금", "토"];
     const dowHtml = dows.map((d, i) => `<div class="cal-dow" style="${i === 0 ? "color:#dc2626;" : i === 6 ? "color:#2563eb;" : ""}">${d}</div>`).join("");
@@ -980,13 +1001,14 @@
     const daysHtml = (cal.days || []).map((dayObj) => {
       const scCls = dayObj.grade === "좋음" ? "cal-score-good" : dayObj.grade === "차분" ? "cal-score-low" : "cal-score-mid";
       const isSelected = currentSelectedCalDate === dayObj.date;
+      const w = getCalendarWeatherIcon(dayObj.score, cal.month);
       return `
-        <button type="button" class="cal-cell ${dayObj.is_today ? "today" : ""} ${isSelected ? "active" : ""}" data-date="${escapeHtml(dayObj.date)}">
+        <button type="button" class="cal-cell ${dayObj.is_today ? "today" : ""} ${isSelected ? "active" : ""}" data-date="${escapeHtml(dayObj.date)}" title="${escapeHtml(dayObj.date)} · ${w.label} (${dayObj.score}점)">
           <div class="cal-day-row">
             <span>${dayObj.day}</span>
-            <span class="${scCls}">${dayObj.score}점</span>
+            <span class="${scCls}">${w.icon} ${dayObj.score}점</span>
           </div>
-          ${(dayObj.tags || []).map((t) => `<span class="cal-tag">${escapeHtml(t)}</span>`).join("")}
+          ${(dayObj.tags || []).map((t) => `<span class="cal-tag">${escapeHtml(formatCalendarTagWithIcon(t))}</span>`).join("")}
         </button>
       `;
     }).join("");
