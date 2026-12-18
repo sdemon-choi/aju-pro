@@ -869,8 +869,197 @@
   }
 
   // -------------------------------------------------------------------------
-  // Today + 12-Month Chart + Daeun Timeline
+  // Today + Period Fortunes (일운/주간운/달운) + Fortune Calendar + 12-Month Chart
   // -------------------------------------------------------------------------
+  let currentPeriodData = null;
+  let currentActivePeriod = "daily";
+  let currentFourLayersHtml = "";
+  let currentCalYear = new Date().getFullYear();
+  let currentCalMonth = new Date().getMonth() + 1;
+  let currentSelectedCalDate = "";
+
+  function renderActivePeriodFortune() {
+    if (!currentPeriodData || !$("todayFortuneBox")) return;
+    const item = currentPeriodData[currentActivePeriod] || currentPeriodData.daily;
+    if (!item) return;
+
+    const isDaily = currentActivePeriod === "daily";
+    const cats = item.category_details || [];
+    const luckyNums = (item.lucky_numbers || []).join(", ");
+    const colorHex = item.lucky_color_hex || "#334155";
+    const diff = Number(item.score_diff ?? 0);
+    const diffBadgeText = item.yesterday_compare || "";
+    const auspTags = item.daily_auspicious_tags || [];
+
+    const headerEyebrow = isDaily
+      ? `${escapeHtml(item.date)} · 선택일 일운`
+      : escapeHtml(item.period_label || "기간별 운세");
+    const headerTitle = isDaily
+      ? `${escapeHtml(item.iljin?.ganji || "")}(${escapeHtml(item.iljin?.ganji_kr || "")})일 · ${escapeHtml(item.sipsung || "")}의 날`
+      : escapeHtml(item.period_label || "기간별 운세");
+
+    if (isDaily && item.iljin) {
+      $("todayDateBadge").textContent = `${item.date} · 일진 ${item.iljin.ganji}(${item.iljin.ganji_kr}) · 100점 만점에 ${item.overall_score}점`;
+    } else {
+      $("todayDateBadge").textContent = `${item.period_label || ""} · 100점 만점에 ${item.overall_score}점`;
+    }
+
+    $("todayFortuneBox").innerHTML = `
+      ${isDaily ? currentFourLayersHtml : ""}
+      <div class="persona-hero anim-fade-up" style="padding:20px 22px; margin-bottom:14px;">
+        <div class="today-hero-top">
+          <div>
+            <div class="persona-eyebrow">${headerEyebrow}</div>
+            <div class="today-iljin-big">${headerTitle}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.74rem; color:#c7d2fe; font-weight:700;">100점 만점 기준</div>
+            <div class="today-score-big"><span id="todayScoreCount">0점</span></div>
+          </div>
+        </div>
+        <div class="today-gauge-track">
+          <div class="today-gauge-fill anim-bar-grow" style="width:${Number(item.overall_score || 0)}%;"></div>
+        </div>
+        ${isDaily && diffBadgeText ? `<div class="today-delta-pill">${diff > 0 ? "▲" : diff < 0 ? "▼" : "•"} ${escapeHtml(diffBadgeText)}</div>` : ""}
+        <p class="persona-sub" style="margin-bottom:8px;">${escapeHtml(item.summary || "")}</p>
+        ${auspTags.length ? `<div class="persona-keywords">${auspTags.map((t) => `<span class="persona-kw">📌 ${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+      </div>
+
+      <div style="font-size:0.86rem; font-weight:800; color:#0f172a; margin-bottom:6px;">분야별 운세 차트 &amp; 짧은 풀이 (100점 만점)</div>
+      <div class="period-cat-grid">
+        ${cats.map((c, idx) => `
+          <div class="period-cat-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 60}ms;">
+            <div class="score-head">
+              <span class="score-label">${escapeHtml(c.label)}</span>
+              <span class="score-val">${escapeHtml(c.score_text || `100점 만점에 ${c.score}점`)}</span>
+            </div>
+            <div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${Number(c.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 60}ms;"></div></div>
+            <div class="period-cat-reading">${escapeHtml(c.reading || "")}</div>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="lucky-grid" style="margin-top:10px;">
+        ${isDaily ? `
+          <div class="lucky-card anim-fade-up">
+            <div class="lucky-icon-head"><span class="lucky-icon-emoji">⏰</span><span>오늘의 길시 (추천 시간)</span></div>
+            <div style="font-weight:700; color:#0f172a;">${escapeHtml(item.lucky_time || "-")}</div>
+          </div>
+          <div class="lucky-card anim-fade-up">
+            <div class="lucky-icon-head"><span class="lucky-icon-emoji">🎨</span><span>행운 컬러</span></div>
+            <div style="font-weight:700; color:#0f172a;"><span class="color-swatch" style="background:${escapeHtml(colorHex)};"></span>${escapeHtml(item.lucky_color || "-")}</div>
+          </div>
+        ` : ""}
+        <div class="lucky-card anim-fade-up">
+          <div class="lucky-icon-head"><span class="lucky-icon-emoji">🔢</span><span>행운 숫자</span></div>
+          <div style="font-weight:800; color:#1d4ed8;">${escapeHtml(luckyNums || "3, 8")}</div>
+        </div>
+        <div class="lucky-card anim-fade-up">
+          <div class="lucky-icon-head"><span class="lucky-icon-emoji">⚠</span><span>주의할 점</span></div>
+          <div style="font-size:0.82rem; color:#334155; line-height:1.5;">${escapeHtml(item.caution_tip || "")}</div>
+        </div>
+      </div>
+      <div class="action-tip-box" style="margin-top:10px;">
+        <strong>실천 팁:</strong> ${escapeHtml(item.action_tip || item.lucky_action || "")}
+      </div>
+    `;
+    animateCountUp($("todayScoreCount"), Number(item.overall_score || 0), "점", 1100);
+  }
+
+  function renderFortuneCalendar(cal) {
+    const grid = $("fortuneCalendarGrid");
+    if (!grid || !cal) return;
+    currentCalYear = cal.year;
+    currentCalMonth = cal.month;
+    if ($("calMonthLabel")) $("calMonthLabel").textContent = `${cal.year}년 ${cal.month}월`;
+    if ($("calGuideText") && cal.guide_text) $("calGuideText").textContent = cal.guide_text;
+
+    const dows = ["일", "월", "화", "수", "목", "금", "토"];
+    const dowHtml = dows.map((d, i) => `<div class="cal-dow" style="${i === 0 ? "color:#dc2626;" : i === 6 ? "color:#2563eb;" : ""}">${d}</div>`).join("");
+    const blanks = Array.from({ length: cal.start_offset_sun || 0 }, () => `<div class="cal-cell empty"></div>`).join("");
+    const daysHtml = (cal.days || []).map((dayObj) => {
+      const scCls = dayObj.grade === "좋음" ? "cal-score-good" : dayObj.grade === "차분" ? "cal-score-low" : "cal-score-mid";
+      const isSelected = currentSelectedCalDate === dayObj.date;
+      return `
+        <button type="button" class="cal-cell ${dayObj.is_today ? "today" : ""} ${isSelected ? "active" : ""}" data-date="${escapeHtml(dayObj.date)}">
+          <div class="cal-day-row">
+            <span>${dayObj.day}</span>
+            <span class="${scCls}">${dayObj.score}점</span>
+          </div>
+          ${(dayObj.tags || []).map((t) => `<span class="cal-tag">${escapeHtml(t)}</span>`).join("")}
+        </button>
+      `;
+    }).join("");
+    grid.innerHTML = dowHtml + blanks + daysHtml;
+
+    grid.querySelectorAll(".cal-cell[data-date]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!currentManseryeokData) return;
+        const pickedDate = btn.dataset.date;
+        currentSelectedCalDate = pickedDate;
+        grid.querySelectorAll(".cal-cell").forEach((c) => c.classList.toggle("active", c.dataset.date === pickedDate));
+        try {
+          const res = await fetch("/api/daily-fortune", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ saju_data: currentManseryeokData, date: pickedDate }),
+          });
+          if (!res.ok) return;
+          const dayFortune = await res.json();
+          if (!currentPeriodData) currentPeriodData = {};
+          currentPeriodData.daily = dayFortune;
+          currentActivePeriod = "daily";
+          if ($("periodTabBar")) {
+            $("periodTabBar").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.period === "daily"));
+          }
+          renderActivePeriodFortune();
+          $("todayFortuneBox").scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        } catch (err) {
+          showToast(`선택일 운세 조회 오류: ${err.message}`);
+        }
+      });
+    });
+  }
+
+  async function loadFortuneCalendarMonth(y, m) {
+    if (!currentManseryeokData) return;
+    try {
+      const res = await fetch("/api/fortune-calendar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ saju_data: currentManseryeokData, year: y, month: m }),
+      });
+      if (!res.ok) return;
+      renderFortuneCalendar(await res.json());
+    } catch (err) {
+      showToast(`달력 이동 오류: ${err.message}`);
+    }
+  }
+
+  if ($("periodTabBar")) {
+    $("periodTabBar").addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill-btn");
+      if (!btn || !btn.dataset.period) return;
+      currentActivePeriod = btn.dataset.period;
+      $("periodTabBar").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      renderActivePeriodFortune();
+    });
+  }
+  if ($("btnCalPrev")) {
+    $("btnCalPrev").addEventListener("click", () => {
+      let y = currentCalYear, m = currentCalMonth - 1;
+      if (m < 1) { m = 12; y -= 1; }
+      loadFortuneCalendarMonth(y, m);
+    });
+  }
+  if ($("btnCalNext")) {
+    $("btnCalNext").addEventListener("click", () => {
+      let y = currentCalYear, m = currentCalMonth + 1;
+      if (m > 12) { m = 1; y += 1; }
+      loadFortuneCalendarMonth(y, m);
+    });
+  }
+
   async function loadTodayAndMonthly(sajuData, year = null) {
     const flow = createCancellableWait();
     if (year !== null && $("monthlyChart")) {
@@ -902,7 +1091,7 @@
       { title: "이번달 월운", item: fl.current_wolun, sub: fl.current_wolun ? `${fl.current_wolun.month}월` : "-" },
       { title: "오늘 일운 (일진)", item: fl.current_ilun, sub: fl.current_ilun ? fl.current_ilun.date : "-" },
     ];
-    const fourLayersHtml = `
+    currentFourLayersHtml = `
       <div class="lucky-grid" style="margin-bottom:14px;">
         ${layerDefs.map((ld) => {
           const it = ld.item;
@@ -922,56 +1111,10 @@
       </div>
     `;
 
-    const colorHex = td.lucky_color_hex || "#334155";
-    const diff = Number(td.score_diff ?? 0);
-    const diffBadgeText = td.yesterday_compare
-      || (diff > 0 ? `어제보다 +${diff}점 상승한 흐름이에요.` : diff < 0 ? `어제보다 ${diff}점 차분해진 흐름이에요.` : "어제와 비슷한 안정적인 흐름이에요.");
-
-    $("todayDateBadge").textContent = `${td.date} · 일진 ${td.iljin.ganji}(${td.iljin.ganji_kr}) · ${td.sipsung}`;
-    $("todayFortuneBox").innerHTML = `
-      ${fourLayersHtml}
-      <div class="persona-hero anim-fade-up" style="padding:20px 22px; margin-bottom:14px;">
-        <div class="today-hero-top">
-          <div>
-            <div class="persona-eyebrow">${escapeHtml(td.date)} · 오늘의 일진</div>
-            <div class="today-iljin-big">${escapeHtml(td.iljin.ganji)}(${escapeHtml(td.iljin.ganji_kr)})일 · ${escapeHtml(td.sipsung)}의 날</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:0.74rem; color:#c7d2fe; font-weight:700;">오늘의 종합 운세</div>
-            <div class="today-score-big"><span id="todayScoreCount">0점</span></div>
-          </div>
-        </div>
-        <div class="today-gauge-track">
-          <div class="today-gauge-fill anim-bar-grow" style="width:${Number(td.overall_score || 0)}%;"></div>
-        </div>
-        <div class="today-delta-pill">${diff > 0 ? "▲" : diff < 0 ? "▼" : "•"} ${escapeHtml(diffBadgeText)}</div>
-        <p class="persona-sub" style="margin-bottom:8px;">${escapeHtml(td.summary)}</p>
-        <div class="persona-keywords">${(td.reasons || []).map((r) => `<span class="persona-kw">${escapeHtml(r)}</span>`).join("")}</div>
-      </div>
-      <div class="score-grid">
-        ${Object.entries(td.sub_scores || {}).map(([k, v], idx) => `
-          <div class="score-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 70}ms;">
-            <div class="score-head"><span class="score-label">${escapeHtml(k)}</span><span class="score-val">${Number(v)}점</span></div>
-            <div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${Number(v)}%; animation-delay:${isReducedMotion() ? 0 : idx * 80}ms;"></div></div>
-          </div>
-        `).join("")}
-      </div>
-      <div class="lucky-grid">
-        <div class="lucky-card anim-fade-up">
-          <div class="lucky-icon-head"><span class="lucky-icon-emoji">⏰</span><span>오늘의 길시 (추천 시간)</span></div>
-          <div style="font-weight:700; color:#0f172a;">${escapeHtml(td.lucky_time)}</div>
-        </div>
-        <div class="lucky-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : 70}ms;">
-          <div class="lucky-icon-head"><span class="lucky-icon-emoji">🎨</span><span>행운 컬러</span></div>
-          <div style="font-weight:700; color:#0f172a;"><span class="color-swatch" style="background:${escapeHtml(colorHex)};"></span>${escapeHtml(td.lucky_color)}</div>
-        </div>
-        <div class="lucky-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : 140}ms;">
-          <div class="lucky-icon-head"><span class="lucky-icon-emoji">✨</span><span>추천 개운 행동</span></div>
-          <div style="font-weight:600; color:#0f172a;">${escapeHtml(td.lucky_action)}</div>
-        </div>
-      </div>
-    `;
-    animateCountUp($("todayScoreCount"), Number(td.overall_score || 0), "점", 1400);
+    currentPeriodData = data.periods || { daily: td };
+    currentSelectedCalDate = td.date;
+    renderActivePeriodFortune();
+    if (data.calendar) renderFortuneCalendar(data.calendar);
 
     // Monthly 12-bar chart (순서대로 자라는 애니메이션)
     const mo = data.monthly;

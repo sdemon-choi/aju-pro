@@ -163,7 +163,7 @@ def test_tarot_and_iching_interactive_payloads() -> None:
 
 def test_today_fortune_includes_yesterday_delta_and_color_hex() -> None:
     from python_src import calculate_saju
-    from saju_features import compute_today_fortune
+    from saju_features import compute_fortune_calendar, compute_period_fortunes, compute_today_fortune
 
     chart = calculate_saju(year=1990, month=5, day=15, hour=14, minute=30, gender="남")
     td = compute_today_fortune(chart)
@@ -171,3 +171,44 @@ def test_today_fortune_includes_yesterday_delta_and_color_hex() -> None:
     assert td["score_diff"] == td["overall_score"] - td["yesterday_score"]
     assert "어제(" in td["yesterday_compare"]
     assert td["lucky_color_hex"].startswith("#") and len(td["lucky_color_hex"]) == 7
+    assert len(td["category_details"]) == 6
+    assert all("100점 만점에" in c["score_text"] and len(c["reading"]) >= 10 for c in td["category_details"])
+    assert len(td["lucky_numbers"]) == 2
+    assert td["caution_tip"] and td["action_tip"] and td["daily_auspicious_tags"]
+
+    periods = compute_period_fortunes(chart)
+    for k in ("daily", "weekly", "monthly_current"):
+        assert len(periods[k]["category_details"]) == 6
+        assert "만점" in periods[k]["score_text"]
+        assert periods[k]["summary"] and periods[k]["caution_tip"] and periods[k]["action_tip"]
+
+    cal = compute_fortune_calendar(chart, year=2026, month=12)
+    assert cal["year"] == 2026 and cal["month"] == 12 and len(cal["days"]) == 31
+    assert "날짜를 눌러" in cal["guide_text"]
+
+
+def test_plain_language_spec_no_textbook_jargon_in_modern_sections() -> None:
+    """PLAIN-LANGUAGE-SPEC.md 7절: 본문 금지어·등급 나열·월지 나열·단독 십성 잔존 검사."""
+    forbidden_re = re.compile(r"(간지군|고근|자좌|생조|투출|통근(?!\s*\()|1급|2급|3급|준최강|[인사신해]·[묘오유자]·[진미술축]월)")
+    standalone_sipsung_re = re.compile(r"(비견|겁재|식신|상관|편재|정재|편관|정관|편인|정인)(?!\s*\()")
+
+    # 1) 사용자 지적 예시 문단 직접 변환 검증
+    raw_example = (
+        "앉은 자리 지지에서 매우 튼튼한 뿌리를 얻은 간지군입니다. "
+        "1급 최강(30점)은 임자·을묘·신유(최강)의 7개입니다. "
+        "2급 준최강(27점/26점)은 기미·경술(27점)과 고근 가산점을 받은 신축(21+5=26점)입니다. "
+        "사·오·미월은 폭염의 계절이며, 자좌 통근과 생조가 강하고 편인 기운이 돋보입니다."
+    )
+    rewritten = app_main._plain_language_rewrite(raw_example, gender="남")
+    assert not forbidden_re.search(rewritten), f"금지어 잔존: {rewritten}"
+    assert "여름철(음력 4,5,6월, 양력 5월 중순~8월)" in rewritten
+    assert "편인(어머니·후원자·공부)" in rewritten
+
+    # 2) 샘플 5건(계절·성별·시간모름 혼합) 로컬 모던 모드 전 섹션 본문 검사
+    for label, req, _ in SAMPLE_CHARTS:
+        _, report = _run_report(req)
+        for sec in report["sections"]:
+            body = sec.get("content", "")
+            assert not forbidden_re.search(body), f"[{label}/{sec['id']}] 금지어 잔존: {body}"
+            assert not standalone_sipsung_re.search(body), f"[{label}/{sec['id']}] 단독 십성 잔존: {body}"
+

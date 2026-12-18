@@ -567,6 +567,26 @@
     .today-delta-pill { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.14); color: #f8fafc; margin-bottom: 10px; }
     .lucky-icon-head { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 800; color: var(--primary); margin-bottom: 4px; }
     .lucky-icon-emoji { font-size: 1.05rem; }
+    /* 운세 달력 & 기간별(일운·주간운·달운) 풀이 UI */
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    .cal-dow { text-align: center; font-size: 0.74rem; font-weight: 800; color: #64748b; padding: 4px 0; }
+    .cal-cell {
+      border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; padding: 6px 4px;
+      min-height: 68px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+    .cal-cell:hover { border-color: #2563eb; background: #eff6ff; transform: translateY(-1px); }
+    .cal-cell.active { border-color: #1d4ed8; background: #dbeafe; box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.18); }
+    .cal-cell.today { border-color: #0f766e; }
+    .cal-cell.empty { background: transparent; border: none; cursor: default; pointer-events: none; }
+    .cal-day-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 800; color: #0f172a; }
+    .cal-score-good { color: #15803d; font-size: 0.7rem; font-weight: 800; }
+    .cal-score-mid { color: #475569; font-size: 0.7rem; font-weight: 700; }
+    .cal-score-low { color: #b45309; font-size: 0.7rem; font-weight: 700; }
+    .cal-tag { font-size: 0.62rem; background: #f1f5f9; color: #334155; border-radius: 4px; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .period-cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
+    .period-cat-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 11px 13px; }
+    .period-cat-reading { font-size: 0.81rem; color: #334155; line-height: 1.55; margin-top: 6px; }
 
     /* 타로 5단계 인터랙티브 UI */
     .tarot-stage-box {
@@ -1051,10 +1071,30 @@
       <div id="timelineContent" class="hidden">
         <section class="card">
           <div class="card-title">
-            <span>오늘의 일진 운세</span>
+            <span>오늘의 운세 · 일운 · 주간운 · 달운</span>
             <span id="todayDateBadge" class="badge"></span>
           </div>
-          <div id="todayFortuneBox"></div>
+          <div class="sub-pill-bar" id="periodTabBar" style="margin-bottom:12px;">
+            <button type="button" class="sub-pill-btn active" data-period="daily">📅 일운 (오늘·선택일)</button>
+            <button type="button" class="sub-pill-btn" data-period="weekly">🗓 주간운 (이번 주)</button>
+            <button type="button" class="sub-pill-btn" data-period="monthly_current">🌙 달운 (이번 달)</button>
+          </div>
+          <div id="todayFortuneBox" aria-live="polite"></div>
+        </section>
+
+        <section class="card" id="fortuneCalendarCard">
+          <div class="card-title">
+            <span>운세 달력 (날짜별 일운 · 이사/이발 무난일)</span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" id="btnCalPrev" class="btn btn-sm">◀ 이전 달</button>
+              <strong id="calMonthLabel" style="font-size:0.9rem; min-width:92px; text-align:center;">-</strong>
+              <button type="button" id="btnCalNext" class="btn btn-sm">다음 달 ▶</button>
+            </div>
+          </div>
+          <p id="calGuideText" style="margin:0 0 6px; font-size:0.82rem; color:var(--muted);">
+            날짜를 눌러 그날의 운세를 확인해 보세요. 풀이는 참고용이며, 하루의 선택은 본인의 몫입니다.
+          </p>
+          <div id="fortuneCalendarGrid" class="cal-grid"></div>
         </section>
 
         <section class="card">
@@ -1381,6 +1421,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261219b"></script>
+  <script src="/app.js?v=20261219c"></script>
 </body>
 </html>

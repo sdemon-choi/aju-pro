@@ -389,11 +389,102 @@ def compute_today_fortune(
     else:
         yesterday_compare = f"어제({y_score}점)와 비슷한 안정적인 흐름이 이어져요."
 
-    # 영역별 세부 점수
+    # 영역별 6대 세부 점수 (전체운·재물운·사업운·금전운·애정운·건강운)
     work_score = min(98, max(40, score + (6 if sipsung in ("정관", "편관", "식신", "정인") else -2)))
     money_score = min(98, max(40, score + (7 if sipsung in ("정재", "편재") else (-4 if sipsung == "겁재" else 0))))
+    cashflow_score = min(98, max(40, score + (5 if sipsung in ("정재", "식신") else (-5 if sipsung in ("겁재", "상관") else 1))))
     love_score = min(98, max(40, score + (6 if any("합" in r for r in reasons) else (-5 if any("충" in r for r in reasons) else 0))))
     health_score = min(98, max(40, score + (-6 if any("충" in r or "형" in r for r in reasons) else 3)))
+
+    oh_lucky_nums = {"목": [3, 8], "화": [2, 7], "토": [5, 10], "금": [4, 9], "수": [1, 6]}
+    lucky_numbers = oh_lucky_nums.get(lucky_oh, [3, 8])
+
+    has_chung_hyung = any("충" in r or "형" in r for r in reasons)
+    has_hap = any("합" in r for r in reasons)
+    has_gongmang = any("공망" in r for r in reasons)
+
+    category_details = [
+        {
+            "key": "overall",
+            "label": "전체운",
+            "score": score,
+            "score_text": f"100점 만점에 {score}점",
+            "reading": SIPSUNG_TODAY_HINT.get(sipsung, "균형 잡힌 하루를 보내기 좋은 흐름이에요."),
+        },
+        {
+            "key": "wealth",
+            "label": "재물운",
+            "score": money_score,
+            "score_text": f"100점 만점에 {money_score}점",
+            "reading": (
+                "수입이나 실속을 챙기기 좋은 흐름이에요. 미뤄둔 정산이나 자산 점검을 해두면 도움이 됩니다."
+                if money_score >= 76 else
+                "무리한 수익 욕심보다 지금 가진 자산을 지키는 쪽이 유리해요. 큰 지출은 하루만 더 생각해 보세요."
+            ),
+        },
+        {
+            "key": "career",
+            "label": "사업·일운",
+            "score": work_score,
+            "score_text": f"100점 만점에 {work_score}점",
+            "reading": (
+                "일 처리의 집중력과 신뢰도가 올라가는 흐름이에요. 중요한 보고나 제안을 차분히 밀어 보기 좋아요."
+                if work_score >= 76 else
+                "새로운 일을 벌이기보다 진행 중인 업무의 빈틈을 점검하고 우선순위를 정리하는 편이 실속 있어요."
+            ),
+        },
+        {
+            "key": "cashflow",
+            "label": "금전·소비운",
+            "score": cashflow_score,
+            "score_text": f"100점 만점에 {cashflow_score}점",
+            "reading": (
+                "예산 안에서 계획적으로 쓰기 좋은 흐름이에요. 필요한 지출과 불필요한 지출을 깔끔히 구분해 보세요."
+                if cashflow_score >= 74 else
+                "기분 전환용 충동 소비가 늘기 쉬워요. 결제 전 장바구니에서 한 번만 숨을 고르면 지출이 줄어듭니다."
+            ),
+        },
+        {
+            "key": "love",
+            "label": "애정·관계운",
+            "score": love_score,
+            "score_text": f"100점 만점에 {love_score}점",
+            "reading": (
+                "대화가 부드럽게 이어지고 공감이 잘 통하는 날이에요. 가까운 사람에게 먼저 안부를 건네 보세요."
+                if love_score >= 76 else
+                "작은 말투 차이로 오해가 생기기 쉬운 흐름이에요. 결론을 서두르기보다 상대 이야기를 끝까지 들어 보세요."
+            ),
+        },
+        {
+            "key": "health",
+            "label": "건강·컨디션운",
+            "score": health_score,
+            "score_text": f"100점 만점에 {health_score}점",
+            "reading": (
+                "전반적인 체력 리듬이 무난한 편이에요. 가벼운 스트레칭과 수분 섭취로 컨디션을 이어가세요."
+                if health_score >= 74 else
+                "피로가 평소보다 빠르게 쌓일 수 있어요. 무리한 야근이나 과식을 줄이고 일찍 휴식을 챙기세요."
+            ),
+        },
+    ]
+
+    # 생활 택일 태그 (단정 금지 — '비교적 무난한 날' 수준으로 표현)
+    daily_auspicious_tags: list[str] = []
+    if score >= 76 and not has_chung_hyung and not has_gongmang:
+        daily_auspicious_tags.append("이사·이동 비교적 무난한 날")
+    if sipsung in ("식신", "정인", "정재", "편재") and not has_chung_hyung:
+        daily_auspicious_tags.append("이발·이미지 정돈 비교적 무난한 날")
+    if (has_hap or sipsung in ("정관", "정재", "정인")) and not has_gongmang:
+        daily_auspicious_tags.append("미팅·약속 비교적 무난한 날")
+    if not daily_auspicious_tags:
+        daily_auspicious_tags.append("무리한 일정보다 정리·휴식에 어울리는 날")
+
+    caution_tip = (
+        "갑작스러운 변수나 일정 변경이 생길 수 있으니 약속 시간과 서류를 한 번 더 확인하세요."
+        if (has_chung_hyung or has_gongmang) else
+        "흐름이 무난할수록 방심하기 쉬워요. 중요한 약속은 메모로 남겨두면 실수가 없습니다."
+    )
+    action_tip = f"오늘은 {lucky_tip}처럼 가벼운 루틴을 하나 챙기고, 가장 중요한 일 1가지를 오전에 먼저 마무리해 보세요."
 
     # 길시 추천 (일지와 합하는 지지 시진)
     day_ji_idx = saju_data["pillars"]["day"]["ji_idx"]
@@ -414,6 +505,7 @@ def compute_today_fortune(
         },
         "sipsung": sipsung,
         "overall_score": score,
+        "score_text": f"100점 만점에 {score}점",
         "yesterday_score": y_score,
         "score_diff": score_diff,
         "yesterday_compare": yesterday_compare,
@@ -423,13 +515,161 @@ def compute_today_fortune(
             "대인·애정": love_score,
             "건강·컨디션": health_score,
         },
+        "category_details": category_details,
         "reasons": reasons,
         "summary": SIPSUNG_TODAY_HINT.get(sipsung, "균형 잡힌 하루를 보내기 좋은 흐름입니다."),
         "lucky_time": sijin_ranges[hap_ji_idx],
         "lucky_oh": lucky_oh,
         "lucky_color": lucky_color,
         "lucky_color_hex": lucky_color_hex,
+        "lucky_numbers": lucky_numbers,
         "lucky_action": lucky_tip,
+        "caution_tip": caution_tip,
+        "action_tip": action_tip,
+        "daily_auspicious_tags": daily_auspicious_tags,
+    }
+
+
+def compute_period_fortunes(
+    saju_data: dict[str, Any],
+    target_date: datetime.date | None = None,
+) -> dict[str, Any]:
+    """일운(선택일)·주간운(이번 주 7일)·달운(이번 달) 생활 언어 풀이 + 6대 분야 차트 통합 반환."""
+    dt = target_date or datetime.date.today()
+    daily = compute_today_fortune(saju_data, target_date=dt)
+
+    # 주간운: dt가 속한 주(월~일 7일) 평균 점수 및 최고/주의 요일 산출
+    week_start = dt - datetime.timedelta(days=dt.weekday())
+    week_days: list[dict[str, Any]] = []
+    for offset in range(7):
+        d_cur = week_start + datetime.timedelta(days=offset)
+        c_cur = calculate_saju(year=d_cur.year, month=d_cur.month, day=d_cur.day, hour=12, minute=0, gender="남", daeun_count=5)
+        p_cur = c_cur["pillars"]["day"]
+        sc_cur, r_cur, ss_cur = _score_stem_branch_against_chart(saju_data, p_cur["gan_idx"], p_cur["ji_idx"])
+        week_days.append({"date": d_cur.isoformat(), "weekday": "월화수목금토일"[d_cur.weekday()], "score": sc_cur, "sipsung": ss_cur, "reasons": r_cur})
+
+    wk_avg = round(sum(x["score"] for x in week_days) / 7)
+    wk_best = max(week_days, key=lambda x: x["score"])
+    wk_low = min(week_days, key=lambda x: x["score"])
+    wk_cats = [
+        {"key": "overall", "label": "전체운", "score": wk_avg, "score_text": f"100점 만점에 {wk_avg}점",
+         "reading": f"이번 주는 {wk_best['weekday']}요일({wk_best['date']}) 흐름이 가장 활기차고, {wk_low['weekday']}요일은 속도를 조절하면 좋아요."},
+        {"key": "wealth", "label": "재물운", "score": min(98, max(40, wk_avg + 2)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 2))}점",
+         "reading": "수입과 지출의 균형을 맞추기 좋은 주간이에요. 고정 지출을 한 번 점검해 보세요."},
+        {"key": "career", "label": "사업·일운", "score": min(98, max(40, wk_avg + 3)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 3))}점",
+         "reading": f"중요한 미팅이나 마감은 기운이 좋은 {wk_best['weekday']}요일 전후에 배치하면 효율이 높아요."},
+        {"key": "cashflow", "label": "금전·소비운", "score": min(98, max(40, wk_avg - 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg - 1))}점",
+         "reading": "주중 자잘한 지출이 쌓이지 않도록 이번 주 예산 상한을 미리 정해 두세요."},
+        {"key": "love", "label": "애정·관계운", "score": min(98, max(40, wk_avg + 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 1))}점",
+         "reading": "가까운 사람과 짧은 식사나 안부 연락이 이번 주 기분 전환에 큰 힘이 됩니다."},
+        {"key": "health", "label": "건강·컨디션운", "score": min(98, max(40, wk_avg)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg))}점",
+         "reading": f"컨디션이 다소 처지기 쉬운 {wk_low['weekday']}요일 전후에는 수면 시간을 30분만 더 확보해 보세요."},
+    ]
+    weekly = {
+        "period_label": f"{week_start.isoformat()} ~ {(week_start + datetime.timedelta(days=6)).isoformat()} (주간운)",
+        "overall_score": wk_avg,
+        "score_text": f"100점 만점에 {wk_avg}점",
+        "summary": f"이번 주 전체 흐름은 100점 만점에 {wk_avg}점이에요. {wk_best['weekday']}요일에 핵심 일정을 모으고 {wk_low['weekday']}요일은 점검·휴식으로 비워 두면 알차게 보낼 수 있어요.",
+        "category_details": wk_cats,
+        "lucky_numbers": daily["lucky_numbers"],
+        "caution_tip": f"{wk_low['weekday']}요일({wk_low['date']})에는 무리한 약속이나 즉흥 결정을 피하는 편이 안전해요.",
+        "action_tip": f"주 초반에 이번 주 핵심 목표 2가지를 메모하고, 기운이 가장 좋은 {wk_best['weekday']}요일에 집중 실행해 보세요.",
+    }
+
+    # 달운(이번 달): dt.year, dt.month 15일 기준 월건 풀이
+    mc = calculate_saju(year=dt.year, month=dt.month, day=15, hour=12, minute=0, gender="남", daeun_count=5)
+    mp = mc["pillars"]["month"]
+    m_score, m_reasons, m_ss = _score_stem_branch_against_chart(saju_data, mp["gan_idx"], mp["ji_idx"])
+    m_work = min(98, max(40, m_score + (5 if m_ss in ("정관", "편관", "식신", "정인") else -1)))
+    m_money = min(98, max(40, m_score + (6 if m_ss in ("정재", "편재") else -1)))
+    m_cash = min(98, max(40, m_score + (4 if m_ss in ("정재", "식신") else -3)))
+    m_love = min(98, max(40, m_score + (5 if any("합" in r for r in m_reasons) else -2)))
+    m_health = min(98, max(40, m_score + (-5 if any("충" in r or "형" in r for r in m_reasons) else 2)))
+    mo_cats = [
+        {"key": "overall", "label": "전체운", "score": m_score, "score_text": f"100점 만점에 {m_score}점",
+         "reading": f"{dt.month}월은 {SIPSUNG_TODAY_HINT.get(m_ss, '차분히 균형을 잡아가기 좋은 달이에요.')}"},
+        {"key": "wealth", "label": "재물운", "score": m_money, "score_text": f"100점 만점에 {m_money}점",
+         "reading": "한 달 단위 수입·저축 목표를 세우고 꾸준히 지키면 실속이 차곡차곡 쌓이는 흐름이에요."},
+        {"key": "career", "label": "사업·일운", "score": m_work, "score_text": f"100점 만점에 {m_work}점",
+         "reading": "협업과 역할 분담을 명확히 해둘수록 이달 성과가 또렷하게 드러납니다."},
+        {"key": "cashflow", "label": "금전·소비운", "score": m_cash, "score_text": f"100점 만점에 {m_cash}점",
+         "reading": "월말 지출이 몰리지 않도록 고정비와 변동비를 나눠 관리해 보세요."},
+        {"key": "love", "label": "애정·관계운", "score": m_love, "score_text": f"100점 만점에 {m_love}점",
+         "reading": "진심을 담아 꾸준히 소통하면 오래가는 신뢰가 단단해지는 달이에요."},
+        {"key": "health", "label": "건강·컨디션운", "score": m_health, "score_text": f"100점 만점에 {m_health}점",
+         "reading": "계절 변화에 맞춰 수면과 식사 리듬을 일정하게 유지하는 것이 가장 좋은 보약이에요."},
+    ]
+    monthly_current = {
+        "period_label": f"{dt.year}년 {dt.month}월 (달운 · {mp['ganji']}({mp['ganji_kr']})월)",
+        "overall_score": m_score,
+        "score_text": f"100점 만점에 {m_score}점",
+        "summary": f"{dt.year}년 {dt.month}월 전체 흐름은 100점 만점에 {m_score}점이에요. {SIPSUNG_TODAY_HINT.get(m_ss, '')}",
+        "category_details": mo_cats,
+        "lucky_numbers": daily["lucky_numbers"],
+        "caution_tip": "이달 중 큰 계약이나 이동은 아래 운세 달력에서 점수가 높고 비교적 무난한 날을 골라 진행해 보세요.",
+        "action_tip": f"{dt.month}월 말까지 꼭 끝내고 싶은 핵심 과제 1가지를 달력에 표시해 두고 차근차근 진행해 보세요.",
+    }
+
+    return {
+        "daily": daily,
+        "weekly": weekly,
+        "monthly_current": monthly_current,
+    }
+
+
+def compute_fortune_calendar(
+    saju_data: dict[str, Any],
+    year: int | None = None,
+    month: int | None = None,
+) -> dict[str, Any]:
+    """지정 연·월의 운세 달력 (일자별 점수·등급·이사/이발 등 비교적 무난한 날 태그)."""
+    import calendar as pycal
+
+    today = datetime.date.today()
+    y = year or today.year
+    mo = month or today.month
+    first_wd, num_days = pycal.monthrange(y, mo)
+    # 일요일 시작 달력 오프셋 (0=일 .. 6=토)
+    start_offset_sun = (first_wd + 1) % 7
+
+    days_out: list[dict[str, Any]] = []
+    for d in range(1, num_days + 1):
+        dt = datetime.date(y, mo, d)
+        c = calculate_saju(year=y, month=mo, day=d, hour=12, minute=0, gender="남", daeun_count=5)
+        tp = c["pillars"]["day"]
+        sc, reasons, ss = _score_stem_branch_against_chart(saju_data, tp["gan_idx"], tp["ji_idx"])
+        has_ch = any("충" in r or "형" in r for r in reasons)
+        has_km = any("공망" in r for r in reasons)
+        has_hap = any("합" in r for r in reasons)
+
+        short_tags: list[str] = []
+        if sc >= 78 and not has_ch and not has_km:
+            short_tags.append("이사 무난")
+        if ss in ("식신", "정인", "정재", "편재") and not has_ch:
+            short_tags.append("이발 무난")
+        if (has_hap or ss in ("정관", "정재")) and not has_km and len(short_tags) < 2:
+            short_tags.append("미팅 무난")
+
+        grade = "좋음" if sc >= 78 else ("차분" if sc <= 62 else "무난")
+        days_out.append({
+            "day": d,
+            "date": dt.isoformat(),
+            "weekday": "월화수목금토일"[dt.weekday()],
+            "ganji": tp["ganji"],
+            "ganji_kr": tp["ganji_kr"],
+            "sipsung": ss,
+            "score": sc,
+            "grade": grade,
+            "tags": short_tags[:2],
+            "is_today": dt == today,
+        })
+
+    return {
+        "year": y,
+        "month": mo,
+        "start_offset_sun": start_offset_sun,
+        "guide_text": "날짜를 눌러 그날의 운세를 확인해 보세요. 풀이는 참고용이며, 하루의 선택은 본인의 몫입니다.",
+        "days": days_out,
     }
 
 
