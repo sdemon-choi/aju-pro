@@ -2615,6 +2615,175 @@ def _build_local_fallback_interpretation(
             },
         }
 
+    # 초년운(0~30세)·중년운(30~60세)·말년운(60세 이후) 3시기 섹션 생성 (LIFE-STAGE-SECTIONS-SPEC.md)
+    korean_age_now = int(timing.get("korean_age") or 30)
+    life_stages_data = _group_daeun_by_life_stage(saju_data, korean_age_now)
+    daeun_cards_pool = [c for c in cards if c.get("category") == "daewoon"]
+    used_stage_card_ids: set[str] = set()
+
+    def _oh_kr_norm(oh_val: str) -> str:
+        return {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}.get(oh_val, oh_val)
+
+    def _sipsung_explain(ss_name: str) -> str:
+        base = sipsung_plain.get(ss_name, "새로운 변화의 기운")
+        return f"{base}({ss_name})" if ss_name else base
+
+    def _build_stage_section(st_key: str, sec_id: str, sec_num: str) -> dict[str, Any]:
+        st = life_stages_data[st_key]
+        ps = st["pillars"]
+        is_cur = st["is_current"]
+        is_past = st["is_past"]
+        cur_tag = " · 지금 이 시기" if is_cur else ""
+
+        # 대운 구간 나이·간지 나열 + 경계(30/60세) 언급
+        p_descs: list[str] = []
+        basis_list: list[str] = []
+        match_weak_cnt = 0
+        match_strong_cnt = 0
+        dominant_ss_in_stage: list[str] = []
+
+        for p in ps:
+            ar = p.get("age_range", f"{p.get('start_age', 0)}~{p.get('end_age', 0)}")
+            gj = p.get("ganji", "")
+            gj_kr = f"{p.get('gan_kr', '')}{p.get('ji_kr', '')}"
+            ss = p.get("sipsung", "")
+            if ss:
+                dominant_ss_in_stage.append(ss)
+            gan_oh_k = _oh_kr_norm((p.get("oh") or {}).get("gan", {}).get("element", ""))
+            ji_oh_k = _oh_kr_norm((p.get("oh") or {}).get("ji", {}).get("element", ""))
+            if weakest_oh in (gan_oh_k, ji_oh_k):
+                match_weak_cnt += 1
+            if strongest_oh in (gan_oh_k, ji_oh_k):
+                match_strong_cnt += 1
+
+            cross_note = ""
+            if st_key == "early" and p.get("crosses_30"):
+                cross_note = "(30대 초반까지 이어지는) "
+            elif st_key == "middle" and p.get("crosses_60"):
+                cross_note = "(60대 초반까지 이어지는) "
+
+            if is_modern:
+                p_descs.append(f"{cross_note}{ar}세에는 {gj_kr} 대운")
+            else:
+                p_descs.append(f"{cross_note}{ar}세 {gj}({gj_kr}, {ss}) 대운")
+            basis_list.append(f"{ar}세 {gj}({ss})")
+
+        # 1) headline
+        stage_headlines = {
+            "early": ("기초를 다지며 방향을 찾는 성장기" if match_weak_cnt >= 1 else "경험을 쌓으며 나만의 기준을 세우는 시기"),
+            "middle": ("실력과 기반이 열매 맺는 본격 성취기" if match_weak_cnt >= 1 else "중심을 지키며 실속과 균형을 다지는 시기"),
+            "late": ("이룬 성과를 편안히 누리는 안정기" if match_weak_cnt >= 1 else "건강과 마음의 여유를 돌보며 결실을 지키는 시기"),
+        }
+        headline = stage_headlines[st_key] + (" (현재 지나고 있는 시기)" if is_cur else " (지나온 시기)" if is_past else "")
+
+        # 2) content (3~4문장: 나이·간지 나열 + 오행/십성 풀이 + 상승/전환점 + 대운 카드 근거)
+        body_sents: list[str] = []
+        if st_key == "early" and st["pre_daeun_end"] >= 1:
+            pre_txt = f"대운이 시작되기 전(0~{st['pre_daeun_end']}세)의 가정·성장 바탕을 지나, "
+        else:
+            pre_txt = ""
+
+        if p_descs:
+            verb_end = "지나왔어요." if is_past else "지나는 흐름이에요."
+            body_sents.append(f"{pre_txt}{', '.join(p_descs)}을 {verb_end}")
+        else:
+            body_sents.append(f"{st['label']}은 원국의 기본 기운을 바탕으로 차분히 이어지는 흐름이에요.")
+
+        lead_ss = dominant_ss_in_stage[0] if dominant_ss_in_stage else (dom_ss[0] if dom_ss else "")
+        second_ss = dominant_ss_in_stage[1] if len(dominant_ss_in_stage) > 1 else ""
+        if lead_ss:
+            ss_phrase = _sipsung_explain(lead_ss)
+            if second_ss and second_ss != lead_ss:
+                ss2_phrase = _sipsung_explain(second_ss)
+                body_sents.append(
+                    f"이 시기에는 {_josa(ss_phrase, '이/가')} 먼저 열리고, 이어서 {_josa(ss2_phrase, '이/가')} 흐름을 넓혀 주는 구조예요."
+                )
+            else:
+                body_sents.append(f"이 시기 전반에는 {_josa(ss_phrase, '이/가')} 중심이 되어 삶의 방향을 이끌어 줍니다.")
+
+        # 원국 용신(부족 오행) 부합 여부 + 전환점 나이대
+        turn_age = ps[-1].get("start_age") if len(ps) >= 2 else (ps[0].get("start_age") if ps else None)
+        if match_weak_cnt >= 1:
+            fit_sent = f"부족한 {oh_kor_word[weakest_oh]} 기운이 대운에서 보완되어 " + (
+                "어려움 속에서도 자연스럽게 길이 열렸던 상승 흐름이에요." if is_past else "노력한 만큼 성과와 안정감이 살아나는 상승 흐름이에요."
+            )
+        elif match_strong_cnt >= 2:
+            fit_sent = f"이미 강한 {oh_kor_word[strongest_oh]} 기운이 더해져 에너지가 커지는 만큼, 속도 조절과 여유를 챙길수록 실속이 커져요."
+        else:
+            fit_sent = "원국과 큰 충돌 없이 차분하게 경험을 쌓아가며 단계적으로 안정되는 흐름이에요."
+        if turn_age:
+            fit_sent += f" 특히 {turn_age}세 무렵이 이 시기의 중요한 전환점이 됩니다."
+        body_sents.append(fit_sent)
+
+        # 대운 지식카드 1장(시기 간 중복 금지) 보조 반영
+        for dc in daeun_cards_pool:
+            dc_id = str(dc.get("id", ""))
+            if dc_id in used_stage_card_ids:
+                continue
+            tk = str(dc.get("target_key", ""))
+            if lead_ss and lead_ss in tk:
+                cm_clean = _clean_modern(dc.get("core_meaning", ""))
+                if cm_clean and len(cm_clean) <= 110:
+                    used_stage_card_ids.add(dc_id)
+                    body_sents.append(cm_clean)
+                    break
+
+        # 3) highlights 3개 (강점 1, 주의 1, 핵심 과제 1)
+        if st_key == "early":
+            hl = [
+                f"강점: {lead_ss or '타고난 기질'}을 바탕으로 학업·진로의 기본 감각을 익히는 힘",
+                "주의: 주변 기대에 맞추느라 나만의 적성과 페이스를 놓치지 않도록 살피기",
+                f"핵심 과제: {'당시 형성된 학습·인간관계 패턴을 현재의 자산으로 이해하기' if is_past else '폭넓은 경험 속에서 평생 쓸 수 있는 핵심 강점 1~2가지 찾기'}",
+            ]
+        elif st_key == "middle":
+            hl = [
+                f"강점: {lead_ss or '실행력'}을 사회적 성취·재물·인맥으로 확장하기 좋은 구간",
+                "주의: 일과 책임이 커질수록 과로와 무리한 투자·보증은 미리 선을 긋기",
+                f"핵심 과제: {'이 시기에 쌓아온 경력과 인적 네트워크의 실속을 단단히 정리하기' if is_past else '전문성·현금흐름·가정의 균형을 맞추며 대표 성과 만들기'}",
+            ]
+        else:
+            hl = [
+                "강점: 그동안 쌓아온 경륜과 신뢰가 주변의 존중과 안정으로 돌아오는 구간",
+                "주의: 무리한 새 사업이나 체력 소모보다 컨디션·수면·식습관 관리를 우선하기",
+                "핵심 과제: 건강한 생활 리듬을 지키며 가족·후배들과 지혜와 여유를 나누기",
+            ]
+
+        # 4) action_tip (지난 시기는 회고 관점, 현재·미래 시기는 구체 행동)
+        if is_past:
+            if st_key == "early":
+                tip = f"이 시기에 만들어진 {lead_ss or '기초'} 습관과 선택 기준이 지금의 든든한 뿌리가 되었으니, 당시 잘 해냈던 방식의 장점을 현재에도 이어가 보세요."
+            else:
+                tip = f"이 시기에 쌓아 올린 {lead_ss or '성취'} 경험과 신뢰가 말년 안정의 기반이 되니, 무리한 확장보다 이미 이룬 자산을 편안히 정리해 보세요."
+        else:
+            if st_key == "early":
+                tip = "빠른 결과에 조급해하기보다 지금 배우는 일과 자격·경험을 차곡차곡 기록해 나만의 방향을 선명하게 잡아 보세요."
+            elif st_key == "middle":
+                tip = "전환점이 되는 대운 앞뒤 1~2년에는 중요한 이직·계약·자산 결정을 미리 계획해 실속을 챙겨 보세요."
+            else:
+                tip = "건강 관리와 규칙적인 산책·취미 루틴을 최우선으로 두고, 마음이 편안한 사람들과 따뜻한 시간을 늘려 보세요."
+
+        return {
+            "id": sec_id,
+            "group": "life_stage",
+            "number": sec_num,
+            "title": f"{st['label']} · {st['subtitle']}{cur_tag}",
+            "headline": headline,
+            "basis": basis_list[:4] or [st["label"]],
+            "plain_basis": [f"{st['label']} 흐름" + (" (현재)" if is_cur else "")],
+            "is_current_stage": is_cur,
+            "is_past_stage": is_past,
+            "free_preview_summary": True,
+            "content": " ".join(body_sents),
+            "highlights": hl,
+            "action_tip": tip,
+        }
+
+    life_stage_sections = [
+        _build_stage_section("early", "early_life", "②"),
+        _build_stage_section("middle", "middle_life", "③"),
+        _build_stage_section("late", "late_life", "④"),
+    ]
+
     sections = [
         {
             "id": "summary",
@@ -2662,10 +2831,11 @@ def _build_local_fallback_interpretation(
                 _clean_modern(matched_cases[0].get("ai_learning_rule") if matched_cases else f"부족한 {oh_kor_word[weakest_oh]} 기운을 일상 루틴으로 채우고 나만의 강점에 집중하세요.")
             ),
         },
+        *life_stage_sections,
         {
             "id": "personality",
             "group": "core",
-            "number": "②",
+            "number": "⑤",
             "title": "타고난 기질과 내면 심리",
             "headline": "겉으로 드러나는 매력과 속마음의 진짜 동기" if is_modern else f"{day_gj}({day_gj_kr}) 일주 본성 · {year_ji} 띠 기질 · 내면 심리",
             "basis": [x for x in [f"{day_gj}_체질", f"{year_ji}_띠별성질", *(c["target_key"] for c in cards_bias[:1]), *(am_matches[:1])] if x],
@@ -2682,7 +2852,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "wealth",
             "group": "career",
-            "number": "③",
+            "number": "⑥",
             "title": "재물운과 자산 관리 전략",
             "headline": "돈이 모이는 나만의 방식과 재정 관리 포인트" if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 기반 자산 형성 구조",
             "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
@@ -2704,7 +2874,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "career",
             "group": "career",
-            "number": "④",
+            "number": "⑦",
             "title": "직업 적성과 사회적 성공 공식",
             "headline": "실력이 가장 빛나는 분야와 커리어 성장 전략" if is_modern else f"{gk.get('gyeok_name') or (dom_ss[0] if dom_ss else '일간')} 중심 커리어 확장 전략",
             "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
@@ -2726,7 +2896,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "love",
             "group": "relation",
-            "number": "⑤",
+            "number": "⑧",
             "title": "연애 스타일과 배우자·결혼운",
             "headline": "사랑을 표현하는 방식과 오래가는 파트너십의 비결" if is_modern else f"일지({day_ji}) 배우자궁 · {gender}성 핵심 육친 분석",
             "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
@@ -2754,7 +2924,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "relationships",
             "group": "relation",
-            "number": "⑥",
+            "number": "⑨",
             "title": "대인관계·귀인운과 갈등 포인트",
             "headline": "나를 돕는 귀인 유형과 인간관계 조율법" if is_modern else f"귀인 {len(gilsin_labels)}종 · 일지({day_ji})/월지({mon_ji}) 지지 상호작용",
             "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
@@ -2782,7 +2952,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "daeun_flow",
             "group": "timing",
-            "number": "⑦",
+            "number": "⑩",
             "title": "현재 10년 대운의 상·하반기 흐름" if is_modern else "현재 대운(10년) 상·하반기 흐름과 인생 전환기",
             "headline": (
                 f"현재 {timing.get('korean_age', '-')}세 · 10년 흐름({cd['age_range']}세) 중 {cd['year_in_daeun']}년 차 ({'앞 5년' if cd['phase']=='상반기' else '뒤 5년'})"
@@ -2801,7 +2971,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "saeun_year",
             "group": "timing",
-            "number": "⑧",
+            "number": "⑪",
             "title": f"올해({timing['current_year']}년) 운세 흐름과 전략" if is_modern else f"올해({timing['current_year']}년) 세운과 상·하반기 전략",
             "headline": (
                 f"{cs['year']}년은 {_josa(sipsung_plain.get(cs['sipsung'], '새로운 흐름'), '이/가')} 중심이 되는 해입니다"
@@ -2816,7 +2986,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "health",
             "group": "health",
-            "number": "⑨",
+            "number": "⑫",
             "title": "건강 체질과 컨디션 관리",
             "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완 · 맞춤 식단과 회복 루틴" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
             "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
@@ -2831,7 +3001,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "advice",
             "group": "health",
-            "number": "⑩",
+            "number": "⑬",
             "title": "맞춤형 개운 액션 플랜",
             "headline": "일상에서 바로 실천해 운의 흐름을 높이는 3가지" if is_modern else f"부족 오행({weakest_oh}) 보완 + 18권 지식 DB 핵심 실행 3선",
             "basis": [f"{weakest_oh} 보완", *(c["target_key"] for c in advice[:2])],
@@ -2927,7 +3097,7 @@ def _build_local_fallback_interpretation(
     if has_real_name and is_modern:
         persona_title = f"{name} · {persona_title}"
 
-    return {
+    report_out = {
         "mode": "local_db_pro",
         "tone": tone,
         "model": "명리 원서 18권 · 실제 상담 사례 기반",
@@ -2970,6 +3140,8 @@ def _build_local_fallback_interpretation(
         "timing": timing,
         "sections": sections,
     }
+    _apply_report_wide_gender_filter(report_out, gender)
+    return report_out
 
 
 def _call_gemini(
@@ -3126,6 +3298,9 @@ HEALTH_DISCLAIMER_LINE = "건강 관련 내용은 참고용이며, 증상이 있
 
 _PLAIN_BASIS_MAP: dict[str, list[str]] = {
     "summary": ["타고난 기질과 균형", "실제 상담 사례 기준"],
+    "early_life": ["초년(0~30세) 대운 흐름"],
+    "middle_life": ["중년(30~60세) 대운 흐름"],
+    "late_life": ["말년(60세 이후) 대운 흐름"],
     "personality": ["타고난 성격과 내면 성향"],
     "wealth": ["재물이 모이는 흐름과 관리 성향"],
     "career": ["강점이 빛나는 직업 적성"],
@@ -3180,18 +3355,110 @@ def _josa(word: str, pair: str = "이/가") -> str:
 
 
 def _filter_gender_sentences(text: str, gender: str = "") -> str:
-    """성별에 맞지 않는 건강·신체 문장(예: 남성에게 부인과·자궁 문구)을 문장 단위로 필터링(원본 카드 보존)."""
-    if not text or not gender:
+    """성별에 맞지 않는 건강·신체 문장 차단(원본 카드 보존). 성별 미입력 시 양쪽 성별 전용 문구 모두 차단."""
+    if not text:
         return text
-    g = str(gender).strip().lower()
+    g = str(gender or "").strip().lower()
     is_male = g in ("남", "남자", "남성", "m", "male")
     is_female = g in ("여", "여자", "여성", "f", "female")
-    if not (is_male or is_female):
-        return text
-    blocked = _FEMALE_ONLY_HEALTH_KEYWORDS if is_male else _MALE_ONLY_HEALTH_KEYWORDS
+    if is_male:
+        blocked = _FEMALE_ONLY_HEALTH_KEYWORDS
+    elif is_female:
+        blocked = _MALE_ONLY_HEALTH_KEYWORDS
+    else:
+        blocked = _FEMALE_ONLY_HEALTH_KEYWORDS + _MALE_ONLY_HEALTH_KEYWORDS
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", str(text)) if s.strip()]
     kept = [s for s in sents if not any(kw in s for kw in blocked)]
     return " ".join(kept)
+
+
+def _apply_report_wide_gender_filter(report: dict[str, Any], gender: str = "") -> None:
+    """리포트 전체(persona·power_modes·scores·lucky_profile·closing_summary)에 성별 필터를 일괄 적용."""
+    psn = report.get("persona")
+    if isinstance(psn, dict):
+        for k in ("title", "subtitle"):
+            if psn.get(k):
+                psn[k] = _filter_gender_sentences(psn[k], gender)
+    pm = report.get("power_modes")
+    if isinstance(pm, dict):
+        for side in ("high_spec", "low_spec"):
+            blk = pm.get(side)
+            if isinstance(blk, dict):
+                for k in ("title", "trigger"):
+                    if blk.get(k):
+                        blk[k] = _filter_gender_sentences(blk[k], gender)
+                if isinstance(blk.get("traits"), list):
+                    blk["traits"] = [t for t in (_filter_gender_sentences(x, gender) for x in blk["traits"]) if t]
+    for sc in report.get("scores", []):
+        if isinstance(sc, dict):
+            for k in ("comment", "boost_tip"):
+                if sc.get(k):
+                    sc[k] = _filter_gender_sentences(sc[k], gender)
+    lp = report.get("lucky_profile")
+    if isinstance(lp, dict):
+        for k in ("color", "space", "habit", "avoid"):
+            if lp.get(k):
+                lp[k] = _filter_gender_sentences(lp[k], gender)
+    cs = report.get("closing_summary")
+    if isinstance(cs, dict):
+        if cs.get("paragraph"):
+            cs["paragraph"] = _filter_gender_sentences(cs["paragraph"], gender)
+        if isinstance(cs.get("tips"), list):
+            cs["tips"] = [t for t in (_filter_gender_sentences(x, gender) for x in cs["tips"]) if t]
+
+
+def _group_daeun_by_life_stage(saju_data: dict[str, Any], korean_age: int) -> dict[str, Any]:
+    """기존 daeun.pillars를 초년(0~30세)·중년(30~60세)·말년(60세 이후) 3시기로 배정 (경계 겹침은 더 많이 속한 시기 우선)."""
+    daeun = saju_data.get("daeun") or {}
+    pillars = daeun.get("pillars") or []
+    start_age = int(daeun.get("start_age") or 1)
+
+    buckets: dict[str, list[dict[str, Any]]] = {"early": [], "middle": [], "late": []}
+    stage_ranges = {"early": (0, 30), "middle": (30, 60), "late": (60, 120)}
+
+    for p in pillars:
+        s_age = int(p.get("start_age", 0))
+        e_age = int(p.get("end_age", s_age + 9))
+        best_stage = "early"
+        best_overlap = -1
+        for st_key, (lo, hi) in stage_ranges.items():
+            ov = max(0, min(e_age + 1, hi) - max(s_age, lo))
+            if ov > best_overlap:
+                best_overlap = ov
+                best_stage = st_key
+        item = dict(p)
+        item["crosses_30"] = (s_age < 30 <= e_age)
+        item["crosses_60"] = (s_age < 60 <= e_age)
+        buckets[best_stage].append(item)
+
+    if korean_age < 30:
+        cur_stage = "early"
+        past_stages: set[str] = set()
+    elif korean_age < 60:
+        cur_stage = "middle"
+        past_stages = {"early"}
+    else:
+        cur_stage = "late"
+        past_stages = {"early", "middle"}
+
+    meta = {
+        "early": ("초년운 (0~30세)", "성장과 진로의 토대"),
+        "middle": ("중년운 (30~60세)", "사회적 성취와 확장"),
+        "late": ("말년운 (60세 이후)", "안정과 삶의 결실"),
+    }
+    out: dict[str, Any] = {}
+    for st_key in ("early", "middle", "late"):
+        lbl, sub = meta[st_key]
+        out[st_key] = {
+            "key": st_key,
+            "label": lbl,
+            "subtitle": sub,
+            "pillars": buckets[st_key],
+            "is_current": (st_key == cur_stage),
+            "is_past": (st_key in past_stages),
+            "pre_daeun_end": max(0, start_age - 1) if st_key == "early" else 0,
+        }
+    return out
 
 
 def _polish_tone_text(text: str) -> str:
@@ -3447,6 +3714,9 @@ def _annotate_first_terms(text: str, explained_terms: set[str]) -> str:
 
 _SECTION_CONCRETE_TIPS: dict[str, str] = {
     "summary": "오늘 일정 중 가장 중요한 일 1가지를 오전 시간대에 먼저 마무리하고, 나머지는 우선순위를 나누어 진행해 보세요.",
+    "early_life": "배움과 다양한 경험 속에서 나만의 강점 1~2가지를 선명하게 찾아가는 시기로 삼아 보세요.",
+    "middle_life": "쌓아온 실력과 인맥을 바탕으로 대표 성과와 안정적인 자산 기반을 차근차근 구축해 보세요.",
+    "late_life": "무리한 확장보다 건강한 생활 리듬과 마음을 나누는 소중한 관계를 편안히 돌보는 데 집중하세요.",
     "personality": "감정이 올라오거나 결정이 흔들릴 때 10분만 산책하거나 메모로 생각을 정리한 뒤 답해 보세요.",
     "wealth": "이번 달 고정 지출과 변동 지출을 5분만 점검하고, 큰 금액의 결정은 하루 이상 숙고한 뒤 확정하세요.",
     "career": "지금 맡은 일에서 나만의 강점이 드러나는 핵심 과제 1가지를 정해 이번 주 대표 결과물로 완성해 보세요.",
@@ -3503,6 +3773,21 @@ _SECTION_FALLBACK_SENTENCES: dict[str, list[str]] = {
         "타고난 기질의 균형을 잘 이해하고 나만의 페이스를 지킬수록 삶이 한결 편안하게 풀립니다.",
         "강한 기운은 목표 추진에 활용하고, 부족한 기운은 일상 습관으로 보완하면 안정감이 커집니다.",
         "무리하게 속도를 내기보다 나에게 맞는 방향을 꾸준히 이어가는 것이 가장 큰 강점입니다.",
+    ],
+    "early_life": [
+        "초년기는 학업과 주변 환경 속에서 나만의 가치관과 진로 방향이 서서히 잡혀가는 토대의 시기예요.",
+        "가정과 학창 시절의 경험이 이후 선택의 기준이 되므로 기본기를 차분히 다질수록 큰 자산이 됩니다.",
+        "빠른 결과보다 폭넓은 배움과 건강한 생활 습관을 익혀 두면 중년기의 도약이 훨씬 수월해집니다.",
+    ],
+    "middle_life": [
+        "중년기는 그동안 쌓아온 역량을 사회적 성과와 안정적인 재정 기반으로 연결하는 핵심 도약기예요.",
+        "일과 가정의 균형을 맞추면서 나만의 전문 영역을 분명히 세울수록 주변의 신뢰와 기회가 커집니다.",
+        "흐름이 바뀌는 전환점마다 무리한 확장보다 실속을 챙기는 기준을 지키면 안정적으로 성장할 수 있어요.",
+    ],
+    "late_life": [
+        "말년기는 그동안 이룬 성과를 차분히 누리며 건강한 컨디션과 마음의 여유를 지키는 안정기예요.",
+        "가까운 가족·후배들과 따뜻한 지혜를 나누되, 나만의 소소한 취미와 규칙적인 생활 리듬을 챙기면 더욱 편안해집니다.",
+        "무리한 부담을 내려놓고 건강 관리와 안정적인 자산 유지에 집중하면 품격 있는 결실을 누릴 수 있어요.",
     ],
     "personality": [
         "겉으로 보이는 차분한 인상 속에 자신만의 분명한 기준과 깊은 생각을 품고 있는 편이에요.",
@@ -3652,9 +3937,27 @@ def _generate_gemini_interpretation(
     api_key: str,
     tone: str = "modern",
 ) -> dict[str, Any]:
-    """Gemini API로 프리미엄 대시보드 + 고사양/저사양 매뉴얼 + Citation 근거 + 10개 심층 섹션 생성."""
+    """Gemini API로 프리미엄 대시보드 + 고사양/저사양 매뉴얼 + Citation 근거 + 13개 심층 섹션 생성."""
     timing = _find_current_daeun_and_saeun(saju_data)
     compact_saju = _compact_saju_summary(saju_data)
+    life_stages = _group_daeun_by_life_stage(saju_data, int(timing.get("korean_age") or 30))
+    compact_saju["시기별_대운_구간"] = {
+        k: {
+            "시기": v["label"],
+            "현재_시기_여부": v["is_current"],
+            "지난_시기_여부": v["is_past"],
+            "대운_목록": [
+                {
+                    "나이": p.get("age_range"),
+                    "간지": f"{p.get('ganji', '')}({p.get('gan_kr', '')}{p.get('ji_kr', '')})",
+                    "십성": p.get("sipsung", ""),
+                    "오행": f"{(p.get('oh') or {}).get('gan', {}).get('element', '')}/{(p.get('oh') or {}).get('ji', {}).get('element', '')}",
+                }
+                for p in v["pillars"]
+            ],
+        }
+        for k, v in life_stages.items()
+    }
     cards_text = _format_cards_compact(cards)
     matched_cases = KB.match_case_studies(extract_keys_from_saju(saju_data), limit=2)
     cases_text = format_case_studies_for_prompt(matched_cases)
@@ -3678,13 +3981,15 @@ def _generate_gemini_interpretation(
 
     system_prompt = (
         "당신은 정통 자평명리학 기반의 프리미엄 사주 컨설턴트입니다. "
-        "제공된 만세력 데이터(원국·오행·오행장기/한열체질·합충파형해·현재 대운·올해 세운)와 사주 지식 카드를 깊이 있게 종합하여, "
-        "유료 프리미엄 리포트 수준의 입체적인 10개 섹션 풀이를 작성하세요. "
-        "특히 대운(⑦)·세운(⑧)·건강 체질(⑨) 섹션에서는 오행-오장(간·심·위·폐·신) 과다/부족, 출생 계절·시간대 한열 체질, "
+        "제공된 만세력 데이터(원국·오행·오행장기/한열체질·합충파형해·시기별_대운_구간·현재 대운·올해 세운)와 사주 지식 카드를 깊이 있게 종합하여, "
+        "유료 프리미엄 리포트 수준의 입체적인 13개 섹션 풀이를 작성하세요. "
+        "② 초년운(0~30세)·③ 중년운(30~60세)·④ 말년운(60세 이후) 섹션은 반드시 제공된 `시기별_대운_구간`의 나이·간지·십성 데이터만 사용해 작성하고 임의로 나이·간지를 지어내지 마세요. "
+        "현재_시기_여부가 true인 시기에는 '지금 이 시기'를 명시하고, 지난_시기_여부가 true인 시기에는 미래 조언 대신 '이 시기에 만들어진 패턴/자산' 관점으로 서술하세요. "
+        "특히 대운(⑩)·세운(⑪)·건강 체질(⑫) 섹션에서는 오행-오장(간·심·위·폐·신) 과다/부족, 출생 계절·시간대 한열 체질, "
         "현재 대운의 상·하반기 7:3 배분 원리(앞 5년 천간 70%·지지 30% vs 뒤 5년 천간 30%·지지 70%, 현재 몇 년 차인지 명시), "
         "그리고 현재 대운·올해 세운 오행이 체질·장기 균형에 미치는 조후 영향을 반드시 종합 판단해 반영하세요. "
         f"{tone_instruction}\n"
-        "근거 없는 미신·공포 조장은 배제하고 반드시 지정된 JSON 스키마로만 응답하세요."
+        "근거 없는 미신·공포 조장(말년 병 단정 등)은 배제하고 반드시 지정된 JSON 스키마로만 응답하세요."
     )
     user_prompt = f"""아래 만세력 데이터와 매칭된 지식 카드를 바탕으로 프리미엄 사주 리포트를 작성해 주세요.
 
@@ -3730,15 +4035,18 @@ def _generate_gemini_interpretation(
   }},
   "sections": [
     {{"id": "summary", "group": "core", "number": "①", "title": "사주 총평 & 원국 핵심 구조", "headline": "한 줄 핵심 요약", "basis": ["근거1(예: 일주/오행)", "근거2(예: 합충/통근)"], "content": "3~4문장 깊이 있는 해석", "highlights": ["핵심1", "핵심2", "핵심3"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "personality", "group": "core", "number": "②", "title": "타고난 기질과 내면 심리", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "겉성격·속마음·스트레스 패턴(원국 암합이 있으면 감추어진 진짜 성향·욕구 포함) 3~4문장", "highlights": ["강점1", "강점2", "주의1"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "wealth", "group": "career", "number": "③", "title": "재물운과 자산 관리 전략", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "수입 구조·재물 누수·투자 성향 3~4문장", "highlights": ["재물강점", "주의포인트", "추천전략"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "career", "group": "career", "number": "④", "title": "직업 적성과 사회적 성공 공식", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "추천 직무 TOP3·조직형 vs 독립형 3~4문장", "highlights": ["추천직무1", "추천직무2", "성공열쇠"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "love", "group": "relation", "number": "⑤", "title": "연애 스타일과 배우자·결혼운", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "연애 패턴·어울리는 파트너·유지법 3~4문장", "highlights": ["연애강점", "이상적파트너", "관계주의점"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "relationships", "group": "relation", "number": "⑥", "title": "대인관계·귀인운과 갈등 포인트", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "귀인 유형·협업 스타일·갈등 예방 3~4문장", "highlights": ["귀인유형", "협업강점", "갈등주의"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "daeun_flow", "group": "timing", "number": "⑦", "title": "현재 대운(10년) 상·하반기 흐름과 인생 전환기", "headline": "한 줄 핵심 요약", "basis": ["현재대운간지·상하반기단계", "천간/지지십성작용"], "content": "현재 대운이 상반기(앞 5년 천간 70%·지지 30%)인지 하반기(뒤 5년 천간 30%·지지 70%)인지 명시하고, 앞 5년과 뒤 5년의 흐름 차이 및 전략 3~4문장", "highlights": ["상반기(앞5년·천간주도)포인트", "하반기(뒤5년·지지주도)포인트", "현재시점핵심전략"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "saeun_year", "group": "timing", "number": "⑧", "title": "올해({timing['current_year']}년) 세운과 상·하반기 전략", "headline": "한 줄 핵심 요약", "basis": ["올해세운간지", "십성작용"], "content": "올해 세운 작용·상하반기 행동 포커스 3~4문장", "highlights": ["올해핵심키워드", "상반기포커스", "하반기포커스"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "health", "group": "health", "number": "⑨", "title": "건강 체질과 컨디션 관리", "headline": "한 줄 핵심 요약", "basis": ["오행과다/부족", "합충근거"], "content": "오행 기반 체질·취약 부위·회복 루틴 3~4문장", "highlights": ["체질특징", "취약포인트", "추천루틴"], "action_tip": "구체적 1줄 실행 팁"}},
-    {{"id": "advice", "group": "health", "number": "⑩", "title": "맞춤형 개운 액션 플랜", "headline": "한 줄 핵심 요약", "basis": ["핵심용신/보완오행"], "content": "직장·재무·관계 개운 전략 3~4문장", "highlights": ["액션1(직장)", "액션2(재무)", "액션3(관계)"], "action_tip": "오늘 당장 시작할 1가지 행동"}}
+    {{"id": "early_life", "group": "life_stage", "number": "②", "title": "초년운 (0~30세) · 성장과 진로의 토대", "headline": "한 줄 핵심 요약", "basis": ["초년 대운 간지·나이"], "content": "제공된 시기별_대운_구간.early 대운 나이·간지 순서대로 학업·성장·진로 흐름 3~4문장", "highlights": ["강점", "주의", "핵심과제"], "action_tip": "지난 시기면 회고 패턴, 현재/미래면 구체 행동 1줄"}},
+    {{"id": "middle_life", "group": "life_stage", "number": "③", "title": "중년운 (30~60세) · 사회적 성취와 확장", "headline": "한 줄 핵심 요약", "basis": ["중년 대운 간지·나이"], "content": "제공된 시기별_대운_구간.middle 대운 나이·간지 순서대로 직업·재물·전환점 3~4문장", "highlights": ["강점", "주의", "핵심과제"], "action_tip": "지난 시기면 회고 패턴, 현재/미래면 구체 행동 1줄"}},
+    {{"id": "late_life", "group": "life_stage", "number": "④", "title": "말년운 (60세 이후) · 안정과 삶의 결실", "headline": "한 줄 핵심 요약", "basis": ["말년 대운 간지·나이"], "content": "제공된 시기별_대운_구간.late 대운 나이·간지 순서대로 건강 관리·안정·인간관계 3~4문장(단정 예언 금지)", "highlights": ["강점", "주의", "핵심과제"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "personality", "group": "core", "number": "⑤", "title": "타고난 기질과 내면 심리", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "겉성격·속마음·스트레스 패턴 3~4문장", "highlights": ["강점1", "강점2", "주의1"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "wealth", "group": "career", "number": "⑥", "title": "재물운과 자산 관리 전략", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "수입 구조·재물 누수·투자 성향 3~4문장", "highlights": ["재물강점", "주의포인트", "추천전략"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "career", "group": "career", "number": "⑦", "title": "직업 적성과 사회적 성공 공식", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "추천 직무 TOP3·조직형 vs 독립형 3~4문장", "highlights": ["추천직무1", "추천직무2", "성공열쇠"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "love", "group": "relation", "number": "⑧", "title": "연애 스타일과 배우자·결혼운", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "연애 패턴·어울리는 파트너·유지법 3~4문장", "highlights": ["연애강점", "이상적파트너", "관계주의점"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "relationships", "group": "relation", "number": "⑨", "title": "대인관계·귀인운과 갈등 포인트", "headline": "한 줄 핵심 요약", "basis": ["근거1", "근거2"], "content": "귀인 유형·협업 스타일·갈등 예방 3~4문장", "highlights": ["귀인유형", "협업강점", "갈등주의"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "daeun_flow", "group": "timing", "number": "⑩", "title": "현재 대운(10년) 상·하반기 흐름과 인생 전환기", "headline": "한 줄 핵심 요약", "basis": ["현재대운간지·상하반기단계", "천간/지지십성작용"], "content": "현재 대운 상반기/하반기 7:3 배분 및 전략 3~4문장", "highlights": ["상반기포인트", "하반기포인트", "현재시점핵심전략"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "saeun_year", "group": "timing", "number": "⑪", "title": "올해({timing['current_year']}년) 세운과 상·하반기 전략", "headline": "한 줄 핵심 요약", "basis": ["올해세운간지", "십성작용"], "content": "올해 세운 작용·상하반기 행동 포커스 3~4문장", "highlights": ["올해핵심키워드", "상반기포커스", "하반기포커스"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "health", "group": "health", "number": "⑫", "title": "건강 체질과 컨디션 관리", "headline": "한 줄 핵심 요약", "basis": ["오행과다/부족", "합충근거"], "content": "오행 기반 체질·취약 부위·회복 루틴 3~4문장", "highlights": ["체질특징", "취약포인트", "추천루틴"], "action_tip": "구체적 1줄 실행 팁"}},
+    {{"id": "advice", "group": "health", "number": "⑬", "title": "맞춤형 개운 액션 플랜", "headline": "한 줄 핵심 요약", "basis": ["핵심용신/보완오행"], "content": "직장·재무·관계 개운 전략 3~4문장", "highlights": ["액션1(직장)", "액션2(재무)", "액션3(관계)"], "action_tip": "오늘 당장 시작할 1가지 행동"}}
   ]
 }}
 """
@@ -3750,12 +4058,13 @@ def _generate_gemini_interpretation(
         cleaned = re.sub(r"\s*```$", "", cleaned)
     parsed = json.loads(cleaned)
     sections = parsed.get("sections", [])
-    if len(sections) < 5:
+    if len(sections) < 10:
         raise ValueError("Gemini 응답 섹션 수가 부족합니다.")
 
     # Gemini 응답에도 tone-softening-rules.md (10대 규칙) + 성별 필터 후처리 보장
     is_modern = (tone != "expert")
-    _postprocess_sections(sections, is_modern=is_modern, gender=saju_data.get("input", {}).get("gender", ""))
+    gender_val = saju_data.get("input", {}).get("gender", "")
+    _postprocess_sections(sections, is_modern=is_modern, gender=gender_val)
 
     persona = parsed.get("persona", {})
     if is_modern and isinstance(persona, dict):
@@ -3782,7 +4091,7 @@ def _generate_gemini_interpretation(
         "tips": closing_tips[:3],
     }
 
-    return {
+    gemini_out = {
         "mode": "gemini",
         "tone": tone,
         "model": used_model,
@@ -3805,6 +4114,8 @@ def _generate_gemini_interpretation(
         "sections": sections,
         "closing_summary": closing_summary,
     }
+    _apply_report_wide_gender_filter(gemini_out, gender_val)
+    return gemini_out
 
 
 # ---------------------------------------------------------------------------

@@ -596,14 +596,17 @@
       const healthDisclaimer = sec.id === "health"
         ? `<div class="health-disclaimer">※ 건강 관련 내용은 참고용이며, 불편한 증상이 있으면 반드시 전문가와 상담하세요.</div>`
         : "";
+      const curStageBadge = sec.is_current_stage
+        ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border-color:#93c5fd;">지금 이 시기</span>`
+        : "";
       return `
       <article class="interpret-section ${group === "all" && idx === 0 ? "full-span" : ""}">
-        <div class="section-head"><span>${sec.number || ""}</span><span>${sec.title}</span></div>
-        ${sec.headline ? `<div class="section-headline">${sec.headline}</div>` : ""}
-        ${showBasis.length ? `<div class="badge-list">${showBasis.map((b) => `<span class="badge badge-citation">${b}</span>`).join("")}</div>` : ""}
-        <p class="section-content">${sec.content || ""}</p>
-        ${sec.highlights && sec.highlights.length ? `<ul class="section-highlights">${sec.highlights.map((h) => `<li>${h}</li>`).join("")}</ul>` : ""}
-        ${sec.action_tip ? `<div class="action-tip-box"><strong>실천 팁:</strong> ${sec.action_tip}</div>` : ""}
+        <div class="section-head"><span>${escapeHtml(sec.number || "")}</span><span>${escapeHtml(sec.title)}</span>${curStageBadge}</div>
+        ${sec.headline ? `<div class="section-headline">${escapeHtml(sec.headline)}</div>` : ""}
+        ${showBasis.length ? `<div class="badge-list">${showBasis.map((b) => `<span class="badge badge-citation">${escapeHtml(b)}</span>`).join("")}</div>` : ""}
+        <p class="section-content">${escapeHtml(sec.content || "")}</p>
+        ${sec.highlights && sec.highlights.length ? `<ul class="section-highlights">${sec.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
+        ${sec.action_tip ? `<div class="action-tip-box"><strong>${sec.is_past_stage ? "이 시기의 패턴:" : "실천 팁:"}</strong> ${escapeHtml(sec.action_tip)}</div>` : ""}
         ${healthDisclaimer}
       </article>
       `;
@@ -724,9 +727,9 @@
       if (closingEl && closing && (closing.paragraph || (closing.tips && closing.tips.length))) {
         closingEl.classList.remove("hidden");
         closingEl.innerHTML = `
-          <h3>${closing.title || "마무리 · 올해 꼭 챙겨야 할 핵심 조언 3가지"}</h3>
-          ${closing.paragraph ? `<p>${closing.paragraph}</p>` : ""}
-          ${closing.tips && closing.tips.length ? `<ul>${closing.tips.map((t) => `<li>${t}</li>`).join("")}</ul>` : ""}
+          <h3>${escapeHtml(closing.title || "마무리 · 올해 꼭 챙겨야 할 핵심 조언 3가지")}</h3>
+          ${closing.paragraph ? `<p>${escapeHtml(closing.paragraph)}</p>` : ""}
+          ${closing.tips && closing.tips.length ? `<ul>${closing.tips.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : ""}
         `;
       } else if (closingEl) {
         closingEl.classList.add("hidden");

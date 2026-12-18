@@ -1,4 +1,4 @@
-"""사주프로 10대 심층 리포트 문장 품질 회귀 테스트 (REVIEW-2026-12-17 P0 #1~#5 + P2 #12)."""
+"""사주프로 13대 심층 리포트 문장 품질 + 초·중·말년운 회귀 테스트 (REVIEW-2026-12-17/19 + LIFE-STAGE-SECTIONS-SPEC)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,13 @@ if str(WEB_DIR) not in sys.path:
 import main as app_main  # noqa: E402
 
 
+# 연령대별(20대 · 40대 · 50대 · 60대 이상 · 시간모름) 5개 샘플
 SAMPLE_CHARTS = [
-    ("남성_1974", app_main.SajuRequest(name="김철수", gender="남", calendar_type="solar", year=1974, month=3, day=15, hour=6, minute=30)),
-    ("여성_1988", app_main.SajuRequest(name="김지연", gender="여", calendar_type="solar", year=1988, month=11, day=22, hour=14, minute=10)),
-    ("남성_시간모름", app_main.SajuRequest(name="", gender="남", calendar_type="solar", year=1990, month=5, day=15, unknown_time=True)),
-    ("여성_1995", app_main.SajuRequest(name="이지은", gender="여", calendar_type="solar", year=1995, month=7, day=4, hour=21, minute=45)),
-    ("남성_1966", app_main.SajuRequest(name="박성훈", gender="남", calendar_type="solar", year=1966, month=1, day=19, hour=9, minute=0)),
+    ("20대_여성_2001", app_main.SajuRequest(name="박수빈", gender="여", calendar_type="solar", year=2001, month=5, day=30, hour=10, minute=20), "early_life"),
+    ("40대_남성_1984", app_main.SajuRequest(name="이준호", gender="남", calendar_type="solar", year=1984, month=6, day=15, hour=9, minute=0), "middle_life"),
+    ("50대_남성_1974", app_main.SajuRequest(name="김철수", gender="남", calendar_type="solar", year=1974, month=3, day=15, hour=6, minute=30), "middle_life"),
+    ("60대_여성_1960", app_main.SajuRequest(name="최영희", gender="여", calendar_type="solar", year=1960, month=3, day=15, hour=10, minute=0), "late_life"),
+    ("30대_남성_시간모름", app_main.SajuRequest(name="", gender="남", calendar_type="solar", year=1990, month=5, day=15, unknown_time=True), "middle_life"),
 ]
 
 FEMALE_ONLY_RE = re.compile(r"부인과|자궁|유방|임신|난소|생리|출산|산후|월경|불임")
@@ -30,13 +31,14 @@ DANGLING_LEAD_RE = re.compile(r"^(?:은|는|이|가|을|를|에|에서|에는|�
 DIET_PHRASE_RE = re.compile(r"(?:신맛|쓴맛|단맛|매운맛|짠맛)\s*음식\([^)]+\)")
 
 
-def _run_report(req: app_main.SajuRequest) -> dict:
+def _run_report(req: app_main.SajuRequest) -> tuple[dict, dict]:
     saju = asyncio.run(app_main.api_calculate_manseryeok(req))
-    return asyncio.run(
+    report = asyncio.run(
         app_main.api_interpret_saju(
             app_main.InterpretRequest(saju_data=saju, tone="modern", engine_mode="local")
         )
     )
+    return saju, report
 
 
 def _collect_all_strings(report: dict) -> list[str]:
@@ -58,34 +60,62 @@ def _collect_all_strings(report: dict) -> list[str]:
     return [x for x in out if x]
 
 
-def test_p0_report_quality_all_samples() -> None:
-    for label, req in SAMPLE_CHARTS:
-        report = _run_report(req)
+def test_p0_and_life_stages_all_samples() -> None:
+    for label, req, expected_cur_stage in SAMPLE_CHARTS:
+        saju, report = _run_report(req)
         all_texts = _collect_all_strings(report)
         joined = "\n".join(all_texts)
 
-        # P0 #1: 성별 불일치 건강 문구 0건
+        # 1) 13개 섹션 구성 및 총평 바로 뒤 초년·중년·말년운 순서 검증
+        sections = report.get("sections", [])
+        assert len(sections) == 13, f"[{label}] 섹션 수 오류: {len(sections)}"
+        assert [s["id"] for s in sections[:4]] == ["summary", "early_life", "middle_life", "late_life"], (
+            f"[{label}] 앞 4개 섹션 순서 불일치: {[s['id'] for s in sections[:4]]}"
+        )
+
+        # 2) 현재 시기 표시 & 지난 시기 회고 관점 검증
+        stage_secs = {s["id"]: s for s in sections[1:4]}
+        for sid, sec in stage_secs.items():
+            assert sec.get("is_current_stage") == (sid == expected_cur_stage), (
+                f"[{label}][{sid}] 현재 시기 표시 오류 (expected={expected_cur_stage})"
+            )
+            if sec.get("is_past_stage"):
+                assert "앞으로" not in sec["action_tip"], f"[{label}][{sid}] 지난 시기에 미래 조언 혼입: {sec['action_tip']}"
+
+        # 3) 실제 대운 간지가 시기 섹션 basis에 일치하는지 확인
+        actual_daeun_ganji = {p["ganji"] for p in (saju.get("daeun") or {}).get("pillars", [])}
+        stage_basis_joined = " ".join(" ".join(s.get("basis", [])) for s in sections[1:4])
+        matched_gj = [gj for gj in actual_daeun_ganji if gj in stage_basis_joined]
+        assert len(matched_gj) >= 4, f"[{label}] 대운 간지 매칭 부족: {matched_gj}"
+
+        # 4) 초·중·말년 시기 간 본문 문장 중복 0건
+        stage_sents: list[str] = []
+        for s in sections[1:4]:
+            for sent in re.split(r"(?<=[.!?])\s+", s["content"]):
+                norm = re.sub(r"\s+", "", sent)[:35]
+                if norm:
+                    assert norm not in stage_sents, f"[{label}] 시기 간 중복 문장: {sent}"
+                    stage_sents.append(norm)
+
+        # 5) 성별 불일치 건강 문구 0건
         if req.gender in ("남", "M"):
             assert not FEMALE_ONLY_RE.search(joined), f"[{label}] 남성 리포트에 여성 전용 건강 문구 발견"
         else:
             assert not MALE_ONLY_RE.search(joined), f"[{label}] 여성 리포트에 남성 전용 건강 문구 발견"
 
-        # P0 #2: 동일 식단 추천 문구(l_diet) 전체 리포트 1회 이하
+        # 6) 식단 추천 중복 1회 이하
         diet_hits = DIET_PHRASE_RE.findall(joined)
         assert len(diet_hits) <= 1, f"[{label}] 식단 추천 중복({len(diet_hits)}회): {diet_hits}"
 
-        # P0 #3 & #5: 10개 섹션 모두 최소 3문장 이상 & 이론 설명 문구 배제
-        sections = report.get("sections", [])
-        assert len(sections) == 10, f"[{label}] 섹션 수 부족: {len(sections)}"
+        # 7) 13개 전 섹션 최소 3문장 이상 & 교과서 이론 혼입 0건
         for sec in sections:
             sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", sec["content"]) if s.strip()]
             assert len(sents) >= 3, f"[{label}][{sec['id']}] 문장 수 부족({len(sents)}): {sec['content']}"
             assert "천간합은" not in sec["content"], f"[{label}][{sec['id']}] 교과서 이론 문구 혼입"
 
-        # P0 #4: 깨진 조사·오타·반말·주어 탈락 0건
+        # 8) 깨진 조사·오타·반말·주어 탈락 0건
         broken = BROKEN_JOSA_RE.findall(joined)
         assert not broken, f"[{label}] 깨진 조사/오타 발견: {broken}"
-
         for txt in all_texts:
             for s in re.split(r"(?<=[.!?])\s+", txt.strip()):
                 s = s.strip()
@@ -94,3 +124,10 @@ def test_p0_report_quality_all_samples() -> None:
                 core = s.split(":", 1)[1].strip() if ":" in s[:20] else s
                 assert not DANGLING_LEAD_RE.match(core), f"[{label}] 주어 탈락 문장: {s}"
                 assert not IMPOLITE_RE.search(s), f"[{label}] 반말/명령조 잔존: {s}"
+
+
+def test_empty_gender_blocks_both_gender_keywords() -> None:
+    sample = "기본 체력은 양호합니다. 자궁 및 부인과 건강을 챙기세요. 전립선 관리도 중요합니다."
+    out = app_main._filter_gender_sentences(sample, "")
+    assert "자궁" not in out and "부인과" not in out and "전립선" not in out
+    assert "기본 체력은 양호합니다." in out
