@@ -4603,3 +4603,57 @@ async def api_psych_score(req: PsychScoreRequest) -> dict[str, Any]:
         return score_psych_test(req.test_id, req.answers)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# 태어난 시간 찾기 (12시진 후보 추정 · BIRTH-TIME-FINDER-SPEC.md)
+# ---------------------------------------------------------------------------
+class BirthTimePrepareRequest(BaseModel):
+    year: int = Field(..., ge=1800, le=2200)
+    month: int = Field(..., ge=1, le=12)
+    day: int = Field(..., ge=1, le=31)
+    gender: Literal["남", "여", "M", "F"] = Field(default="남")
+    calendar_type: Literal["solar", "lunar", "lunar_leap"] = Field(default="solar")
+    approx_period: Literal["all", "dawn", "morning", "day", "evening"] = Field(default="all")
+    apply_dst: bool = Field(default=True)
+
+
+class BirthTimeEvaluateRequest(BirthTimePrepareRequest):
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+@app.post("/api/birth-time-finder/prepare")
+async def api_birth_time_prepare(req: BirthTimePrepareRequest) -> dict[str, Any]:
+    from birth_time_finder import prepare_birth_time_finder
+    try:
+        return prepare_birth_time_finder(
+            year=req.year,
+            month=req.month,
+            day=req.day,
+            gender=req.gender,
+            is_lunar=req.calendar_type in ("lunar", "lunar_leap"),
+            is_leap_month=req.calendar_type == "lunar_leap",
+            approx_period=req.approx_period,
+            apply_dst=req.apply_dst,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"태어난 시간 찾기 준비 오류: {exc}") from exc
+
+
+@app.post("/api/birth-time-finder/evaluate")
+async def api_birth_time_evaluate(req: BirthTimeEvaluateRequest) -> dict[str, Any]:
+    from birth_time_finder import evaluate_birth_time_finder
+    try:
+        return evaluate_birth_time_finder(
+            year=req.year,
+            month=req.month,
+            day=req.day,
+            gender=req.gender,
+            is_lunar=req.calendar_type in ("lunar", "lunar_leap"),
+            is_leap_month=req.calendar_type == "lunar_leap",
+            approx_period=req.approx_period,
+            apply_dst=req.apply_dst,
+            answers=req.answers,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"태어난 시간 찾기 채점 오류: {exc}") from exc

@@ -1702,5 +1702,274 @@
     renderQ();
   }
 
+  let currentEstimatedSijin = null;
+
+  function showEstimatedBadge(sijinObj) {
+    const badge = $("estimatedTimeBadge");
+    if (!badge) return;
+    if (!sijinObj) {
+      badge.classList.add("hidden");
+      badge.innerHTML = "";
+      return;
+    }
+    badge.classList.remove("hidden");
+    badge.innerHTML = `
+      <span>이 풀이는 태어난 시간 찾기 결과(<strong>${escapeHtml(sijinObj.label)} 추정</strong>)를 적용해 본 거예요. 실제 출생 시간과 다르면 시주 관련 내용(자녀·말년 등)은 달라질 수 있어요.</span>
+      <button type="button" id="btnRevertThreePillar" class="btn btn-sm" style="background:#ffffff; border-color:#f59e0b; color:#92400e;">생년월일만으로 다시 보기</button>
+    `;
+    $("btnRevertThreePillar").addEventListener("click", () => {
+      currentEstimatedSijin = null;
+      showEstimatedBadge(null);
+      $("unknownTime").checked = true;
+      $("hour").disabled = true;
+      $("minute").disabled = true;
+      $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+  }
+
+  $("unknownTime").addEventListener("change", () => {
+    const unk = $("unknownTime").checked;
+    if ($("unknownTimeGuide")) $("unknownTimeGuide").classList.toggle("hidden", !unk);
+    if (unk) {
+      currentEstimatedSijin = null;
+      showEstimatedBadge(null);
+    }
+  });
+
+  if ($("btnRunThreePillar")) {
+    $("btnRunThreePillar").addEventListener("click", () => {
+      currentEstimatedSijin = null;
+      showEstimatedBadge(null);
+      if ($("birthTimeFinderCard")) $("birthTimeFinderCard").classList.add("hidden");
+      $("unknownTime").checked = true;
+      $("hour").disabled = true;
+      $("minute").disabled = true;
+      $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+  }
+
+  function openBirthTimeFinder() {
+    const card = $("birthTimeFinderCard");
+    if (!card) return;
+    card.classList.remove("hidden");
+    let approxPeriod = "all";
+    let questions = [];
+    let answers = {};
+    let qIdx = 0;
+
+    const getBaseBirthPayload = () => ({
+      year: Number($("year").value),
+      month: Number($("month").value),
+      day: Number($("day").value),
+      gender: $("gender").value,
+      calendar_type: $("calendarType").value,
+      approx_period: approxPeriod,
+      apply_dst: true,
+    });
+
+    const renderStart = () => {
+      const periods = [
+        { k: "all", label: "전혀 모르겠어요" },
+        { k: "dawn", label: "새벽 (23~05시)" },
+        { k: "morning", label: "아침 (05~09시)" },
+        { k: "day", label: "낮 (09~17시)" },
+        { k: "evening", label: "저녁·밤 (17~23시)" },
+      ];
+      card.innerHTML = `
+        <div class="anim-fade-up">
+          <div class="card-title">
+            <span>🔍 태어난 시간 찾기</span>
+            <span class="badge">약 2분 · 8문항</span>
+          </div>
+          <div style="font-size:0.88rem; color:#1e293b; line-height:1.65; margin-bottom:12px;">
+            사주에서 태어난 시간은 자녀·말년·직업의 결을 보는 자리예요. 12개 시간대 후보마다 달라지는 성향과 삶의 모습을 여쭤보고, 답하신 내용과 가장 잘 맞는 시간대를 좁혀 드릴게요.
+          </div>
+          <ul style="margin:0 0 14px; padding-left:18px; font-size:0.83rem; color:#475569; line-height:1.6;">
+            <li>정답이 있는 질문이 아니에요. 평소의 나와 가깝다고 느끼는 쪽을 고르시면 돼요.</li>
+            <li>모르겠거나 해당이 없으면 "모르겠어요"를 고르셔도 괜찮아요. 그 질문은 계산에서 빼고 넘어가요.</li>
+            <li>결과는 확정된 출생 시간이 아니라 추정이에요. 가능하시면 부모님이나 출생 기록으로 한 번 더 확인해 보시는 걸 권해요.</li>
+          </ul>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:14px;">
+            <div style="font-size:0.83rem; font-weight:700; color:#0f172a; margin-bottom:8px;">혹시 대략의 시간대라도 기억나시나요? (선택)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="approxPeriodRow">
+              ${periods.map((p) => `<button type="button" class="btn btn-sm approx-btn ${p.k === approxPeriod ? "btn-primary" : ""}" data-period="${p.k}">${p.label}</button>`).join("")}
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btnFinderStart" class="btn btn-primary" style="min-height:44px;">시작하기</button>
+            <button type="button" id="btnFinderCancel" class="btn" style="min-height:44px;">그만두고 생년월일만으로 보기</button>
+          </div>
+        </div>
+      `;
+      card.querySelectorAll(".approx-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          approxPeriod = b.dataset.period;
+          card.querySelectorAll(".approx-btn").forEach((x) => x.classList.toggle("btn-primary", x === b));
+        });
+      });
+      $("btnFinderCancel").addEventListener("click", () => {
+        card.classList.add("hidden");
+        $("unknownTime").checked = true;
+        $("hour").disabled = true;
+        $("minute").disabled = true;
+        $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+      $("btnFinderStart").addEventListener("click", async () => {
+        card.innerHTML = `<div style="color:var(--muted); font-size:0.88rem;">12개 시간대 후보의 차이를 분석하고 있어요...</div>`;
+        try {
+          const res = await fetch("/api/birth-time-finder/prepare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(getBaseBirthPayload()),
+          });
+          const d = await res.json();
+          if (!res.ok) throw new Error(d.detail || "준비 오류");
+          questions = d.questions || [];
+          answers = {};
+          qIdx = 0;
+          renderQuestion();
+        } catch (err) {
+          card.innerHTML = `<div class="notice-banner">태어난 시간 찾기 준비 오류: ${escapeHtml(err.message)}</div>`;
+        }
+      });
+      card.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+    };
+
+    const evaluateAndRender = async () => {
+      card.innerHTML = `<div style="color:var(--muted); font-size:0.88rem;">답하신 내용으로 가장 잘 맞는 시간대를 정리하고 있어요...</div>`;
+      try {
+        const res = await fetch("/api/birth-time-finder/evaluate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...getBaseBirthPayload(), answers }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || "채점 오류");
+        const confColor = d.confidence === "높음" ? "#15803d" : d.confidence === "보통" ? "#b45309" : "#475569";
+        card.innerHTML = `
+          <div class="anim-fade-up">
+            <div class="card-title">
+              <span>찾은 시간대 후보</span>
+              <span class="badge" style="color:${confColor};">확신도: ${escapeHtml(d.confidence)}</span>
+            </div>
+            <div style="font-size:1.05rem; font-weight:800; color:#0f172a; margin-bottom:8px;">${escapeHtml(d.headline)}</div>
+            <div style="font-size:0.89rem; color:#1e293b; line-height:1.65; margin-bottom:12px;">${escapeHtml(d.message)}</div>
+            ${d.jasi_notice ? `<div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:10px 12px; font-size:0.83rem; color:#92400e; margin-bottom:12px;">${escapeHtml(d.jasi_notice)}</div>` : ""}
+            <ul style="margin:0 0 14px; padding-left:18px; font-size:0.8rem; color:#475569; line-height:1.55;">
+              ${(d.common_notices || []).map((n) => `<li>${escapeHtml(n)}</li>`).join("")}
+            </ul>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              ${(d.top_candidates || []).map((c, idx) => `
+                <button type="button" class="btn ${idx === 0 ? "btn-primary" : ""} apply-sijin-btn" data-idx="${idx}" style="min-height:44px;">${escapeHtml(c.label)}으로 풀이 보기</button>
+              `).join("")}
+              <button type="button" id="btnFinderResultThree" class="btn" style="min-height:44px;">생년월일만으로 풀이 보기</button>
+              <button type="button" id="btnFinderRetry" class="btn" style="min-height:44px;">질문 다시 하기</button>
+            </div>
+          </div>
+        `;
+        card.querySelectorAll(".apply-sijin-btn").forEach((b) => {
+          b.addEventListener("click", () => {
+            const chosen = d.top_candidates[Number(b.dataset.idx)];
+            if (!chosen) return;
+            currentEstimatedSijin = chosen;
+            $("unknownTime").checked = false;
+            $("hour").disabled = false;
+            $("minute").disabled = false;
+            $("hour").value = chosen.hour;
+            $("minute").value = chosen.minute;
+            if ($("unknownTimeGuide")) $("unknownTimeGuide").classList.add("hidden");
+            card.classList.add("hidden");
+            showEstimatedBadge(chosen);
+            $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+          });
+        });
+        $("btnFinderResultThree").addEventListener("click", () => {
+          currentEstimatedSijin = null;
+          showEstimatedBadge(null);
+          card.classList.add("hidden");
+          $("unknownTime").checked = true;
+          $("hour").disabled = true;
+          $("minute").disabled = true;
+          $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+        });
+        $("btnFinderRetry").addEventListener("click", renderStart);
+      } catch (err) {
+        card.innerHTML = `<div class="notice-banner">채점 오류: ${escapeHtml(err.message)}</div>`;
+      }
+    };
+
+    const renderStopConfirm = () => {
+      card.innerHTML = `
+        <div class="anim-fade-up">
+          <div class="card-title"><span>잠시 멈추시겠어요?</span></div>
+          <div style="font-size:0.89rem; color:#1e293b; margin-bottom:14px;">여기까지 답하신 내용으로도 후보를 좁혀 볼 수 있어요. 결과를 보시겠어요, 아니면 생년월일만으로 풀이를 보시겠어요?</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btnStopEval" class="btn btn-primary" style="min-height:44px;">지금까지 답으로 결과 보기</button>
+            <button type="button" id="btnStopThree" class="btn" style="min-height:44px;">생년월일만으로 풀이 보기</button>
+            <button type="button" id="btnStopResume" class="btn" style="min-height:44px;">계속 답하기</button>
+          </div>
+        </div>
+      `;
+      $("btnStopEval").addEventListener("click", evaluateAndRender);
+      $("btnStopThree").addEventListener("click", () => {
+        card.classList.add("hidden");
+        $("unknownTime").checked = true;
+        $("hour").disabled = true;
+        $("minute").disabled = true;
+        $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+      $("btnStopResume").addEventListener("click", renderQuestion);
+    };
+
+    const renderQuestion = () => {
+      const q = questions[qIdx];
+      const answeredCount = Object.keys(answers).length;
+      const pct = Math.round(((qIdx + 1) / questions.length) * 100);
+      card.innerHTML = `
+        <div class="anim-fade-up">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+            <strong style="font-size:0.86rem; color:#1d4ed8;">질문 ${qIdx + 1} / ${questions.length} · 지금까지 답하신 내용으로 후보가 좁혀지고 있어요.</strong>
+            <div style="display:flex; gap:6px;">
+              ${qIdx > 0 ? `<button type="button" id="btnFinderPrev" class="btn btn-sm">← 이전 질문</button>` : ""}
+              <button type="button" id="btnFinderStop" class="btn btn-sm">그만두기</button>
+            </div>
+          </div>
+          <div class="score-bar" style="margin-bottom:12px;"><div class="score-fill" style="width:${pct}%;"></div></div>
+          ${qIdx === 4 ? `<div style="font-size:0.8rem; color:#0f766e; font-weight:700; margin-bottom:8px;">✦ 절반쯤 왔어요. 답이 쌓일수록 후보가 또렷해지고 있어요.</div>` : ""}
+          <div style="font-size:0.79rem; color:#57534e; margin-bottom:6px;">${escapeHtml(q.guide)}</div>
+          <div style="font-size:1.02rem; font-weight:800; color:#0f172a; margin-bottom:12px;">${escapeHtml(q.question)}</div>
+          <div>
+            ${q.options.map((o) => `<button type="button" class="psych-opt-btn finder-opt-btn ${answers[q.id] === o.key ? "picked" : ""}" data-key="${escapeHtml(o.key)}">${escapeHtml(o.label)}</button>`).join("")}
+          </div>
+          ${answeredCount >= 4 ? `<div style="margin-top:8px; text-align:right;"><button type="button" id="btnFinderEarly" class="btn btn-sm">여기서 그만하고 결과 보기</button></div>` : ""}
+        </div>
+      `;
+      if ($("btnFinderPrev")) {
+        $("btnFinderPrev").addEventListener("click", () => {
+          qIdx = Math.max(0, qIdx - 1);
+          renderQuestion();
+        });
+      }
+      $("btnFinderStop").addEventListener("click", renderStopConfirm);
+      if ($("btnFinderEarly")) $("btnFinderEarly").addEventListener("click", evaluateAndRender);
+      card.querySelectorAll(".finder-opt-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          answers[q.id] = b.dataset.key;
+          if (qIdx + 1 < questions.length) {
+            qIdx += 1;
+            renderQuestion();
+          } else {
+            evaluateAndRender();
+          }
+        });
+      });
+    };
+
+    renderStart();
+  }
+
+  if ($("btnOpenTimeFinder")) $("btnOpenTimeFinder").addEventListener("click", openBirthTimeFinder);
+  if ($("btnOpenTimeFinderLink")) $("btnOpenTimeFinderLink").addEventListener("click", openBirthTimeFinder);
+
   renderProfiles();
 })();

@@ -800,7 +800,17 @@
             </details>
 
             <div class="form-footer">
-              <label class="checkbox-label"><input id="unknownTime" type="checkbox" /> 태어난 시간을 모릅니다 (삼주 기준)</label>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <label class="checkbox-label"><input id="unknownTime" type="checkbox" /> 태어난 시간을 모릅니다 (삼주 기준)</label>
+                <button type="button" id="btnOpenTimeFinderLink" class="btn btn-sm" style="color:#1d4ed8; border-color:#bfdbfe; background:#eff6ff;">🔍 시간이 확실하지 않으신가요? 질문으로 찾기</button>
+              </div>
+              <div id="unknownTimeGuide" class="hidden" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.83rem; color:#1e293b; line-height:1.55;">
+                <div>태어난 시간을 모르셔도 괜찮아요. 생년월일만으로 보는 풀이도 가능하고, 몇 가지 질문에 답하시면 태어난 시간대를 좁혀서 더 자세한 풀이를 볼 수 있어요.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                  <button type="button" id="btnOpenTimeFinder" class="btn btn-primary btn-sm" style="min-height:38px;">질문으로 태어난 시간 찾기</button>
+                  <button type="button" id="btnRunThreePillar" class="btn btn-sm" style="min-height:38px;">그냥 생년월일만으로 보기</button>
+                </div>
+              </div>
               <button id="btnSubmit" type="submit" class="btn btn-gold">내 사주 바로 보기</button>
             </div>
             <div class="privacy-note">※ 생년월일은 서버에 저장되지 않으며, 프로필 저장 버튼을 누를 때만 이 기기(브라우저)에 보관됩니다.</div>
@@ -846,8 +856,12 @@
         </div>
       </section>
 
-      <!-- 1순위: 한눈에 보는 요약 & 10대 심층 리포트 (맨 위 배치) -->
+      <!-- 태어난 시간 찾기 인터랙티브 카드 (BIRTH-TIME-FINDER-SPEC.md) -->
+      <section id="birthTimeFinderCard" class="card hidden" aria-live="polite"></section>
+
+      <!-- 1순위: 한눈에 보는 요약 & 13대 심층 리포트 (맨 위 배치) -->
       <section id="interpretSection" class="card hidden">
+        <div id="estimatedTimeBadge" class="hidden" style="background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:11px 14px; margin-bottom:14px; font-size:0.83rem; color:#78350f; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;"></div>
         <div class="card-title">
           <span>한눈에 보는 내 사주 요약 &amp; 13대 심층 리포트</span>
           <span id="interpretModelBadge" class="badge">명리 원서 18권 · 실제 상담 사례 기반</span>
