@@ -941,62 +941,33 @@
       <!-- 태어난 시간 찾기 인터랙티브 카드 (BIRTH-TIME-FINDER-SPEC.md) -->
       <section id="birthTimeFinderCard" class="card hidden" aria-live="polite"></section>
 
-      <!-- 1순위: 한눈에 보는 요약 & 13대 심층 리포트 (맨 위 배치) -->
-      <section id="interpretSection" class="card hidden">
-        <div id="estimatedTimeBadge" class="hidden" style="background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:11px 14px; margin-bottom:14px; font-size:0.83rem; color:#78350f; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;"></div>
+      <!-- 기본 사주 원국 (화면 상단 항상 표시) + 만세력 상세 보기 (신살·대운·세운 기본 접힘) -->
+      <section id="manseryeokSection" class="card hidden" style="margin-bottom:18px;">
         <div class="card-title">
-          <span>한눈에 보는 내 사주 요약 &amp; 13대 심층 리포트</span>
-          <span id="interpretModelBadge" class="badge">명리 원서 18권 · 실제 상담 사례 기반</span>
+          <span>기본 사주 원국 (사주팔자 · 오행 분포)</span>
+          <span class="badge">년주 · 월주 · 일주 · 시주</span>
         </div>
-        <div id="interpretLoading" class="interpret-loading hidden">
-          <div class="spinner"></div>
-          <div style="flex:1;">
-            <strong id="interpretLoadingTitle">만세력을 계산하고 있어요...</strong>
-            <div id="interpretLoadingSub" style="font-size:0.83rem; margin-top:4px;">명리 원서 18권과 실제 상담 사례를 대조하고 있습니다.</div>
-            <div class="stage-progress-track" style="margin:8px 0 0; max-width:280px;"><div id="interpretLoadingBar" class="stage-progress-fill" style="width:15%;"></div></div>
-          </div>
-          <button type="button" id="btnSkipInterpretLoading" class="btn btn-sm">건너뛰기</button>
+        <span id="elapsedBadge" class="hidden"></span>
+        <div id="infoStrip" class="info-strip"></div>
+        <div class="pillars-table-wrap">
+          <table class="pillars-table">
+            <thead><tr><th>구분</th><th>시주 (時柱)</th><th>일주 (日柱)</th><th>월주 (月柱)</th><th>년주 (年柱)</th></tr></thead>
+            <tbody id="pillarsBody"></tbody>
+          </table>
         </div>
-        <div id="interpretNotice" class="notice-banner hidden"></div>
-        <div id="personaHero" class="hidden"></div>
-        <div id="powerModes" class="power-grid hidden"></div>
-        <div id="scoreGrid" class="score-grid hidden"></div>
-        <div id="luckyGrid" class="lucky-grid hidden"></div>
-        <div id="tabBar" class="tab-bar hidden">
-          <button type="button" class="tab-btn active" data-group="all">전체 13개 리포트</button>
-          <button type="button" class="tab-btn" data-group="life_stage">초·중·말년운</button>
-          <button type="button" class="tab-btn" data-group="core">핵심·성격</button>
-          <button type="button" class="tab-btn" data-group="career">재물·직업</button>
-          <button type="button" class="tab-btn" data-group="relation">연애·대인관계</button>
-          <button type="button" class="tab-btn" data-group="timing">대운·올해운</button>
-          <button type="button" class="tab-btn" data-group="health">건강·개운플랜</button>
+        <div class="sub-block" style="margin-top:12px;">
+          <div class="card-title" style="margin-bottom:8px; font-size:0.94rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
+          <div id="ohengBars" class="oheng-bars"></div>
         </div>
-        <div id="interpretGrid" class="interpret-grid"></div>
-        <div id="reportClosingBox" class="closing-box hidden"></div>
-      </section>
 
-      <!-- 전문가용 만세력 원국표 & 80년 세운표 (기본 접힘) -->
-      <section id="manseryeokSection" class="hidden" style="margin-bottom:18px;">
-        <details id="expertManseryeokDetails" class="expert-details">
+        <details id="expertManseryeokDetails" class="expert-details" style="margin-top:14px;">
           <summary>
-            <span>전문가용 상세 보기 (전통 만세력 원국표 · 10년 대운 · 80년 세운표)</span>
+            <span>상세 보기 (신살 · 길신 · 10년 대운 · 80년 세운표 · 전문가 정보)</span>
             <span style="font-size:0.78rem; color:#475569; font-weight:600;">눌러서 펼치기 ▾</span>
           </summary>
           <div class="expert-details-body">
-            <span id="elapsedBadge" class="hidden"></span>
-            <div id="infoStrip" class="info-strip"></div>
-            <div id="astroGrid" class="astro-grid"></div>
-            <div class="pillars-table-wrap">
-              <table class="pillars-table">
-                <thead><tr><th>구분</th><th>시주 (時柱)</th><th>일주 (日柱)</th><th>월주 (月柱)</th><th>년주 (年柱)</th></tr></thead>
-                <tbody id="pillarsBody"></tbody>
-              </table>
-            </div>
             <div id="extraBar" class="extra-bar"></div>
-            <div class="sub-block">
-              <div class="card-title" style="margin-bottom:10px; font-size:0.96rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
-              <div id="ohengBars" class="oheng-bars"></div>
-            </div>
+            <div id="astroGrid" class="astro-grid"></div>
             <div class="sub-block">
               <div class="card-title" style="margin-bottom:10px; font-size:0.96rem;">
                 <span>대운 (10년 단위 큰 흐름)</span>
@@ -1035,6 +1006,40 @@
             </details>
           </div>
         </details>
+      </section>
+
+      <!-- 한눈에 보는 요약 & 13대 심층 리포트 -->
+      <section id="interpretSection" class="card hidden">
+        <div id="estimatedTimeBadge" class="hidden" style="background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:11px 14px; margin-bottom:14px; font-size:0.83rem; color:#78350f; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;"></div>
+        <div class="card-title">
+          <span>한눈에 보는 내 사주 요약 &amp; 13대 심층 리포트</span>
+          <span id="interpretModelBadge" class="badge">명리 원서 18권 · 실제 상담 사례 기반</span>
+        </div>
+        <div id="interpretLoading" class="interpret-loading hidden">
+          <div class="spinner"></div>
+          <div style="flex:1;">
+            <strong id="interpretLoadingTitle">만세력을 계산하고 있어요...</strong>
+            <div id="interpretLoadingSub" style="font-size:0.83rem; margin-top:4px;">명리 원서 18권과 실제 상담 사례를 대조하고 있습니다.</div>
+            <div class="stage-progress-track" style="margin:8px 0 0; max-width:280px;"><div id="interpretLoadingBar" class="stage-progress-fill" style="width:15%;"></div></div>
+          </div>
+          <button type="button" id="btnSkipInterpretLoading" class="btn btn-sm">건너뛰기</button>
+        </div>
+        <div id="interpretNotice" class="notice-banner hidden"></div>
+        <div id="personaHero" class="hidden"></div>
+        <div id="powerModes" class="power-grid hidden"></div>
+        <div id="scoreGrid" class="score-grid hidden"></div>
+        <div id="luckyGrid" class="lucky-grid hidden"></div>
+        <div id="tabBar" class="tab-bar hidden">
+          <button type="button" class="tab-btn active" data-group="all">전체 13개 리포트</button>
+          <button type="button" class="tab-btn" data-group="life_stage">초·중·말년운</button>
+          <button type="button" class="tab-btn" data-group="core">핵심·성격</button>
+          <button type="button" class="tab-btn" data-group="career">재물·직업</button>
+          <button type="button" class="tab-btn" data-group="relation">연애·대인관계</button>
+          <button type="button" class="tab-btn" data-group="timing">대운·올해운</button>
+          <button type="button" class="tab-btn" data-group="health">건강·개운플랜</button>
+        </div>
+        <div id="interpretGrid" class="interpret-grid"></div>
+        <div id="reportClosingBox" class="closing-box hidden"></div>
       </section>
 
       <!-- 내 사주 전용 1:1 AI 상담 챗봇 -->
