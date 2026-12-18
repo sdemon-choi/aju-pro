@@ -507,21 +507,41 @@
       from { opacity: 0; transform: translateY(10px); }
       to { opacity: 1; transform: translateY(0); }
     }
-    @keyframes cardShuffle {
-      0% { transform: translateX(0) rotate(0deg); }
-      25% { transform: translateX(-12px) rotate(-4deg); }
-      55% { transform: translateX(12px) rotate(4deg); }
-      80% { transform: translateX(-5px) rotate(-2deg); }
-      100% { transform: translateX(0) rotate(0deg); }
+    @keyframes cardShuffleLeft {
+      0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+      30% { transform: translate(-26px, -6px) rotate(-9deg) scale(0.96); }
+      65% { transform: translate(16px, 4px) rotate(6deg) scale(1.03); }
+      100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+    }
+    @keyframes cardShuffleRight {
+      0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+      30% { transform: translate(26px, 6px) rotate(9deg) scale(0.96); }
+      65% { transform: translate(-16px, -4px) rotate(-6deg) scale(1.03); }
+      100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+    }
+    @keyframes cardSpreadIn {
+      from { opacity: 0; transform: translateY(-16px) scale(0.84) rotate(-6deg); }
+      to { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
     }
     @keyframes cardFlipIn {
-      from { opacity: 0; transform: perspective(600px) rotateY(75deg) scale(0.94); }
-      to { opacity: 1; transform: perspective(600px) rotateY(0deg) scale(1); }
+      from { opacity: 0; transform: perspective(700px) rotateY(85deg) scale(0.92); }
+      to { opacity: 1; transform: perspective(700px) rotateY(0deg) scale(1); }
     }
     @keyframes coinSpin {
-      0% { transform: translateY(0) rotateY(0deg) scale(1); }
-      45% { transform: translateY(-22px) rotateY(540deg) scale(1.1); }
-      100% { transform: translateY(0) rotateY(1080deg) scale(1); }
+      0%   { transform: translateY(0) rotateY(0deg) scale(1); }
+      25%  { transform: translateY(-48px) rotateY(360deg) scale(1.12); }
+      60%  { transform: translateY(-28px) rotateY(900deg) scale(1.06); }
+      85%  { transform: translateY(3px) rotateY(1260deg) scale(0.95); }
+      93%  { transform: translateY(-7px) rotateY(1260deg) scale(1.02); }
+      100% { transform: translateY(0) rotateY(1260deg) scale(1); }
+    }
+    @keyframes hexDraw {
+      from { opacity: 0; transform: scaleX(0); }
+      to { opacity: 1; transform: scaleX(1); }
+    }
+    @keyframes subtleTwinkle {
+      0%, 100% { opacity: 0.72; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.12); }
     }
     @keyframes barGrow {
       from { transform: scaleX(0); transform-origin: left; }
@@ -569,7 +589,39 @@
       position: relative;
     }
     .tarot-back:hover { transform: translateY(-4px); border-color: #fde047; }
-    .tarot-back.shuffling { animation: cardShuffle 0.65s ease both; }
+    .tarot-back.shuffle-left { animation: cardShuffleLeft var(--anim-tarot-shuffle, 950ms) ease-in-out both; }
+    .tarot-back.shuffle-right { animation: cardShuffleRight var(--anim-tarot-shuffle, 950ms) ease-in-out both; }
+    .tarot-back.spreading { animation: cardSpreadIn 0.45s ease both; }
+    .tarot-back.dimmed { opacity: 0.14; transform: scale(0.9); pointer-events: none; transition: opacity 0.45s ease, transform 0.45s ease; }
+    .tarot-twinkle { display: inline-block; animation: subtleTwinkle 2.2s ease-in-out infinite; }
+    /* 3D 제자리 카드 뒤집기 컨테이너 */
+    .tarot-flip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .tarot-flip-card { perspective: 900px; min-height: 195px; cursor: pointer; }
+    .tarot-flip-inner {
+      position: relative; width: 100%; height: 100%; min-height: 195px;
+      transform-style: preserve-3d;
+      transition: transform var(--anim-tarot-flip, 800ms) cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tarot-flip-card.flipped .tarot-flip-inner { transform: rotateY(180deg); }
+    .tarot-flip-face {
+      position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; justify-content: center;
+    }
+    .tarot-flip-back {
+      background: radial-gradient(circle at 50% 40%, #4338ca 0%, #1e1b4b 100%);
+      border: 1.5px solid rgba(253, 224, 71, 0.55); color: #fde68a; align-items: center; text-align: center; gap: 6px;
+    }
+    .tarot-flip-front {
+      background: linear-gradient(160deg, #1e1b4b 0%, #312e81 100%);
+      border: 1px solid rgba(253, 224, 71, 0.45); color: #ffffff;
+      transform: rotateY(180deg); justify-content: flex-start; gap: 8px;
+    }
+    .tarot-interp-block { opacity: 0; transform: translateY(8px); transition: opacity 0.45s ease, transform 0.45s ease; }
+    .tarot-interp-block.visible { opacity: 1; transform: translateY(0); }
+    .hex-line.newly-drawn { animation: hexDraw 0.45s ease both; }
+    .brass-coin.spinning { animation: coinSpin var(--anim-coin-spin, 1600ms) cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+    .stage-progress-track { width: 100%; max-width: 320px; height: 6px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden; margin: 10px auto 0; }
+    .stage-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3b82f6, #8b5cf6); transition: width 0.35s ease; }
     .tarot-back.selected {
       transform: translateY(-8px) scale(1.04); border-color: #fde047;
       box-shadow: 0 8px 18px rgba(253, 224, 71, 0.35);
@@ -604,7 +656,6 @@
       background: radial-gradient(circle at 35% 30%, #d4b87c 0%, #8c703b 70%, #5c4620 100%);
       color: #fef3c7;
     }
-    .brass-coin.spinning { animation: coinSpin 0.65s ease; }
     .hex-line.moving .hex-bar { animation: movingGlow 1.5s ease-in-out infinite; }
 
     /* 궁합 오행 비교 & 행운 컬러 칩 */
@@ -881,10 +932,12 @@
         </div>
         <div id="interpretLoading" class="interpret-loading hidden">
           <div class="spinner"></div>
-          <div>
-            <strong>명리 원서 18권과 실제 상담 사례를 바탕으로 리포트를 정리하고 있습니다...</strong>
-            <div style="font-size:0.83rem; margin-top:4px;">잠시만 기다려 주세요.</div>
+          <div style="flex:1;">
+            <strong id="interpretLoadingTitle">만세력을 계산하고 있어요...</strong>
+            <div id="interpretLoadingSub" style="font-size:0.83rem; margin-top:4px;">명리 원서 18권과 실제 상담 사례를 대조하고 있습니다.</div>
+            <div class="stage-progress-track" style="margin:8px 0 0; max-width:280px;"><div id="interpretLoadingBar" class="stage-progress-fill" style="width:15%;"></div></div>
           </div>
+          <button type="button" id="btnSkipInterpretLoading" class="btn btn-sm">건너뛰기</button>
         </div>
         <div id="interpretNotice" class="notice-banner hidden"></div>
         <div id="personaHero" class="hidden"></div>

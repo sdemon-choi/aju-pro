@@ -39,6 +39,73 @@
     );
   }
 
+  // 모든 콘텐츠 연출 타이밍 상수 (ANIMATION-TIMING-SPEC.md)
+  const ANIM_TIMING = {
+    // 타로 (1장 10~14초, 3장 12~16초)
+    tarotCalmMs: 2500,
+    tarotShuffleRounds: 3,
+    tarotShuffleRoundMs: 1000,
+    tarotSpreadStepMs: 120,
+    tarotConfirmMs: 1000,
+    tarotFlipStepMs: 1200,
+    tarotFlipDurMs: 800,
+    tarotInterpStepMs: 600,
+    tarotSkipMinMs: 800,
+    // 주역 (수동 6회 14초+, 자동 8초+, 시각점 2.5초+)
+    ichingGuideMs: 2000,
+    ichingCoinThrowMs: 1600,
+    ichingLineRevealMs: 600,
+    ichingAutoStepMs: 950,
+    ichingCompleteMs: 1500,
+    ichingInterpStepMs: 600,
+    ichingTimeMinMs: 2500,
+    // 사주 리포트 (최소 5초, 4단계 문구)
+    sajuStageStepMs: 1250,
+    sajuSectionStepMs: 300,
+    // 궁합 (최소 4초)
+    compatMinLoadMs: 1600,
+    compatCountUpMs: 2000,
+    compatOhStepMs: 250,
+    compatSectionStepMs: 350,
+    // 심리테스트 (마지막 답변 후 2.5초)
+    psychAnalyzeMs: 2500,
+    // 오늘·월운, 기문둔갑, 대육임, 택일 (최소 2.5초)
+    otherMinLoadMs: 2500,
+  };
+
+  // JS 상수와 CSS 애니메이션 지속시간 동기화
+  document.documentElement.style.setProperty("--anim-tarot-shuffle", `${ANIM_TIMING.tarotShuffleRoundMs}ms`);
+  document.documentElement.style.setProperty("--anim-tarot-flip", `${ANIM_TIMING.tarotFlipDurMs}ms`);
+  document.documentElement.style.setProperty("--anim-coin-spin", `${ANIM_TIMING.ichingCoinThrowMs}ms`);
+
+  function createCancellableWait() {
+    let activeResolve = null;
+    let activeTimer = null;
+    let skipped = false;
+    return {
+      get isSkipped() { return skipped; },
+      wait(ms) {
+        if (isReducedMotion() || skipped || ms <= 0) return Promise.resolve();
+        return new Promise((resolve) => {
+          activeResolve = resolve;
+          activeTimer = setTimeout(() => {
+            activeTimer = null;
+            activeResolve = null;
+            resolve();
+          }, ms);
+        });
+      },
+      skip() {
+        skipped = true;
+        if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
+        if (activeResolve) { const r = activeResolve; activeResolve = null; r(); }
+      },
+      reset() {
+        skipped = false;
+      },
+    };
+  }
+
   function animateCountUp(el, target, suffix = "점", durationMs = 650) {
     if (!el) return;
     const end = Number(target) || 0;
@@ -630,7 +697,7 @@
         ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border-color:#93c5fd;">지금 이 시기</span>`
         : "";
       return `
-      <article class="interpret-section ${group === "all" && idx === 0 ? "full-span" : ""}">
+      <article class="interpret-section anim-fade-up ${group === "all" && idx === 0 ? "full-span" : ""}" style="animation-delay:${isReducedMotion() ? 0 : idx * ANIM_TIMING.sajuSectionStepMs}ms;">
         <div class="section-head"><span>${escapeHtml(sec.number || "")}</span><span>${escapeHtml(sec.title)}</span>${curStageBadge}</div>
         ${sec.headline ? `<div class="section-headline">${escapeHtml(sec.headline)}</div>` : ""}
         ${showBasis.length ? `<div class="badge-list">${showBasis.map((b) => `<span class="badge badge-citation">${escapeHtml(b)}</span>`).join("")}</div>` : ""}
@@ -663,13 +730,37 @@
     $("btnReinterpret").disabled = true;
 
     try {
-      const res = await fetch("/api/interpret", {
+      const loadFlow = createCancellableWait();
+      if ($("btnSkipInterpretLoading")) {
+        $("btnSkipInterpretLoading").onclick = () => loadFlow.skip();
+      }
+      const fetchPromise = fetch("/api/interpret", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ saju_data: sajuData, tone: currentTone, engine_mode: currentEngineMode }),
+      }).then(async (res) => {
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "풀이 생성 실패");
+        return res.json();
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "풀이 생성 실패");
-      const data = await res.json();
+
+      // 사주 리포트 4단계 로딩 연출 (최소 5초 보장 · 건너뛰기/애니메이션 끄기 지원)
+      const sajuStages = [
+        { title: "만세력을 계산하고 있어요...", sub: "생년월일시와 절기·진태양시 기준 원국을 세우는 중입니다.", pct: 25 },
+        { title: "오행과 십성을 살피고 있어요...", sub: "목·화·토·금·수 균형과 타고난 성향·강점을 읽는 중입니다.", pct: 52 },
+        { title: "대운과 올해 세운의 흐름을 읽고 있어요...", sub: "초년·중년·말년 흐름과 올해의 핵심 변곡점을 짚는 중입니다.", pct: 78 },
+        { title: "맞춤 심층 풀이를 정리하고 있어요...", sub: "명리 원서 18권과 실제 상담 사례를 바탕으로 문장을 다듬고 있습니다.", pct: 96 },
+      ];
+      const stagedLoadingPromise = (async () => {
+        for (const st of sajuStages) {
+          if (seq !== currentRequestSeq) return;
+          if ($("interpretLoadingTitle")) $("interpretLoadingTitle").textContent = st.title;
+          if ($("interpretLoadingSub")) $("interpretLoadingSub").textContent = st.sub;
+          if ($("interpretLoadingBar")) $("interpretLoadingBar").style.width = `${st.pct}%`;
+          await loadFlow.wait(ANIM_TIMING.sajuStageStepMs);
+        }
+      })();
+
+      const [data] = await Promise.all([fetchPromise, stagedLoadingPromise]);
       if (seq !== currentRequestSeq) return;
 
       currentInterpretData = data;
@@ -710,14 +801,14 @@
         $("powerModes").classList.remove("hidden");
         $("powerModes").innerHTML = `
           <div class="power-card high">
-            <div class="power-head">⚡ ${pm.high_spec?.title || "나의 고사양 모드"}</div>
-            <div class="power-trigger">${pm.high_spec?.trigger || ""}</div>
-            <ul class="power-list">${(pm.high_spec?.traits || []).map((t) => `<li>${t}</li>`).join("")}</ul>
+            <div class="power-head">⚡ ${escapeHtml(pm.high_spec?.title || "나의 고사양 모드")}</div>
+            <div class="power-trigger">${escapeHtml(pm.high_spec?.trigger || "")}</div>
+            <ul class="power-list">${(pm.high_spec?.traits || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
           </div>
           <div class="power-card low">
-            <div class="power-head">🔋 ${pm.low_spec?.title || "나의 저사양 모드"}</div>
-            <div class="power-trigger">${pm.low_spec?.trigger || ""}</div>
-            <ul class="power-list">${(pm.low_spec?.traits || []).map((t) => `<li>${t}</li>`).join("")}</ul>
+            <div class="power-head">🔋 ${escapeHtml(pm.low_spec?.title || "나의 저사양 모드")}</div>
+            <div class="power-trigger">${escapeHtml(pm.low_spec?.trigger || "")}</div>
+            <ul class="power-list">${(pm.low_spec?.traits || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
           </div>
         `;
       }
@@ -725,10 +816,10 @@
       const scores = data.scores || [];
       if (scores.length) {
         $("scoreGrid").classList.remove("hidden");
-        $("scoreGrid").innerHTML = scores.map((sc) => {
+        $("scoreGrid").innerHTML = scores.map((sc, idx) => {
           const val = Math.max(0, Math.min(100, Number(sc.score) || 75));
-          const boostHtml = sc.boost_tip ? `<div class="score-boost">보완 방법: ${sc.boost_tip}</div>` : "";
-          return `<div class="score-card"><div class="score-head"><span class="score-label">${sc.label}</span><span class="score-val">${val}점</span></div><div class="score-bar"><div class="score-fill" style="width:${val}%"></div></div><div class="score-comment">${sc.comment || ""}</div>${boostHtml}</div>`;
+          const boostHtml = sc.boost_tip ? `<div class="score-boost">보완 방법: ${escapeHtml(sc.boost_tip)}</div>` : "";
+          return `<div class="score-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 70}ms;"><div class="score-head"><span class="score-label">${escapeHtml(sc.label)}</span><span class="score-val">${val}점</span></div><div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${val}%; animation-delay:${isReducedMotion() ? 0 : idx * 70}ms;"></div></div><div class="score-comment">${escapeHtml(sc.comment || "")}</div>${boostHtml}</div>`;
         }).join("");
       }
 
@@ -736,16 +827,16 @@
       if (lk.color || lk.space || lk.habit || lk.avoid) {
         $("luckyGrid").classList.remove("hidden");
         $("luckyGrid").innerHTML = `
-          <div class="lucky-card"><div class="lucky-label">어울리는 컬러</div>${lk.color || "-"}</div>
-          <div class="lucky-card"><div class="lucky-label">운을 여는 공간·환경</div>${lk.space || "-"}</div>
-          <div class="lucky-card"><div class="lucky-label">추천 일상 습관</div>${lk.habit || "-"}</div>
-          <div class="lucky-card avoid"><div class="lucky-label">줄이면 좋은 습관</div>${lk.avoid || "-"}</div>
+          <div class="lucky-card"><div class="lucky-label">어울리는 컬러</div>${escapeHtml(lk.color || "-")}</div>
+          <div class="lucky-card"><div class="lucky-label">운을 여는 공간·환경</div>${escapeHtml(lk.space || "-")}</div>
+          <div class="lucky-card"><div class="lucky-label">추천 일상 습관</div>${escapeHtml(lk.habit || "-")}</div>
+          <div class="lucky-card avoid"><div class="lucky-label">줄이면 좋은 습관</div>${escapeHtml(lk.avoid || "-")}</div>
         `;
       }
 
       const uniqueKeys = [...new Set((data.matched_cards || []).map((c) => c.target_key))];
       if ($("matchedCardBadges")) {
-        $("matchedCardBadges").innerHTML = uniqueKeys.map((k) => `<span class="badge">${k}</span>`).join("");
+        $("matchedCardBadges").innerHTML = uniqueKeys.map((k) => `<span class="badge">${escapeHtml(k)}</span>`).join("");
       }
 
       currentSections = data.sections || [];
@@ -781,11 +872,18 @@
   // Today + 12-Month Chart + Daeun Timeline
   // -------------------------------------------------------------------------
   async function loadTodayAndMonthly(sajuData, year = null) {
-    const res = await fetch("/api/today-and-monthly", {
+    const flow = createCancellableWait();
+    if (year !== null && $("monthlyChart")) {
+      $("monthlyChart").innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:24px 8px; color:var(--muted); font-size:0.86rem;">${Number(year)}년 12개월 월운 흐름을 읽고 있어요...</div>`;
+    }
+    const fetchPromise = fetch("/api/today-and-monthly", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ saju_data: sajuData, year }),
     });
+    const [res] = year !== null
+      ? await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)])
+      : [await fetchPromise];
     if (!res.ok) return;
     const data = await res.json();
 
@@ -873,7 +971,7 @@
         </div>
       </div>
     `;
-    animateCountUp($("todayScoreCount"), Number(td.overall_score || 0), "점", 700);
+    animateCountUp($("todayScoreCount"), Number(td.overall_score || 0), "점", 1400);
 
     // Monthly 12-bar chart (순서대로 자라는 애니메이션)
     const mo = data.monthly;
@@ -1018,13 +1116,16 @@
     };
 
     try {
-      const res = await fetch("/api/compatibility", {
+      const flow = createCancellableWait();
+      const fetchPromise = fetch("/api/compatibility", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+      }).then(async (res) => {
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "궁합 계산 실패");
+        return res.json();
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "궁합 계산 실패");
-      const data = await res.json();
+      const [data] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.compatMinLoadMs)]);
       const m = data.metrics;
       const modeTitle = data.metrics.relation_type === "business" ? "직장 · 동업 파트너 궁합" : "연인 · 배우자 애정 궁합";
       const relIcon = data.metrics.relation_type === "business" ? "🤝" : "💞";
@@ -1035,6 +1136,8 @@
         ? [...(data.report?.sections || [])].sort((a, b) => (a.title.includes("갈등") || a.title.includes("보완") ? -1 : 1))
         : (data.report?.sections || []);
 
+      const ohStartMs = isReducedMotion() ? 0 : 700;
+      const secStartMs = isReducedMotion() ? 0 : ohStartMs + ohKeys.length * ANIM_TIMING.compatOhStepMs + 300;
       $("compatResultBody").innerHTML = `
         <div class="persona-hero anim-fade-up">
           <div class="persona-eyebrow">${modeTitle} · ${escapeHtml(data.model)}</div>
@@ -1046,41 +1149,41 @@
             <span class="persona-kw">A→B: ${escapeHtml(m.a_to_b_sipsung)} / B→A: ${escapeHtml(m.b_to_a_sipsung)}</span>
           </div>
         </div>
-        <div style="font-size:0.82rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 12px; margin-bottom:12px;">
+        <div class="anim-fade-up" style="font-size:0.82rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 12px; margin-bottom:12px; animation-delay:${isReducedMotion() ? 0 : 250}ms;">
           ※ 궁합 점수는 두 사람의 기본 호흡을 보여주는 참고 지표예요. 서로의 차이를 이해하고 맞춰갈수록 관계는 훨씬 깊어집니다.
         </div>
         <div class="score-grid">
-          ${m.sub_scores.map((sc) => `
-            <div class="score-card anim-fade-up">
+          ${m.sub_scores.map((sc, idx) => `
+            <div class="score-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : 350 + idx * 140}ms;">
               <div class="score-head"><span class="score-label">${escapeHtml(sc.label)}</span><span class="score-val">${sc.score}점</span></div>
-              <div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${sc.score}%"></div></div>
+              <div class="score-bar"><div class="score-fill anim-bar-grow" style="width:${sc.score}%; animation-delay:${isReducedMotion() ? 0 : 350 + idx * 140}ms;"></div></div>
             </div>
           `).join("")}
         </div>
         <div style="font-size:0.82rem; font-weight:800; color:#1e293b; margin:6px 0 4px;">두 사람의 오행(목·화·토·금·수) 상호 보완 비교</div>
         <div class="compat-oh-compare">
-          ${ohKeys.map((k) => `
-            <div class="compat-oh-col">
+          ${ohKeys.map((k, idx) => `
+            <div class="compat-oh-col anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : ohStartMs + idx * ANIM_TIMING.compatOhStepMs}ms;">
               <div style="font-weight:800; color:#0f172a; margin-bottom:3px;">${k}</div>
               <div style="color:#1d4ed8; font-weight:700;">A ${ohA[k] ?? 0}</div>
               <div style="color:#0f766e; font-weight:700;">B ${ohB[k] ?? 0}</div>
             </div>
           `).join("")}
         </div>
-        <div class="info-strip">
+        <div class="info-strip anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : secStartMs - 150}ms;">
           <div style="width:100%;"><strong>핵심 상호작용:</strong> ${escapeHtml(m.core_notes.join(" / "))}</div>
           <div style="width:100%;"><strong>오행 상호 보완:</strong> ${escapeHtml(m.complement_notes.join(" / "))}</div>
         </div>
         <div class="interpret-grid">
-          ${sectionsOrdered.map((s) => `
-            <article class="interpret-section anim-fade-up">
+          ${sectionsOrdered.map((s, idx) => `
+            <article class="interpret-section anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : secStartMs + idx * ANIM_TIMING.compatSectionStepMs}ms;">
               <div class="section-head">${escapeHtml(s.title)}</div>
               <p class="section-content">${escapeHtml(s.content)}</p>
             </article>
           `).join("")}
         </div>
       `;
-      animateCountUp($("compatScoreCount"), m.overall_score, "점", 700);
+      animateCountUp($("compatScoreCount"), m.overall_score, "점", ANIM_TIMING.compatCountUpMs);
     } catch (err) {
       $("compatResultBody").innerHTML = `<div class="notice-banner">궁합 분석 오류: ${escapeHtml(err.message)}</div>`;
     } finally {
@@ -1096,7 +1199,11 @@
   $("auspForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!currentManseryeokData) return;
-    const res = await fetch("/api/auspicious-dates", {
+    $("auspResultCard").classList.remove("hidden");
+    $("auspBestList").innerHTML = `<div style="color:var(--muted); font-size:0.85rem;">좋은 날의 기운을 날짜별로 살펴보고 있어요...</div>`;
+    $("auspAvoidList").innerHTML = "";
+    const flow = createCancellableWait();
+    const fetchPromise = fetch("/api/auspicious-dates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1106,17 +1213,17 @@
         purpose: $("auspPurpose").value,
       }),
     });
+    const [res] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)]);
     if (!res.ok) {
       alert("택일 계산 중 오류가 발생했습니다.");
       return;
     }
     const data = await res.json();
-    $("auspResultCard").classList.remove("hidden");
     $("auspBestList").innerHTML = data.recommended_dates.map((d, i) => `
-      <div class="list-item-card good">
+      <div class="list-item-card good anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : i * 110}ms;">
         <div>
-          <strong>${i + 1}위 · ${d.date} (${d.weekday}) — ${d.ganji}(${d.ganji_kr}, ${d.sipsung})</strong>
-          <div style="font-size:0.8rem; color:var(--muted);">${d.reasons.join(" · ")}</div>
+          <strong>${i + 1}위 · ${escapeHtml(d.date)} (${escapeHtml(d.weekday)}) — ${escapeHtml(d.ganji)}(${escapeHtml(d.ganji_kr)}, ${escapeHtml(d.sipsung)})</strong>
+          <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml((d.reasons || []).join(" · "))}</div>
         </div>
         <strong style="color:#1d6f36; font-size:1.05rem;">${d.score}점</strong>
       </div>
@@ -1251,53 +1358,167 @@
   // -------------------------------------------------------------------------
   let psychTestsCache = null;
 
-  // 1) 타로점 5단계 인터랙티브 흐름 (질문 → 마음 가다듬기 → 섞기/펼치기 → 직접 선택 → 한 장씩 뒤집기)
-  async function fetchAndRenderTarot(spread, question, selectedIndices, deckSeed = null) {
+  // 1) 타로점 7단계 인터랙티브 흐름 (안내 2.5s → 섞기 3s → 펼치기 1.5s → 직접 선택 → 확정 1s → 제자리 3D 뒤집기 1.2s/장 → 해석 순차 0.6s/문단)
+  let tarotBusy = false;
+
+  async function revealTarotResult(spread, question, selectedIndices, deckSeed, skipFlow = false) {
     const stageBox = $("tarotStageBox");
     const box = $("tarotResultBox");
     if (!box) return;
-    if (stageBox) stageBox.innerHTML = "";
-    box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">선택하신 카드의 메시지를 읽고 있어요...</div>`;
+    const flow = createCancellableWait();
+    const fetchPromise = fetch("/api/tarot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spread, question, selected_indices: selectedIndices, deck_seed: deckSeed }),
+    }).then((r) => r.json());
+
     try {
-      const payload = { spread, question, selected_indices: selectedIndices };
-      if (deckSeed !== null) payload.deck_seed = deckSeed;
-      const res = await fetch("/api/tarot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const d = await res.json();
+      if (isReducedMotion()) {
+        if (stageBox) stageBox.innerHTML = "";
+        const d = await fetchPromise;
+        renderTarotFinalImmediate(d, box);
+        return;
+      }
+
+      if (skipFlow) {
+        if (stageBox) stageBox.innerHTML = "";
+        box.innerHTML = `
+          <div class="tarot-stage-box" style="padding:16px;">
+            <div class="tarot-guide-msg" style="margin-bottom:4px;">선택하신 카드의 메시지를 읽고 있어요...</div>
+            <div style="font-size:0.78rem; color:#c7d2fe;">잠시만 기다려 주세요.</div>
+          </div>
+        `;
+        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.tarotSkipMinMs)]);
+        renderTarotFinalImmediate(d, box);
+        return;
+      }
+
+      // 5단계: 선택 확정 (고른 카드만 남기고 나머지 페이드아웃 1.0초)
+      if (stageBox) {
+        const pickedSet = new Set(selectedIndices);
+        stageBox.querySelectorAll(".tarot-back").forEach((b) => {
+          if (!pickedSet.has(Number(b.dataset.slot))) b.classList.add("dimmed");
+        });
+        const guideEl = stageBox.querySelector(".tarot-guide-msg");
+        if (guideEl) guideEl.innerHTML = `선택한 카드 <strong>${selectedIndices.length}장</strong>을 정성껏 열겠습니다...`;
+        const btnRev = $("btnTarotReveal");
+        if (btnRev) btnRev.disabled = true;
+      }
+      const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.tarotConfirmMs)]);
+
+      // 6단계: 고른 카드 제자리 3D 뒤집기 (장당 1.2초 · 탭 또는 자동 진행 · 건너뛰기 가능)
+      if (stageBox) stageBox.innerHTML = "";
       box.innerHTML = `
-        <div class="anim-fade-up" style="font-size:0.86rem; color:#1e293b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
-          <strong>${escapeHtml(d.spread_title)}</strong> · 질문: ${escapeHtml(d.question)}<br/>
-          <div style="margin-top:6px; line-height:1.55;">${escapeHtml(d.summary)}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <div style="font-size:0.86rem; font-weight:800; color:#1e1b4b;">선택하신 카드를 한 장씩 뒤집고 있어요...</div>
+          <button type="button" id="btnTarotSkipReveal" class="btn btn-sm">건너뛰기</button>
         </div>
-        <div class="tarot-grid">
+        <div class="tarot-flip-grid" id="tarotFlipGrid">
           ${d.cards.map((c, idx) => `
-            <div class="tarot-card anim-flip-in" style="animation-delay:${isReducedMotion() ? 0 : idx * 350}ms;">
-              <div class="tarot-pos">${escapeHtml(c.position)} · ${c.chosen_slot || idx + 1}번 카드</div>
-              <div class="tarot-head">
-                <span class="tarot-symbol-wrap ${c.is_reversed ? "reversed" : ""}" title="${escapeHtml(c.orientation)}">${escapeHtml(c.symbol)}</span>
-                <div>
-                  <div>${escapeHtml(c.num)}. ${escapeHtml(c.name)}</div>
-                  <span class="tarot-ori">${escapeHtml(c.orientation)}</span>
+            <div class="tarot-flip-card" data-idx="${idx}" title="카드를 눌러 바로 뒤집을 수 있어요">
+              <div class="tarot-flip-inner">
+                <div class="tarot-flip-face tarot-flip-back">
+                  <div style="font-size:1.7rem;">✦</div>
+                  <div style="font-size:0.8rem; font-weight:800;">${escapeHtml(c.position)}</div>
+                  <div style="font-size:0.74rem; opacity:0.85;">${c.chosen_slot || idx + 1}번 카드</div>
+                </div>
+                <div class="tarot-flip-face tarot-flip-front">
+                  <div class="tarot-pos">${escapeHtml(c.position)} · ${c.chosen_slot || idx + 1}번 카드</div>
+                  <div class="tarot-head">
+                    <span class="tarot-symbol-wrap ${c.is_reversed ? "reversed" : ""}" title="${escapeHtml(c.orientation)}">${escapeHtml(c.symbol)}</span>
+                    <div>
+                      <div style="font-weight:800;">${escapeHtml(c.num)}. ${escapeHtml(c.name)}</div>
+                      <span class="tarot-ori">${escapeHtml(c.orientation)}</span>
+                    </div>
+                  </div>
+                  <div style="font-size:0.74rem; color:#c7d2fe;">#${c.keywords.map(escapeHtml).join(" #")}</div>
                 </div>
               </div>
-              <div style="font-size:0.75rem; color:#c7d2fe;">#${c.keywords.map(escapeHtml).join(" #")}</div>
-              <div class="tarot-body">${escapeHtml(c.meaning)}</div>
-              <div class="tarot-adv">오늘의 행동: ${escapeHtml(c.advice)}</div>
             </div>
           `).join("")}
         </div>
+        <div id="tarotInterpWrap"></div>
       `;
+
+      const flipCards = Array.from(box.querySelectorAll(".tarot-flip-card"));
+      flipCards.forEach((fc) => fc.addEventListener("click", () => fc.classList.add("flipped")));
+      if ($("btnTarotSkipReveal")) {
+        $("btnTarotSkipReveal").addEventListener("click", () => {
+          flow.skip();
+          flipCards.forEach((fc) => fc.classList.add("flipped"));
+        });
+      }
+
+      for (let i = 0; i < flipCards.length; i++) {
+        await flow.wait(i === 0 ? 350 : ANIM_TIMING.tarotFlipStepMs);
+        flipCards[i].classList.add("flipped");
+      }
+      await flow.wait(ANIM_TIMING.tarotFlipDurMs);
+
+      // 7단계: 요약 → 카드별 해석 → 오늘의 행동 순차 페이드인 (0.6초 간격)
+      const interpWrap = $("tarotInterpWrap");
+      if (interpWrap) {
+        const blocks = [
+          `<div class="tarot-interp-block" style="font-size:0.86rem; color:#1e293b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
+            <strong>${escapeHtml(d.spread_title)}</strong> · 질문: ${escapeHtml(d.question)}<br/>
+            <div style="margin-top:6px; line-height:1.6;">${escapeHtml(d.summary)}</div>
+          </div>`,
+          ...d.cards.map((c) => `
+            <div class="tarot-interp-block" style="background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; padding:13px 15px; margin-bottom:9px;">
+              <div style="font-size:0.84rem; font-weight:800; color:#312e81; margin-bottom:5px;">
+                ${escapeHtml(c.position)} — ${escapeHtml(c.num)}. ${escapeHtml(c.name)} (${escapeHtml(c.orientation)})
+              </div>
+              <div style="font-size:0.86rem; color:#0f172a; line-height:1.62;">${escapeHtml(c.meaning)}</div>
+            </div>
+          `),
+          `<div class="tarot-interp-block action-tip-box">
+            <strong>오늘의 행동 조언:</strong> ${d.cards.map((c) => `${escapeHtml(c.name)} — ${escapeHtml(c.advice)}`).join(" / ")}
+          </div>`,
+        ];
+        interpWrap.innerHTML = blocks.join("");
+        const blockEls = Array.from(interpWrap.querySelectorAll(".tarot-interp-block"));
+        for (let i = 0; i < blockEls.length; i++) {
+          blockEls[i].classList.add("visible");
+          if (i < blockEls.length - 1) await flow.wait(ANIM_TIMING.tarotInterpStepMs);
+        }
+      }
+      if ($("btnTarotSkipReveal")) $("btnTarotSkipReveal").classList.add("hidden");
       box.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
     } catch (err) {
       box.innerHTML = `<div class="notice-banner">타로 조회 오류: ${escapeHtml(err.message)}</div>`;
     }
   }
 
+  function renderTarotFinalImmediate(d, box) {
+    box.innerHTML = `
+      <div class="anim-fade-up" style="font-size:0.86rem; color:#1e293b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
+        <strong>${escapeHtml(d.spread_title)}</strong> · 질문: ${escapeHtml(d.question)}<br/>
+        <div style="margin-top:6px; line-height:1.55;">${escapeHtml(d.summary)}</div>
+      </div>
+      <div class="tarot-grid">
+        ${d.cards.map((c, idx) => `
+          <div class="tarot-card">
+            <div class="tarot-pos">${escapeHtml(c.position)} · ${c.chosen_slot || idx + 1}번 카드</div>
+            <div class="tarot-head">
+              <span class="tarot-symbol-wrap ${c.is_reversed ? "reversed" : ""}" title="${escapeHtml(c.orientation)}">${escapeHtml(c.symbol)}</span>
+              <div>
+                <div>${escapeHtml(c.num)}. ${escapeHtml(c.name)}</div>
+                <span class="tarot-ori">${escapeHtml(c.orientation)}</span>
+              </div>
+            </div>
+            <div style="font-size:0.75rem; color:#c7d2fe;">#${c.keywords.map(escapeHtml).join(" #")}</div>
+            <div class="tarot-body">${escapeHtml(c.meaning)}</div>
+            <div class="tarot-adv">오늘의 행동: ${escapeHtml(c.advice)}</div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    box.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+  }
+
   document.querySelectorAll(".tarot-draw-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
+      if (tarotBusy) return;
       const spread = btn.dataset.spread || "one";
       const needCount = spread === "one" ? 1 : 3;
       const question = $("tarotQuestion")?.value.trim() || "";
@@ -1306,23 +1527,70 @@
       const deckSeed = Math.floor(Math.random() * 2_000_000_000) + 1;
       if (resultBox) resultBox.innerHTML = "";
       if (!stageBox || isReducedMotion()) {
-        fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i), deckSeed);
+        await revealTarotResult(spread, question, Array.from({ length: needCount }, (_, i) => i), deckSeed, false);
         return;
       }
 
-      // 2단계: 마음 가다듬기 (1.6초 후 자동 진행 · 건너뛰기 가능)
-      let timer = null;
-      const showDeck = () => {
-        if (timer) clearTimeout(timer);
+      tarotBusy = true;
+      document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = true; });
+      const flow = createCancellableWait();
+
+      try {
+        // 1단계: 안내 문구 + 호흡 고르기 (2.5초)
+        stageBox.innerHTML = `
+          <div class="tarot-stage-box">
+            <div class="tarot-twinkle" style="font-size:2rem; margin-bottom:8px;">🌙 ✦</div>
+            <div class="tarot-guide-msg anim-fade-up">진심으로 알고 싶은 부분을 생각하면서,<br/>잠시 호흡을 고르세요...</div>
+            <div class="anim-fade-up" style="font-size:0.82rem; color:#c7d2fe; animation-delay:450ms; margin-bottom:12px;">마음이 차분해지면 12장의 카드를 정성껏 섞어 펼칩니다.</div>
+            <button type="button" id="btnTarotSkipCalm" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);">건너뛰기</button>
+          </div>
+        `;
+        if ($("btnTarotSkipCalm")) $("btnTarotSkipCalm").addEventListener("click", () => flow.skip());
+        await flow.wait(ANIM_TIMING.tarotCalmMs);
+
+        // 2단계: 카드 섞기 3회 (좌우 갈라져 교차 섞기 + 실제 슬롯 순서 재배치 = 3.0초)
+        let slotOrder = Array.from({ length: 12 }, (_, i) => i);
+        if (!flow.isSkipped) {
+          stageBox.innerHTML = `
+            <div class="tarot-stage-box">
+              <div class="tarot-guide-msg" id="tarotShuffleMsg">카드를 정성껏 섞고 있어요... (1 / ${ANIM_TIMING.tarotShuffleRounds})</div>
+              <div class="tarot-deck" id="tarotShuffleGrid"></div>
+              <button type="button" id="btnTarotSkipShuffle" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);">섞기 건너뛰기</button>
+            </div>
+          `;
+          if ($("btnTarotSkipShuffle")) $("btnTarotSkipShuffle").addEventListener("click", () => flow.skip());
+          for (let round = 1; round <= ANIM_TIMING.tarotShuffleRounds; round++) {
+            if (flow.isSkipped) break;
+            if ($("tarotShuffleMsg")) $("tarotShuffleMsg").textContent = `카드를 정성껏 섞고 있어요... (${round} / ${ANIM_TIMING.tarotShuffleRounds})`;
+            // 실제 자리 섞기 (Fisher-Yates)
+            for (let i = slotOrder.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [slotOrder[i], slotOrder[j]] = [slotOrder[j], slotOrder[i]];
+            }
+            const grid = $("tarotShuffleGrid");
+            if (grid) {
+              grid.innerHTML = slotOrder.map((slotId, pos) => `
+                <div class="tarot-back ${pos % 2 === 0 ? "shuffle-left" : "shuffle-right"}" style="pointer-events:none; animation-delay:${(pos % 6) * 45}ms;">
+                  <span>✦</span>
+                  <span style="font-size:0.68rem; opacity:0.8;">${slotId + 1}</span>
+                </div>
+              `).join("");
+            }
+            await flow.wait(ANIM_TIMING.tarotShuffleRoundMs);
+          }
+        }
+
+        // 3단계 + 4단계: 12장 순차 펼치기 (1.5초) → 사용자 직접 선택 대기
+        flow.reset();
         const picked = [];
         stageBox.innerHTML = `
           <div class="tarot-stage-box">
-            <div class="tarot-guide-msg">진심으로 알고 싶은 부분을 생각하면서,<br/>마음이 가는 카드 <strong>${needCount}장</strong>을 직접 선택하세요. (<span id="tarotPickCount">0</span>/${needCount})</div>
+            <div class="tarot-guide-msg">마음이 가는 카드 <strong>${needCount}장</strong>을 직접 선택하세요. (<span id="tarotPickCount">0</span>/${needCount})</div>
             <div class="tarot-deck" id="tarotDeckGrid">
-              ${Array.from({ length: 12 }, (_, idx) => `
-                <button type="button" class="tarot-back shuffling" data-slot="${idx}" style="animation-delay:${idx * 35}ms;" aria-label="${idx + 1}번 타로 카드 선택">
+              ${slotOrder.map((slotId, pos) => `
+                <button type="button" class="tarot-back spreading" data-slot="${slotId}" style="animation-delay:${pos * ANIM_TIMING.tarotSpreadStepMs}ms;" aria-label="${slotId + 1}번 타로 카드 선택">
                   <span>✦</span>
-                  <span style="font-size:0.68rem; opacity:0.8;">${idx + 1}</span>
+                  <span style="font-size:0.68rem; opacity:0.8;">${slotId + 1}</span>
                 </button>
               `).join("")}
             </div>
@@ -1332,11 +1600,28 @@
             </div>
           </div>
         `;
-        $("btnTarotQuick").addEventListener("click", () => {
-          fetchAndRenderTarot(spread, question, Array.from({ length: needCount }, (_, i) => i), deckSeed);
+        await flow.wait(slotOrder.length * ANIM_TIMING.tarotSpreadStepMs);
+
+        $("btnTarotQuick").addEventListener("click", async () => {
+          tarotBusy = true;
+          document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = true; });
+          try {
+            await revealTarotResult(spread, question, slotOrder.slice(0, needCount), deckSeed, true);
+          } finally {
+            tarotBusy = false;
+            document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = false; });
+          }
         });
-        $("btnTarotReveal").addEventListener("click", () => {
-          if (picked.length === needCount) fetchAndRenderTarot(spread, question, picked, deckSeed);
+        $("btnTarotReveal").addEventListener("click", async () => {
+          if (picked.length !== needCount) return;
+          tarotBusy = true;
+          document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = true; });
+          try {
+            await revealTarotResult(spread, question, picked, deckSeed, false);
+          } finally {
+            tarotBusy = false;
+            document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = false; });
+          }
         });
         stageBox.querySelectorAll(".tarot-back").forEach((cardBtn) => {
           cardBtn.addEventListener("click", () => {
@@ -1364,110 +1649,169 @@
             $("btnTarotReveal").disabled = picked.length !== needCount;
           });
         });
-      };
-
-      stageBox.innerHTML = `
-        <div class="tarot-stage-box">
-          <div style="font-size:1.8rem; margin-bottom:8px;">🌙</div>
-          <div class="tarot-guide-msg">진심으로 알고 싶은 부분을 생각하면서,<br/>잠시 호흡을 고르세요...</div>
-          <div style="font-size:0.8rem; color:#c7d2fe; margin-bottom:12px;">카드를 정성껏 섞고 있어요.</div>
-          <button type="button" id="btnTarotSkipCalm" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border-color:rgba(255,255,255,0.35);">건너뛰기</button>
-        </div>
-      `;
-      $("btnTarotSkipCalm").addEventListener("click", showDeck);
-      timer = setTimeout(showDeck, 1600);
+      } finally {
+        tarotBusy = false;
+        document.querySelectorAll(".tarot-draw-btn").forEach((b) => { b.disabled = false; });
+      }
     });
   });
 
-  // 2) 주역 64괘 (엽전 3개 6회 던지기 연출 + 시각점)
-  async function fetchAndRenderIching(method, question, linesVal = null) {
+  // 2) 주역 64괘 (안내 2s → 엽전 3개 솟구침/낙하 1.6s + 효 확정 0.6s × 6 → 괘 완성 1.5s → 해석 순차 2.4s)
+  let ichingBusy = false;
+
+  async function fetchAndRenderIching(method, question, linesVal = null, isTimeOrSkip = false) {
     const box = $("ichingResultBox");
     if (!box) return;
-    box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">완성된 6효의 괘를 읽고 있어요...</div>`;
+    const flow = createCancellableWait();
+    const payload = { method, question };
+    if (linesVal && linesVal.length === 6) payload.lines_val = linesVal;
+    const fetchPromise = fetch("/api/iching", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then((r) => r.json());
+
     try {
-      const payload = { method, question };
-      if (linesVal && linesVal.length === 6) payload.lines_val = linesVal;
-      const res = await fetch("/api/iching", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const d = await res.json();
-      const o = d.original;
-      const c = d.changed;
-      const linesHtml = d.lines.map((l) => `
-        <div class="hex-line ${l.is_moving ? "moving" : ""}" title="${escapeHtml(l.label)}">
-          ${l.is_yang
-            ? `<span class="hex-bar yang"></span>`
-            : `<span class="hex-bar yin"></span><span class="hex-bar yin"></span>`}
-        </div>
-      `).join("");
-      box.innerHTML = `
-        <div class="anim-fade-up" style="font-size:0.82rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 12px; margin-bottom:10px;">
-          <strong>${escapeHtml(d.method_note || "")}</strong> · ${escapeHtml(d.term_guide || "")}
-        </div>
-        <div class="anim-fade-up" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
-          <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:16px; text-align:center;">
-            <div style="font-size:0.76rem; color:#475569; font-weight:700;">본괘 (현재 흐름) · 제${o.number}괘</div>
-            <div style="font-size:1.25rem; font-weight:800; color:#0f172a; margin:4px 0;">${escapeHtml(o.name)} (${escapeHtml(o.hanja)}) <span class="badge">${escapeHtml(o.grade)}</span></div>
-            <div style="font-size:0.78rem; color:#475569;">상괘 ${escapeHtml(o.upper_trigram)} / 하괘 ${escapeHtml(o.lower_trigram)}</div>
-            <div class="hex-lines">${linesHtml}</div>
-            <div style="font-size:0.75rem; color:#dc2626; font-weight:700;">${d.moving_lines.length ? `변효(빨간 선): ${d.moving_lines.join(", ")}효` : "변효 없음 (본괘 그대로 유지)"}</div>
+      if (isTimeOrSkip && !isReducedMotion()) {
+        box.innerHTML = `
+          <div class="coin-stage anim-fade-up">
+            <div style="font-size:0.9rem; font-weight:800; color:#78510d;">
+              ${method === "time" ? "현재 시각의 기운을 읽고 있어요..." : "6효의 괘를 정성껏 읽고 있어요..."}
+            </div>
+            <div class="stage-progress-track"><div class="stage-progress-fill" style="width:72%;"></div></div>
+            <button type="button" id="btnIchingSkipTime" class="btn btn-sm" style="margin-top:10px;">건너뛰기</button>
           </div>
-          <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:8px;">
-            <div style="font-size:0.86rem; font-weight:800; color:#1d4ed8;">본괘 풀이</div>
-            <div style="font-size:0.88rem; color:#0f172a; line-height:1.6;">${escapeHtml(o.meaning)}</div>
-            <div style="font-size:0.82rem; color:#475569;">${escapeHtml(d.moving_note || "")}</div>
-            ${c ? `
-              <div style="margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
-                <div style="font-size:0.84rem; font-weight:800; color:#0f766e;">지괘 (변화 후 결과): 제${c.number}괘 ${escapeHtml(c.name)} (${escapeHtml(c.hanja)}) · ${escapeHtml(c.grade)}</div>
-                <div style="font-size:0.84rem; color:#1e293b; margin-top:4px; line-height:1.55;">${escapeHtml(c.meaning)}</div>
-              </div>
-            ` : ""}
-            <div class="action-tip-box"><strong>행동 조언:</strong> ${escapeHtml(o.advice)}</div>
+        `;
+        if ($("btnIchingSkipTime")) $("btnIchingSkipTime").addEventListener("click", () => flow.skip());
+        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.ichingTimeMinMs)]);
+        await renderIchingProgressive(d, box, flow.isSkipped);
+        return;
+      }
+
+      if (!isReducedMotion()) {
+        box.innerHTML = `
+          <div class="coin-stage anim-fade-up">
+            <div style="font-size:0.9rem; font-weight:800; color:#78510d;">6효가 모두 완성되었습니다. 본괘와 변효를 연결하고 있어요...</div>
+            <button type="button" id="btnIchingSkipComplete" class="btn btn-sm" style="margin-top:10px;">건너뛰기</button>
           </div>
-        </div>
-      `;
-      box.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        `;
+        if ($("btnIchingSkipComplete")) $("btnIchingSkipComplete").addEventListener("click", () => flow.skip());
+        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.ichingCompleteMs)]);
+        await renderIchingProgressive(d, box, flow.isSkipped);
+      } else {
+        const d = await fetchPromise;
+        await renderIchingProgressive(d, box, true);
+      }
     } catch (err) {
       box.innerHTML = `<div class="notice-banner">주역 계산 오류: ${escapeHtml(err.message)}</div>`;
     }
   }
 
+  async function renderIchingProgressive(d, box, immediate = false) {
+    const o = d.original;
+    const c = d.changed;
+    const flow = createCancellableWait();
+    if (immediate || isReducedMotion()) flow.skip();
+
+    const linesHtml = d.lines.map((l) => `
+      <div class="hex-line ${l.is_moving ? "moving" : ""}" title="${escapeHtml(l.label)}">
+        ${l.is_yang
+          ? `<span class="hex-bar yang"></span>`
+          : `<span class="hex-bar yin"></span><span class="hex-bar yin"></span>`}
+      </div>
+    `).join("");
+
+    box.innerHTML = `
+      <div class="tarot-interp-block" style="font-size:0.82rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span><strong>${escapeHtml(d.method_note || "")}</strong> · ${escapeHtml(d.term_guide || "")}</span>
+        ${!flow.isSkipped ? `<button type="button" id="btnIchingSkipInterp" class="btn btn-sm">건너뛰기</button>` : ""}
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
+        <div class="tarot-interp-block" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:16px; text-align:center;">
+          <div style="font-size:0.76rem; color:#475569; font-weight:700;">본괘 (현재 흐름) · 제${o.number}괘</div>
+          <div style="font-size:1.25rem; font-weight:800; color:#0f172a; margin:4px 0;">${escapeHtml(o.name)} (${escapeHtml(o.hanja)}) <span class="badge">${escapeHtml(o.grade)}</span></div>
+          <div style="font-size:0.78rem; color:#475569;">상괘 ${escapeHtml(o.upper_trigram)} / 하괘 ${escapeHtml(o.lower_trigram)}</div>
+          <div class="hex-lines">${linesHtml}</div>
+          <div style="font-size:0.75rem; color:#dc2626; font-weight:700;">${d.moving_lines.length ? `변효(빨간 선): ${d.moving_lines.join(", ")}효` : "변효 없음 (본괘 그대로 유지)"}</div>
+        </div>
+        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px;">
+          <div class="tarot-interp-block">
+            <div style="font-size:0.86rem; font-weight:800; color:#1d4ed8;">본괘 풀이</div>
+            <div style="font-size:0.88rem; color:#0f172a; line-height:1.6; margin-top:4px;">${escapeHtml(o.meaning)}</div>
+          </div>
+          <div class="tarot-interp-block" style="font-size:0.82rem; color:#475569;">${escapeHtml(d.moving_note || "")}</div>
+          ${c ? `
+            <div class="tarot-interp-block" style="margin-top:2px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+              <div style="font-size:0.84rem; font-weight:800; color:#0f766e;">지괘 (변화 후 결과): 제${c.number}괘 ${escapeHtml(c.name)} (${escapeHtml(c.hanja)}) · ${escapeHtml(c.grade)}</div>
+              <div style="font-size:0.84rem; color:#1e293b; margin-top:4px; line-height:1.55;">${escapeHtml(c.meaning)}</div>
+            </div>
+          ` : ""}
+          <div class="tarot-interp-block action-tip-box"><strong>행동 조언:</strong> ${escapeHtml(o.advice)}</div>
+        </div>
+      </div>
+    `;
+
+    if ($("btnIchingSkipInterp")) {
+      $("btnIchingSkipInterp").addEventListener("click", () => flow.skip());
+    }
+    const blocks = Array.from(box.querySelectorAll(".tarot-interp-block"));
+    for (let i = 0; i < blocks.length; i++) {
+      blocks[i].classList.add("visible");
+      if (i < blocks.length - 1) await flow.wait(ANIM_TIMING.ichingInterpStepMs);
+    }
+    if ($("btnIchingSkipInterp")) $("btnIchingSkipInterp").classList.add("hidden");
+    box.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+  }
+
   document.querySelectorAll(".iching-cast-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
+      if (ichingBusy) return;
       const method = btn.dataset.method || "coin";
       const question = $("ichingQuestion")?.value.trim() || "";
       const stageBox = $("ichingStageBox");
       const resultBox = $("ichingResultBox");
       if (resultBox) resultBox.innerHTML = "";
 
-      if (method === "time" || method === "instant" || !stageBox || isReducedMotion()) {
+      if (method === "time" || !stageBox || isReducedMotion()) {
         if (stageBox) stageBox.innerHTML = "";
-        fetchAndRenderIching(method === "time" ? "time" : "coin", question);
+        ichingBusy = true;
+        document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = true; });
+        try {
+          await fetchAndRenderIching(method === "time" ? "time" : "coin", question, null, method === "time");
+        } finally {
+          ichingBusy = false;
+          document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = false; });
+        }
         return;
       }
 
-      // 엽전 3개 6회 직접 던지기 연출
+      // 엽전 3개 6회 던지기 연출 (수동 / 자동 모두 연출 포함)
       const thrownLines = [];
       let spinning = false;
+      const guideFlow = createCancellableWait();
 
-      const renderCoinStage = (lastCoins = [3, 3, 2], lastNote = "엽전 앞면(통보)=양(3), 뒷면=음(2) · 합이 6(노음)·9(노양)이면 변효예요.") => {
+      const renderCoinStage = (
+        lastCoins = [3, 3, 2],
+        lastNote = "엽전 앞면(통보)=양(3), 뒷면=음(2) · 합이 6(노음)·9(노양)이면 변효예요.",
+        isSpinningNow = false,
+        justAddedIdx = -1,
+        autoRunning = false,
+      ) => {
         const stepNum = thrownLines.length;
         const builtHtml = thrownLines.map((v, i) => {
           const isYang = v === 7 || v === 9;
           const isMov = v === 6 || v === 9;
-          return `<div class="hex-line ${isMov ? "moving" : ""}" title="${i + 1}효">${isYang ? `<span class="hex-bar yang"></span>` : `<span class="hex-bar yin"></span><span class="hex-bar yin"></span>`}</div>`;
+          return `<div class="hex-line ${isMov ? "moving" : ""} ${i === justAddedIdx ? "newly-drawn" : ""}" title="${i + 1}효">${isYang ? `<span class="hex-bar yang"></span>` : `<span class="hex-bar yin"></span><span class="hex-bar yin"></span>`}</div>`;
         }).join("");
 
         stageBox.innerHTML = `
-          <div class="coin-stage anim-fade-up">
+          <div class="coin-stage">
             <div style="font-size:0.88rem; font-weight:800; color:#78510d;">
               ${stepNum < 6 ? `제 ${stepNum + 1}효를 뽑을 차례입니다 (${stepNum} / 6 완료)` : "6효가 모두 완성되었습니다!"}
             </div>
             <div class="coin-row" id="coinRow">
-              ${lastCoins.map((cv) => `
-                <div class="brass-coin ${cv === 2 ? "back" : ""}">
+              ${lastCoins.map((cv, cIdx) => `
+                <div class="brass-coin ${cv === 2 ? "back" : ""} ${isSpinningNow ? "spinning" : ""}" style="${isSpinningNow ? `animation-delay:${cIdx * 150}ms;` : ""}">
                   <span>${cv === 3 ? "앞면" : "뒷면"}</span>
                   <span style="font-size:0.68rem;">${cv === 3 ? "양(3)" : "음(2)"}</span>
                 </div>
@@ -1476,41 +1820,89 @@
             <div style="font-size:0.78rem; color:#57534e; margin-bottom:10px;">${escapeHtml(lastNote)}</div>
             ${thrownLines.length ? `<div class="hex-lines" style="min-height:20px;">${builtHtml}</div>` : ""}
             <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
-              ${stepNum < 6 ? `<button type="button" id="btnTossCoin" class="btn btn-primary" style="min-height:44px;">◎ 엽전 던지기 (${stepNum + 1}/6)</button>` : ""}
-              ${stepNum < 6 ? `<button type="button" id="btnTossAuto" class="btn" style="min-height:44px;">⚡ 나머지 한 번에 던지기</button>` : ""}
+              ${stepNum < 6 ? `<button type="button" id="btnTossCoin" class="btn btn-primary" ${spinning || autoRunning ? "disabled" : ""} style="min-height:44px;">◎ 엽전 던지기 (${stepNum + 1}/6)</button>` : ""}
+              ${stepNum < 6 ? `<button type="button" id="btnTossAuto" class="btn" ${spinning || autoRunning ? "disabled" : ""} style="min-height:44px;">⚡ 나머지 자동 던지기</button>` : ""}
+              ${stepNum < 6 ? `<button type="button" id="btnTossInstantSkip" class="btn btn-sm" style="min-height:44px;">건너뛰기</button>` : ""}
             </div>
           </div>
         `;
 
+        const runOneToss = async (throwMs = ANIM_TIMING.ichingCoinThrowMs, revealMs = ANIM_TIMING.ichingLineRevealMs) => {
+          spinning = true;
+          renderCoinStage(lastCoins, `${thrownLines.length + 1}효 엽전을 던지고 있어요...`, true, -1, autoRunning);
+          await new Promise((r) => setTimeout(r, throwMs));
+          const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 3 : 2));
+          const sum = coins[0] + coins[1] + coins[2];
+          thrownLines.push(sum);
+          const lbl = sum === 9 ? "노양(변효 · 양→음)" : sum === 6 ? "노음(변효 · 음→양)" : sum === 7 ? "소양(양효)" : "소음(음효)";
+          spinning = false;
+          renderCoinStage(coins, `${thrownLines.length}효 확정: 합 ${sum} → ${lbl}`, false, thrownLines.length - 1, autoRunning);
+          await new Promise((r) => setTimeout(r, revealMs));
+        };
+
         if ($("btnTossCoin")) {
-          $("btnTossCoin").addEventListener("click", () => {
-            if (spinning) return;
-            spinning = true;
-            stageBox.querySelectorAll(".brass-coin").forEach((c) => c.classList.add("spinning"));
-            setTimeout(() => {
-              const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 3 : 2));
-              const sum = coins[0] + coins[1] + coins[2];
-              thrownLines.push(sum);
-              const lbl = sum === 9 ? "노양(변효 · 양→음)" : sum === 6 ? "노음(변효 · 음→양)" : sum === 7 ? "소양(양효)" : "소음(음효)";
-              spinning = false;
-              renderCoinStage(coins, `${thrownLines.length}효 결과: 합 ${sum} → ${lbl}`);
-              if (thrownLines.length === 6) {
-                fetchAndRenderIching("coin", question, thrownLines);
-              }
-            }, 620);
+          $("btnTossCoin").addEventListener("click", async () => {
+            if (spinning || thrownLines.length >= 6) return;
+            await runOneToss(ANIM_TIMING.ichingCoinThrowMs, ANIM_TIMING.ichingLineRevealMs);
+            if (thrownLines.length === 6) {
+              await fetchAndRenderIching("coin", question, thrownLines, false);
+            }
           });
         }
         if ($("btnTossAuto")) {
-          $("btnTossAuto").addEventListener("click", () => {
+          $("btnTossAuto").addEventListener("click", async () => {
+            if (spinning || thrownLines.length >= 6) return;
+            while (thrownLines.length < 6) {
+              await runOneToss(Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68), Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32));
+            }
+            await fetchAndRenderIching("coin", question, thrownLines, false);
+          });
+        }
+        if ($("btnTossInstantSkip")) {
+          $("btnTossInstantSkip").addEventListener("click", async () => {
             while (thrownLines.length < 6) {
               thrownLines.push([0, 1, 2].reduce((acc) => acc + (Math.random() < 0.5 ? 3 : 2), 0));
             }
-            renderCoinStage([3, 2, 3], "6효를 모두 완성했습니다!");
-            fetchAndRenderIching("coin", question, thrownLines);
+            renderCoinStage([3, 2, 3], "6효를 모두 완성했습니다!", false, 5, false);
+            await fetchAndRenderIching("coin", question, thrownLines, true);
           });
         }
       };
-      renderCoinStage();
+
+      // 1단계: 안내 문구 (2.0초, 건너뛰기 가능)
+      ichingBusy = true;
+      document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = true; });
+      try {
+        stageBox.innerHTML = `
+          <div class="coin-stage anim-fade-up">
+            <div style="font-size:1.5rem; margin-bottom:6px;">☯</div>
+            <div style="font-size:0.92rem; font-weight:800; color:#78510d; margin-bottom:6px;">질문을 마음에 떠올리며 엽전을 던지세요.</div>
+            <div style="font-size:0.8rem; color:#57534e; margin-bottom:10px;">앞면(통보)=양(3), 뒷면=음(2) · 여섯 번 던져 아래(1효)부터 괘를 완성합니다.</div>
+            <button type="button" id="btnIchingSkipGuide" class="btn btn-sm">건너뛰기</button>
+          </div>
+        `;
+        if ($("btnIchingSkipGuide")) $("btnIchingSkipGuide").addEventListener("click", () => guideFlow.skip());
+        await guideFlow.wait(ANIM_TIMING.ichingGuideMs);
+
+        renderCoinStage();
+        if (method === "instant") {
+          // "한 번에 6회 던지기"도 0.95초 간격 자동 연출 재생 (합계 8초 이상)
+          while (thrownLines.length < 6) {
+            const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 3 : 2));
+            renderCoinStage(coins, `${thrownLines.length + 1}효 엽전을 던지고 있어요...`, true, -1, true);
+            await new Promise((r) => setTimeout(r, Math.round(ANIM_TIMING.ichingAutoStepMs * 0.68)));
+            const sum = coins[0] + coins[1] + coins[2];
+            thrownLines.push(sum);
+            const lbl = sum === 9 ? "노양(변효 · 양→음)" : sum === 6 ? "노음(변효 · 음→양)" : sum === 7 ? "소양(양효)" : "소음(음효)";
+            renderCoinStage(coins, `${thrownLines.length}효 확정: 합 ${sum} → ${lbl}`, false, thrownLines.length - 1, true);
+            await new Promise((r) => setTimeout(r, Math.round(ANIM_TIMING.ichingAutoStepMs * 0.32)));
+          }
+          await fetchAndRenderIching("coin", question, thrownLines, false);
+        }
+      } finally {
+        ichingBusy = false;
+        document.querySelectorAll(".iching-cast-btn").forEach((b) => { b.disabled = false; });
+      }
     });
   });
 
@@ -1520,14 +1912,15 @@
       const question = $("qimenQuestion")?.value.trim() || "";
       const box = $("qimenResultBox");
       if (!box) return;
-      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">현재 시각 9궁 기문 방위를 읽고 있어요...</div>`;
+      const flow = createCancellableWait();
+      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">현재 시각 9궁 기문 방위를 읽고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
       try {
-        const res = await fetch("/api/qimen", {
+        const fetchPromise = fetch("/api/qimen", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question }),
-        });
-        const d = await res.json();
+        }).then((r) => r.json());
+        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)]);
         box.innerHTML = `
           <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem;">
             <strong>${escapeHtml(d.datetime)}</strong> · <span class="badge">${escapeHtml(d.dun_label)}</span> · 직부 ${escapeHtml(d.zhifu)} / 직사 ${escapeHtml(d.zhishi)}
@@ -1561,14 +1954,15 @@
       const question = $("liurenQuestion")?.value.trim() || "";
       const box = $("liurenResultBox");
       if (!box) return;
-      box.innerHTML = `<div style="color:var(--muted); font-size:0.86rem;">월장가시 사과·삼전의 흐름을 풀고 있어요...</div>`;
+      const flow = createCancellableWait();
+      box.innerHTML = `<div class="coin-stage anim-fade-up"><div style="color:#1e293b; font-weight:700; font-size:0.86rem;">월장가시 사과·삼전의 흐름을 풀고 있어요...</div><div class="stage-progress-track"><div class="stage-progress-fill" style="width:76%;"></div></div></div>`;
       try {
-        const res = await fetch("/api/liuren", {
+        const fetchPromise = fetch("/api/liuren", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question }),
-        });
-        const d = await res.json();
+        }).then((r) => r.json());
+        const [d] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.otherMinLoadMs)]);
         box.innerHTML = `
           <div class="anim-fade-up" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; font-size:0.84rem; margin-bottom:12px;">
             <strong>${escapeHtml(d.datetime)}</strong> · 일진 ${escapeHtml(d.day_pillar)} · ${escapeHtml(d.hour_branch)} · 월장 ${escapeHtml(d.woljang)}<br/>
@@ -1684,17 +2078,31 @@
             if (qIdx < test.questions.length) {
               renderQ();
             } else {
-              const res = await fetch("/api/psych/score", {
+              const flow = createCancellableWait();
+              const fetchPromise = fetch("/api/psych/score", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ test_id: test.id, answers }),
-              });
-              const data = await res.json();
+              }).then((r) => r.json());
+
+              if (!isReducedMotion()) {
+                runner.innerHTML = `
+                  <div class="coin-stage anim-fade-up" style="padding:24px 16px;">
+                    <div style="font-size:0.96rem; font-weight:800; color:#1e3a8a; margin-bottom:6px;">답변을 모아 성향을 읽고 있어요...</div>
+                    <div style="font-size:0.8rem; color:#475569;">선택하신 패턴과 기질 균형을 정리하는 중입니다.</div>
+                    <div class="stage-progress-track"><div class="stage-progress-fill anim-bar-grow" style="width:100%; animation-duration:${ANIM_TIMING.psychAnalyzeMs}ms;"></div></div>
+                    <button type="button" id="btnPsychSkipAnalyze" class="btn btn-sm" style="margin-top:12px;">건너뛰기</button>
+                  </div>
+                `;
+                if ($("btnPsychSkipAnalyze")) $("btnPsychSkipAnalyze").addEventListener("click", () => flow.skip());
+              }
+
+              const [data] = await Promise.all([fetchPromise, flow.wait(ANIM_TIMING.psychAnalyzeMs)]);
               runner.classList.add("hidden");
               const rBox = $("psychResult");
               rBox.classList.remove("hidden");
               rBox.innerHTML = `
-                <div class="anim-fade-up">
+                <div class="anim-flip-in">
                   <div class="persona-hero" style="margin-bottom:14px;">
                     <div class="persona-eyebrow">${escapeHtml(data.test_title)} 결과 카드</div>
                     <h2 class="persona-title">${escapeHtml(data.result.name)}</h2>
