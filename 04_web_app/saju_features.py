@@ -617,6 +617,164 @@ def compute_period_fortunes(
     }
 
 
+def compute_yearly_fortune(
+    saju_data: dict[str, Any],
+    year: int | None = None,
+) -> dict[str, Any]:
+    """지정 연도(기본 올해)의 년운(세운) 생활 언어 풀이 + 6대 분야 차트."""
+    target_year = year or datetime.date.today().year
+    yc = calculate_saju(year=target_year, month=6, day=15, hour=12, minute=0, gender="남", daeun_count=5)
+    yp = yc["pillars"]["year"]
+    score, reasons, sipsung = _score_stem_branch_against_chart(saju_data, yp["gan_idx"], yp["ji_idx"])
+
+    def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
+    lucky_oh = def_elems[0] if def_elems else OH_NORM[GAN_OH[yp["gan_idx"]][0]]
+    oh_lucky_nums = {"목": [3, 8], "화": [2, 7], "토": [5, 10], "금": [4, 9], "수": [1, 6]}
+    lucky_numbers = oh_lucky_nums.get(lucky_oh, [3, 8])
+
+    work_score = min(98, max(40, score + (6 if sipsung in ("정관", "편관", "식신", "정인") else -1)))
+    money_score = min(98, max(40, score + (7 if sipsung in ("정재", "편재") else (-3 if sipsung == "겁재" else 0))))
+    cash_score = min(98, max(40, score + (5 if sipsung in ("정재", "식신") else (-4 if sipsung in ("겁재", "상관") else 1))))
+    love_score = min(98, max(40, score + (6 if any("합" in r for r in reasons) else (-4 if any("충" in r for r in reasons) else 0))))
+    health_score = min(98, max(40, score + (-6 if any("충" in r or "형" in r for r in reasons) else 3)))
+
+    birth_year = int((saju_data.get("solar") or {}).get("year") or target_year)
+    k_age = max(1, target_year - birth_year + 1)
+
+    cats = [
+        {"key": "overall", "label": "전체운", "score": score, "score_text": f"100점 만점에 {score}점",
+         "reading": f"{target_year}년({k_age}세)은 {SIPSUNG_TODAY_HINT.get(sipsung, '차분히 실속을 다져가기 좋은 한 해예요.')}"},
+        {"key": "wealth", "label": "재물운", "score": money_score, "score_text": f"100점 만점에 {money_score}점",
+         "reading": (
+             "한 해 동안 수익 기회를 넓히고 자산을 차곡차곡 불리기 좋은 흐름이에요."
+             if money_score >= 76 else
+             "무리한 확장이나 고위험 투자보다 현금흐름을 안정적으로 지키는 전략이 유리한 해예요."
+         )},
+        {"key": "career", "label": "사업·일운", "score": work_score, "score_text": f"100점 만점에 {work_score}점",
+         "reading": (
+             "실력을 인정받고 역할이나 무대가 한 단계 넓어지기 좋은 해예요. 핵심 프로젝트에 집중해 보세요."
+             if work_score >= 76 else
+             "속도를 높이기보다 기본기를 다지고 업무 구조를 정돈하면 다음 해 도약의 발판이 됩니다."
+         )},
+        {"key": "cashflow", "label": "금전·소비운", "score": cash_score, "score_text": f"100점 만점에 {cash_score}점",
+         "reading": "연간 예산과 비상자금 비율을 연초에 정해 두면 예상치 못한 지출에도 흔들리지 않아요."},
+        {"key": "love", "label": "애정·관계운", "score": love_score, "score_text": f"100점 만점에 {love_score}점",
+         "reading": (
+             "새로운 인연이나 기존 관계의 신뢰가 깊어지기 좋은 흐름이에요. 열린 태도로 소통해 보세요."
+             if love_score >= 76 else
+             "가까운 사이일수록 예의를 지키고 서운함은 초기에 부드럽게 풀어내는 편이 좋아요."
+         )},
+        {"key": "health", "label": "건강·컨디션운", "score": health_score, "score_text": f"100점 만점에 {health_score}점",
+         "reading": "계절이 바뀔 때마다 정기 점검과 규칙적인 수면·운동 루틴을 챙기면 한 해 컨디션이 안정됩니다."},
+    ]
+
+    has_ch = any("충" in r or "형" in r for r in reasons)
+    caution_tip = (
+        f"{target_year}년은 변화와 이동 변수가 섞이기 쉬우니 계약·이직·큰 지출은 조건을 두 번 확인한 뒤 결정하세요."
+        if has_ch else
+        f"{target_year}년은 흐름이 비교적 안정적인 만큼, 상반기에 세운 계획을 하반기까지 꾸준히 밀어가는 힘이 중요해요."
+    )
+    action_tip = f"{target_year}년에 꼭 이루고 싶은 대표 목표 1~2가지를 정하고, 아래 12개월 월운 차트에서 기회인 달(BEST 3)에 실행 일정을 맞춰 보세요."
+
+    return {
+        "year": target_year,
+        "age": k_age,
+        "ganji": yp["ganji"],
+        "ganji_kr": yp["ganji_kr"],
+        "sipsung": sipsung,
+        "period_label": f"{target_year}년 년운 ({k_age}세 · {yp['ganji']}({yp['ganji_kr']})년)",
+        "overall_score": score,
+        "score_text": f"100점 만점에 {score}점",
+        "summary": f"{target_year}년({k_age}세) 전체 흐름은 100점 만점에 {score}점이에요. {SIPSUNG_TODAY_HINT.get(sipsung, '')}",
+        "category_details": cats,
+        "lucky_numbers": lucky_numbers,
+        "caution_tip": caution_tip,
+        "action_tip": action_tip,
+        "reasons": reasons,
+    }
+
+
+def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """인생 전체 10년 대운별 상세 풀이 목록 (앞 5년/뒤 5년 7:3 흐름 + 6대 분야 차트)."""
+    timeline = compute_daeun_timeline(saju_data)
+    birth_year = int((saju_data.get("solar") or {}).get("year") or datetime.date.today().year)
+    cur_age = max(1, datetime.date.today().year - birth_year + 1)
+
+    def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
+    lucky_oh = def_elems[0] if def_elems else "목"
+    oh_lucky_nums = {"목": [3, 8], "화": [2, 7], "토": [5, 10], "금": [4, 9], "수": [1, 6]}
+    lucky_numbers = oh_lucky_nums.get(lucky_oh, [3, 8])
+
+    out: list[dict[str, Any]] = []
+    for idx, d in enumerate(timeline):
+        score = int(d["score"])
+        sipsung = d["sipsung"]
+        reasons = d.get("reasons") or []
+        age_start = int(d.get("age", 1))
+        age_end = age_start + 9
+        is_current = age_start <= cur_age <= age_end
+
+        work_score = min(98, max(40, score + (6 if sipsung in ("정관", "편관", "식신", "정인") else -1)))
+        money_score = min(98, max(40, score + (7 if sipsung in ("정재", "편재") else (-3 if sipsung == "겁재" else 0))))
+        cash_score = min(98, max(40, score + (4 if sipsung in ("정재", "식신") else -2)))
+        love_score = min(98, max(40, score + (5 if any("합" in r for r in reasons) else (-4 if any("충" in r for r in reasons) else 0))))
+        health_score = min(98, max(40, score + (-5 if any("충" in r or "형" in r for r in reasons) else 3)))
+
+        fh_s = d.get("first_half_score", score)
+        sh_s = d.get("second_half_score", score)
+        fh_rng = d.get("first_half_age_range", f"{age_start}~{age_start + 4}")
+        sh_rng = d.get("second_half_age_range", f"{age_start + 5}~{age_end}")
+        trend_lbl = d.get("trend_label", "")
+        half_note = f"앞 5년({fh_rng}세)은 100점 만점에 {fh_s}점, 뒤 5년({sh_rng}세)은 100점 만점에 {sh_s}점으로 {trend_lbl} 흐름이에요."
+
+        cats = [
+            {"key": "overall", "label": "전체운", "score": score, "score_text": f"100점 만점에 {score}점",
+             "reading": f"{d['age_range']}세 10년 구간은 {SIPSUNG_TODAY_HINT.get(sipsung, '균형을 잡으며 성장하는 시기예요.')} {half_note}"},
+            {"key": "wealth", "label": "재물운", "score": money_score, "score_text": f"100점 만점에 {money_score}점",
+             "reading": (
+                 "장기 자산 기반을 키우고 수입 파이프라인을 넓히기 좋은 10년이에요."
+                 if money_score >= 76 else
+                 "단기 수익보다 안정적인 저축·부채 관리로 재무 체력을 다지는 편이 유리한 10년이에요."
+             )},
+            {"key": "career", "label": "사업·일운", "score": work_score, "score_text": f"100점 만점에 {work_score}점",
+             "reading": (
+                 "사회적 입지와 전문성이 또렷하게 자리 잡는 시기예요. 대표 경력을 쌓는 데 집중해 보세요."
+                 if work_score >= 76 else
+                 "새로운 분야를 서둘러 벌이기보다 내 실력과 자격·네트워크를 깊게 다지는 준비기로 삼으면 좋아요."
+             )},
+            {"key": "cashflow", "label": "금전·소비운", "score": cash_score, "score_text": f"100점 만점에 {cash_score}점",
+             "reading": "10년 단위 큰 지출(주거·교육·투자)을 미리 계획해 두면 자금 흐름이 훨씬 편안해집니다."},
+            {"key": "love", "label": "애정·관계운", "score": love_score, "score_text": f"100점 만점에 {love_score}점",
+             "reading": "함께 오래 갈 수 있는 신뢰 중심의 인간관계와 가정의 안정을 챙길수록 운기가 살아납니다."},
+            {"key": "health", "label": "건강·컨디션운", "score": health_score, "score_text": f"100점 만점에 {health_score}점",
+             "reading": "10년 리듬이 바뀌는 전환기에는 무리한 과로를 피하고 체력 관리 루틴을 꾸준히 이어가세요."},
+        ]
+
+        out.append({
+            "index": idx,
+            "age_range": d["age_range"],
+            "ganji": d["ganji"],
+            "ganji_kr": d.get("ganji_kr", ""),
+            "sipsung": sipsung,
+            "branch_sipsung": d.get("branch_sipsung", ""),
+            "is_current": is_current,
+            "first_half_age_range": fh_rng,
+            "second_half_age_range": sh_rng,
+            "first_half_score": fh_s,
+            "second_half_score": sh_s,
+            "trend_label": trend_lbl,
+            "period_label": f"{d['age_range']}세 대운 · {d['ganji']}({d.get('ganji_kr', '')})" + (" [현재 대운]" if is_current else ""),
+            "overall_score": score,
+            "score_text": f"100점 만점에 {score}점",
+            "summary": f"{d['age_range']}세 10년 대운은 100점 만점에 {score}점이에요. {half_note}",
+            "category_details": cats,
+            "lucky_numbers": lucky_numbers,
+            "caution_tip": "10년 대운이 바뀌는 첫 1~2년은 환경 변화가 잦을 수 있으니 무리한 결정보다 방향 점검에 시간을 쓰세요.",
+            "action_tip": f"이 10년 구간에서는 { '뒤 5년 상승 흐름을 대비해 앞 5년에 실력을 쌓는 전략' if sh_s > fh_s else '앞 5년 좋은 흐름을 활용해 핵심 성과를 빠르게 굳히는 전략' }이 가장 유리해요.",
+        })
+    return out
+
+
 def compute_fortune_calendar(
     saju_data: dict[str, Any],
     year: int | None = None,

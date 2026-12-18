@@ -47,11 +47,13 @@ from saju_features import (  # noqa: E402
     analyze_luck_interaction,
     compute_auspicious_dates,
     compute_compatibility,
+    compute_daeun_detail_list,
     compute_daeun_timeline,
     compute_fortune_calendar,
     compute_monthly_fortune,
     compute_period_fortunes,
     compute_today_fortune,
+    compute_yearly_fortune,
     score_daeun_halves,
 )
 
@@ -4465,10 +4467,13 @@ async def api_interpret_saju(req: InterpretRequest) -> dict[str, Any]:
 
 @app.post("/api/today-and-monthly")
 async def api_today_and_monthly(req: TodayMonthlyRequest) -> dict[str, Any]:
-    """오늘의 일진 운세(일운·주간운·달운) + 운세 달력 + 12개월 월운 그래프 + 10년 대운 타임라인."""
+    """오늘의 일진 운세(일운·주간운·달운·년운·대운별) + 운세 달력 + 12개월 월운 + 10년 대운 타임라인."""
     try:
         periods = compute_period_fortunes(req.saju_data)
         today = periods["daily"]
+        yearly = compute_yearly_fortune(req.saju_data, year=req.year)
+        daeun_details = compute_daeun_detail_list(req.saju_data)
+        periods["yearly"] = yearly
         calendar_data = compute_fortune_calendar(req.saju_data)
         monthly = compute_monthly_fortune(req.saju_data, year=req.year)
         daeun_timeline = compute_daeun_timeline(req.saju_data)
@@ -4476,6 +4481,8 @@ async def api_today_and_monthly(req: TodayMonthlyRequest) -> dict[str, Any]:
         return {
             "today": today,
             "periods": periods,
+            "yearly": yearly,
+            "daeun_details": daeun_details,
             "calendar": calendar_data,
             "monthly": monthly,
             "daeun_timeline": daeun_timeline,
@@ -4483,6 +4490,20 @@ async def api_today_and_monthly(req: TodayMonthlyRequest) -> dict[str, Any]:
         }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"시계열 운세 계산 오류: {exc}") from exc
+
+
+class YearlyFortuneRequest(BaseModel):
+    saju_data: dict[str, Any]
+    year: int = Field(..., ge=1950, le=2100)
+
+
+@app.post("/api/yearly-fortune")
+async def api_yearly_fortune(req: YearlyFortuneRequest) -> dict[str, Any]:
+    """지정 연도의 년운(세운) 상세 풀이 반환."""
+    try:
+        return compute_yearly_fortune(req.saju_data, year=req.year)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"년운 계산 오류: {exc}") from exc
 
 
 class DailyFortuneRequest(BaseModel):

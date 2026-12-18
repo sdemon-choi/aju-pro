@@ -872,24 +872,96 @@
   // Today + Period Fortunes (일운/주간운/달운) + Fortune Calendar + 12-Month Chart
   // -------------------------------------------------------------------------
   let currentPeriodData = null;
+  let currentDaeunDetails = [];
+  let currentSelectedDaeunIdx = 0;
+  let currentSelectedYear = new Date().getFullYear();
   let currentActivePeriod = "daily";
   let currentFourLayersHtml = "";
   let currentCalYear = new Date().getFullYear();
   let currentCalMonth = new Date().getMonth() + 1;
   let currentSelectedCalDate = "";
 
+  function renderPeriodSubControls() {
+    const ctrl = $("periodSubControls");
+    if (!ctrl) return;
+    if (currentActivePeriod === "yearly") {
+      ctrl.classList.remove("hidden");
+      const baseY = currentSelectedYear || new Date().getFullYear();
+      const quickYears = [baseY - 1, baseY, baseY + 1, baseY + 2, baseY + 3];
+      ctrl.innerHTML = `
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">
+          <span style="font-size:0.8rem; font-weight:700; color:#475569;">연도 선택:</span>
+          <button type="button" id="btnYearPrev" class="btn btn-sm">◀</button>
+          <input id="yearlyPickInput" type="number" min="1950" max="2100" value="${baseY}" style="width:82px; height:32px; padding:0 8px; border:1px solid var(--border); border-radius:7px; font-weight:700;" />
+          <button type="button" id="btnYearNext" class="btn btn-sm">▶</button>
+          <button type="button" id="btnYearLoad" class="btn btn-primary btn-sm">조회</button>
+          ${quickYears.map((y) => `<button type="button" class="btn btn-sm quick-year-btn ${y === baseY ? "active" : ""}" data-year="${y}" style="${y === baseY ? "background:#dbeafe; border-color:#2563eb; color:#1d4ed8;" : ""}">${y}년</button>`).join("")}
+        </div>
+      `;
+      const loadYr = async (yVal) => {
+        if (!currentManseryeokData) return;
+        const yr = Math.max(1950, Math.min(2100, Number(yVal) || new Date().getFullYear()));
+        currentSelectedYear = yr;
+        try {
+          const res = await fetch("/api/yearly-fortune", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ saju_data: currentManseryeokData, year: yr }),
+          });
+          if (!res.ok) return;
+          if (!currentPeriodData) currentPeriodData = {};
+          currentPeriodData.yearly = await res.json();
+          renderActivePeriodFortune();
+        } catch (err) {
+          showToast(`년운 조회 오류: ${err.message}`);
+        }
+      };
+      if ($("btnYearPrev")) $("btnYearPrev").addEventListener("click", () => loadYr(baseY - 1));
+      if ($("btnYearNext")) $("btnYearNext").addEventListener("click", () => loadYr(baseY + 1));
+      if ($("btnYearLoad")) $("btnYearLoad").addEventListener("click", () => loadYr($("yearlyPickInput")?.value));
+      ctrl.querySelectorAll(".quick-year-btn").forEach((b) => b.addEventListener("click", () => loadYr(b.dataset.year)));
+    } else if (currentActivePeriod === "daeun" && currentDaeunDetails.length) {
+      ctrl.classList.remove("hidden");
+      ctrl.innerHTML = `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">
+          ${currentDaeunDetails.map((d, idx) => `
+            <button type="button" class="btn btn-sm daeun-pick-btn" data-didx="${idx}" style="${idx === currentSelectedDaeunIdx ? "background:#1d4ed8; color:#ffffff; border-color:#1d4ed8;" : (d.is_current ? "background:#eff6ff; color:#1d4ed8; border-color:#93c5fd;" : "")}">
+              ${escapeHtml(d.age_range)}세 ${escapeHtml(d.ganji)}${d.is_current ? " ★현재" : ""}
+            </button>
+          `).join("")}
+        </div>
+      `;
+      ctrl.querySelectorAll(".daeun-pick-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          currentSelectedDaeunIdx = Number(b.dataset.didx) || 0;
+          renderActivePeriodFortune();
+        });
+      });
+    } else {
+      ctrl.classList.add("hidden");
+      ctrl.innerHTML = "";
+    }
+  }
+
   function renderActivePeriodFortune() {
     if (!currentPeriodData || !$("todayFortuneBox")) return;
-    const item = currentPeriodData[currentActivePeriod] || currentPeriodData.daily;
+    renderPeriodSubControls();
+    const item = currentActivePeriod === "daeun"
+      ? (currentDaeunDetails[currentSelectedDaeunIdx] || currentDaeunDetails[0] || currentPeriodData.daily)
+      : (currentPeriodData[currentActivePeriod] || currentPeriodData.daily);
     if (!item) return;
 
     const isDaily = currentActivePeriod === "daily";
+    const isDaeun = currentActivePeriod === "daeun";
     const cats = item.category_details || [];
     const luckyNums = (item.lucky_numbers || []).join(", ");
     const colorHex = item.lucky_color_hex || "#334155";
     const diff = Number(item.score_diff ?? 0);
     const diffBadgeText = item.yesterday_compare || "";
     const auspTags = item.daily_auspicious_tags || [];
+    const daeunHalfBadge = isDaeun
+      ? `<div class="today-delta-pill">앞 5년(${escapeHtml(item.first_half_age_range || "")}세): ${Number(item.first_half_score || 0)}점 → 뒤 5년(${escapeHtml(item.second_half_age_range || "")}세): ${Number(item.second_half_score || 0)}점 · ${escapeHtml(item.trend_label || "")}</div>`
+      : "";
 
     const headerEyebrow = isDaily
       ? `${escapeHtml(item.date)} · 선택일 일운`
@@ -921,6 +993,7 @@
           <div class="today-gauge-fill anim-bar-grow" style="width:${Number(item.overall_score || 0)}%;"></div>
         </div>
         ${isDaily && diffBadgeText ? `<div class="today-delta-pill">${diff > 0 ? "▲" : diff < 0 ? "▼" : "•"} ${escapeHtml(diffBadgeText)}</div>` : ""}
+        ${daeunHalfBadge}
         <p class="persona-sub" style="margin-bottom:8px;">${escapeHtml(item.summary || "")}</p>
         ${auspTags.length ? `<div class="persona-keywords">${auspTags.map((t) => `<span class="persona-kw">📌 ${escapeHtml(t)}</span>`).join("")}</div>` : ""}
       </div>
@@ -1163,6 +1236,11 @@
     `;
 
     currentPeriodData = data.periods || { daily: td };
+    if (data.yearly) currentPeriodData.yearly = data.yearly;
+    currentSelectedYear = data.yearly?.year || new Date().getFullYear();
+    currentDaeunDetails = data.daeun_details || [];
+    const curDaeunPos = currentDaeunDetails.findIndex((d) => d.is_current);
+    currentSelectedDaeunIdx = curDaeunPos >= 0 ? curDaeunPos : 0;
     currentSelectedCalDate = td.date;
     renderActivePeriodFortune();
     if (data.calendar) renderFortuneCalendar(data.calendar);
@@ -1198,11 +1276,11 @@
       </div>
     `).join("");
 
-    // Daeun Timeline (상·하반기 5년 7:3 배분 포함)
+    // Daeun Timeline (상·하반기 5년 7:3 배분 포함 · 클릭 시 대운별 운세 탭으로 이동)
     const dtList = data.daeun_timeline || [];
     const maxScore = Math.max(...dtList.map((d) => d.score), 0);
     $("daeunTimelineChart").innerHTML = dtList.map((d, idx) => `
-      <div class="m-col" title="${escapeHtml(d.age_range)}세 ${escapeHtml(d.ganji)}(천간 ${escapeHtml(d.sipsung)} / 지지 ${escapeHtml(d.branch_sipsung || "-")}) | 상반기(${escapeHtml(d.first_half_age_range)}세, 천간7:지지3) ${Number(d.first_half_score)}점 → 하반기(${escapeHtml(d.second_half_age_range)}세, 천간3:지지7) ${Number(d.second_half_score)}점 (${escapeHtml(d.trend_label || "")}) - ${escapeHtml((d.reasons || []).join(", "))}">
+      <div class="m-col daeun-bar-click" data-didx="${idx}" style="cursor:pointer;" title="클릭해서 ${escapeHtml(d.age_range)}세 ${escapeHtml(d.ganji)} 대운 상세 보기 | 상반기 ${Number(d.first_half_score)}점 → 하반기 ${Number(d.second_half_score)}점">
         <div class="m-score">${Number(d.score)}</div>
         <div class="m-bar-wrap"><div class="m-bar anim-col-grow ${d.score === maxScore ? "best" : ""}" style="height:${Number(d.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 55}ms;"></div></div>
         <div class="m-label">${escapeHtml(d.age_range)}세</div>
@@ -1210,6 +1288,17 @@
         <div style="font-size:0.68rem; color:var(--muted); margin-top:2px;">상${Number(d.first_half_score)} / 하${Number(d.second_half_score)}</div>
       </div>
     `).join("");
+    $("daeunTimelineChart").querySelectorAll(".daeun-bar-click").forEach((col) => {
+      col.addEventListener("click", () => {
+        currentSelectedDaeunIdx = Number(col.dataset.didx) || 0;
+        currentActivePeriod = "daeun";
+        if ($("periodTabBar")) {
+          $("periodTabBar").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.period === "daeun"));
+        }
+        renderActivePeriodFortune();
+        $("todayFortuneBox").scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+      });
+    });
   }
 
   $("btnReloadMonthly").addEventListener("click", () => {

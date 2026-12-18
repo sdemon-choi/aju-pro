@@ -163,7 +163,13 @@ def test_tarot_and_iching_interactive_payloads() -> None:
 
 def test_today_fortune_includes_yesterday_delta_and_color_hex() -> None:
     from python_src import calculate_saju
-    from saju_features import compute_fortune_calendar, compute_period_fortunes, compute_today_fortune
+    from saju_features import (
+        compute_daeun_detail_list,
+        compute_fortune_calendar,
+        compute_period_fortunes,
+        compute_today_fortune,
+        compute_yearly_fortune,
+    )
 
     chart = calculate_saju(year=1990, month=5, day=15, hour=14, minute=30, gender="남")
     td = compute_today_fortune(chart)
@@ -181,6 +187,12 @@ def test_today_fortune_includes_yesterday_delta_and_color_hex() -> None:
         assert len(periods[k]["category_details"]) == 6
         assert "만점" in periods[k]["score_text"]
         assert periods[k]["summary"] and periods[k]["caution_tip"] and periods[k]["action_tip"]
+
+    yr = compute_yearly_fortune(chart, year=2026)
+    assert yr["year"] == 2026 and len(yr["category_details"]) == 6 and "만점" in yr["score_text"]
+    daeuns = compute_daeun_detail_list(chart)
+    assert len(daeuns) >= 8
+    assert all(len(d["category_details"]) == 6 and "만점" in d["score_text"] for d in daeuns)
 
     cal = compute_fortune_calendar(chart, year=2026, month=12)
     assert cal["year"] == 2026 and cal["month"] == 12 and len(cal["days"]) == 31

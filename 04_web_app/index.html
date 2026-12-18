@@ -1071,14 +1071,17 @@
       <div id="timelineContent" class="hidden">
         <section class="card">
           <div class="card-title">
-            <span>오늘의 운세 · 일운 · 주간운 · 달운</span>
+            <span>오늘의 운세 · 일운 · 주간운 · 달운 · 년운 · 대운별 보기</span>
             <span id="todayDateBadge" class="badge"></span>
           </div>
           <div class="sub-pill-bar" id="periodTabBar" style="margin-bottom:12px;">
             <button type="button" class="sub-pill-btn active" data-period="daily">📅 일운 (오늘·선택일)</button>
             <button type="button" class="sub-pill-btn" data-period="weekly">🗓 주간운 (이번 주)</button>
             <button type="button" class="sub-pill-btn" data-period="monthly_current">🌙 달운 (이번 달)</button>
+            <button type="button" class="sub-pill-btn" data-period="yearly">📆 년운 (연도별)</button>
+            <button type="button" class="sub-pill-btn" data-period="daeun">⏳ 대운별 운세 (10년)</button>
           </div>
+          <div id="periodSubControls" class="hidden" style="margin-bottom:12px;"></div>
           <div id="todayFortuneBox" aria-live="polite"></div>
         </section>
 
@@ -1421,6 +1424,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261219f"></script>
+  <script src="/app.js?v=20261219g"></script>
 </body>
 </html>
