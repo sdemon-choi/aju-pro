@@ -2152,9 +2152,28 @@ def _build_local_fallback_interpretation(
     cards_bias = [c for c in cards if str(c.get("id", "")).startswith("book18_")]
     matched_cases = KB.match_case_studies(extract_keys_from_saju(saju_data), limit=2)
 
+    _THEORY_ONLY_KEYS = {
+        "천간합", "지지충", "지지형", "지지파", "지지해", "삼합", "방합", "육합",
+        "통근", "투출", "오행상생", "오행상극", "합충정리", "선전",
+    }
+
+    def _is_textbook_theory_card(card: dict[str, Any]) -> bool:
+        tk = str(card.get("target_key", "")).strip()
+        cm = str(card.get("core_meaning", "")).strip()
+        if tk in _THEORY_ONLY_KEYS:
+            return True
+        if card.get("category") == "interaction" and any(cm.startswith(p) for p in ("천간합", "지지충", "삼합은", "육합은", "형충은", "합충은")):
+            return True
+        return False
+
     def _pick(domain: str, limit: int = 3) -> list[dict[str, Any]]:
-        matched = [c for c in cards if domain in c.get("domains", [])]
-        return matched[:limit] if matched else cards[:limit]
+        matched = [
+            c for c in cards
+            if domain in c.get("domains", [])
+            and not (tone != "expert" and _is_textbook_theory_card(c))
+            and not (domain in ("직업", "재물") and str(c.get("target_key", "")).endswith("_체질"))
+        ]
+        return matched[:limit]
 
     pers = _pick("성격", 3)
     wealth = _pick("재물", 3)
@@ -2260,7 +2279,7 @@ def _build_local_fallback_interpretation(
                 + (f" 및 {', '.join(c['target_key'] for c in cards_bias)}" if cards_bias else "")
                 + " 에너지가 과열되거나 원국 충·스트레스가 겹칠 때"
             ),
-            "traits": (all_cautions[:2] + [f"리셋 해법: {l_diet}"])[:3],
+            "traits": (all_cautions[:2] + ["리셋 해법: 10분 산책과 깊은 호흡으로 과열된 긴장을 먼저 식혀 주세요."])[:3],
         },
     }
 
@@ -2340,13 +2359,13 @@ def _build_local_fallback_interpretation(
             if "삼합" in t or "반합" in t or "방합" in t:
                 pos_notes.append("주변의 힘과 뜻이 하나로 크게 모이며 추진력이 배가되는 흐름")
             elif "천간합" in t or "육합" in t:
-                pos_notes.append(f"{who}와 마음이 잘 맞아 협력과 계약이 순조롭게 이어지는 흐름")
+                pos_notes.append(f"{_josa(who, '과/와')} 마음이 잘 맞아 협력과 계약이 순조롭게 이어지는 흐름")
             elif "천극지충" in t or "충(" in t:
-                caut_notes.append(f"{who}와의 관계나 생활 환경에 예상치 못한 변화와 부딪힘이 생길 수 있는 흐름")
+                caut_notes.append(f"{_josa(who, '과/와')}의 관계나 생활 환경에 예상치 못한 변화와 부딪힘이 생길 수 있는 흐름")
             elif "파(" in t:
-                caut_notes.append(f"{who}와의 관계에서 사소한 오해나 약속 어긋남으로 작은 균열이 생길 수 있는 흐름")
+                caut_notes.append(f"{_josa(who, '과/와')}의 관계에서 사소한 오해나 약속 어긋남으로 작은 균열이 생길 수 있는 흐름")
             elif "형(" in t or "해(" in t:
-                caut_notes.append(f"{who}와의 사이에서 말실수나 서운함이 쌓여 갈등으로 번지지 않도록 조율이 필요한 흐름")
+                caut_notes.append(f"{_josa(who, '과/와')}의 사이에서 말실수나 서운함이 쌓여 갈등으로 번지지 않도록 조율이 필요한 흐름")
         return list(dict.fromkeys(pos_notes)), list(dict.fromkeys(caut_notes))
 
     is_modern = (tone != "expert")
@@ -2365,8 +2384,8 @@ def _build_local_fallback_interpretation(
             )
             daeun_content = (
                 f"현재 {timing.get('korean_age', '-')}세는 10년 주기의 큰 흐름({cd['age_range']}세) 중 {cd['year_in_daeun']}년 차인 {phase_plain}에 들어와 있습니다. "
-                f"지금 시기는 {lead_plain}이 중심이 되며, 전체 10년은 {trend_plain}입니다. "
-                + (f"특히 {cd_pos[0]}이 함께 열려 있어 기회를 잡기 좋습니다. " if cd_pos else "")
+                f"지금 시기는 {_josa(lead_plain, '이/가')} 중심이 되며, 전체 10년은 {trend_plain}입니다. "
+                + (f"특히 {_josa(cd_pos[0], '이/가')} 함께 열려 있어 기회를 잡기 좋습니다. " if cd_pos else "")
                 + (f"다만 {cd_caut[0]}에는 미리 대비해 두는 편이 안전합니다." if cd_caut else "큰 충돌 없이 차분하게 계획을 실행하기 좋은 환경입니다.")
             )
             daeun_highlights = [
@@ -2414,11 +2433,11 @@ def _build_local_fallback_interpretation(
 
             saeun_content = (
                 f"올해 {this_yr_detail['solar_year']}년({this_yr_detail['korean_age']}세)은 {u12_p}로, "
-                f"{stem_p}과 {ji_p}이 함께 작용하는 해입니다. "
-                + (f"{sd_pos[0]}이 더해져 미뤄두었던 일을 힘 있게 밀어붙이기 좋습니다. " if sd_pos else "")
-                + (f"특히 {', '.join(g_plain)}이 뒤를 받쳐주어 노력한 만큼 실질적인 보상이 따르기 쉽습니다. " if g_plain else "")
+                f"{_josa(stem_p, '과/와')} {_josa(ji_p, '이/가')} 함께 작용하는 해입니다. "
+                + (f"{_josa(sd_pos[0], '이/가')} 더해져 미뤄두었던 일을 힘 있게 밀어붙이기 좋습니다. " if sd_pos else "")
+                + (f"특히 {_josa(', '.join(g_plain), '이/가')} 뒤를 받쳐주어 노력한 만큼 실질적인 보상이 따르기 쉽습니다. " if g_plain else "")
                 + (f"다만 {', '.join(sd_caut[:2])}에 더해, " if sd_caut else "다만 ")
-                + (f"{', '.join(s_plain)}이 겹칠 수 있으니 " if s_plain else ("큰 충돌은 없으나 " if not sd_caut else ""))
+                + (f"{_josa(', '.join(s_plain), '이/가')} 겹칠 수 있으니 " if s_plain else ("큰 충돌은 없으나 " if not sd_caut else ""))
                 + ("가까운 사람과의 대화에서 한 템포 여유를 두고 중요한 결정은 사전에 충분히 합의하는 것이 좋습니다." if (sd_caut or s_plain) else "차분히 계획을 실행해 나가면 안정적인 성과를 거둘 수 있습니다.")
             )
             saeun_highlights = [
@@ -2446,12 +2465,20 @@ def _build_local_fallback_interpretation(
     oh_kor_word = {"목": "나무(성장)", "화": "불(열정)", "토": "흙(안정)", "금": "쇠(결단)", "수": "물(지혜)"}
 
     def _clean_modern(text: str) -> str:
-        """쉬운 현대어 모드용 최종 문장 정제: 괄호 한자·대괄호 태그·명리 한자를 자연 한국어로 치환해 주어 탈락 방지."""
+        """쉬운 현대어 모드용 최종 문장 정제: 성별 부적합 문장 차단 + 한자 자연어 치환 + 전문용어 순화."""
         if not text or not is_modern:
             return text
-        out = str(text)
+        out = _filter_gender_sentences(str(text), gender)
+        if not out:
+            return ""
         # 1) [17권 해람 ...], [편관], [甲子_체질] 등 대괄호 태그 제거
         out = re.sub(r"\[[^\]]*\]\s*", "", out)
+        # 고전 용어 잔재 선제 순화
+        out = out.replace("극제(도식)하므로", "표현력과 실행 흐름을 억제하기 쉬워")
+        out = out.replace("도식(倒食)", "실행력이 막히는 흐름")
+        out = out.replace("도식", "실행력이 막히는 흐름")
+        out = out.replace("극제하므로", "억제하기 쉬워")
+        out = out.replace("극제", "억제")
         # 2) (甲木), (午卯破), (일지), (시지) 등 한자·궁위 괄호 제거
         out = re.sub(r"\([^)]*[\u4e00-\u9fff][^)]*\)", "", out)
         out = re.sub(r"\((?:일지|월지|년지|시지|일간|월간|년간|시간|일주|월주|년주|시주)\)", "", out)
@@ -2595,7 +2622,7 @@ def _build_local_fallback_interpretation(
             "number": "①",
             "title": "사주 총평 & 핵심 성향" if is_modern else "사주 총평 & 원국 핵심 구조",
             "headline": (
-                f"{name_subj} {sipsung_plain.get(dom_ss[0], '스스로 길을 여는 에너지') if dom_ss else '스스로 길을 여는 에너지'}가 중심이 되는 성향입니다"
+                f"{name_subj} {_josa(sipsung_plain.get(dom_ss[0], '스스로 길을 여는 에너지') if dom_ss else '스스로 길을 여는 에너지', '이/가')} 중심이 되는 성향입니다"
                 if is_modern else
                 f"{name}({gender}) · {day_gj}({day_gj_kr}) 일주" + (f" · {gk['gyeok_name']}" if gk.get("gyeok_name") else "")
             ),
@@ -2603,7 +2630,7 @@ def _build_local_fallback_interpretation(
             "content": (
                 (
                     f"{name_subj} 타고난 오행(목·화·토·금·수 다섯 기운) 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족한 편입니다. "
-                    f"삶 전반에서는 {sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력'}이 잘 드러납니다. "
+                    f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 잘 드러납니다. "
                     + (f"특히 {_clean_modern(cards_bias[0]['core_meaning'])} " if cards_bias else "")
                     + (f"비슷한 실제 상담 사례에 비추어 볼 때, {_clean_modern(matched_cases[0].get('ai_learning_rule', ''))}" if matched_cases else "")
                 ).strip()
@@ -2777,7 +2804,7 @@ def _build_local_fallback_interpretation(
             "number": "⑧",
             "title": f"올해({timing['current_year']}년) 운세 흐름과 전략" if is_modern else f"올해({timing['current_year']}년) 세운과 상·하반기 전략",
             "headline": (
-                f"{cs['year']}년은 {sipsung_plain.get(cs['sipsung'], '새로운 흐름')}이 중심이 되는 해입니다"
+                f"{cs['year']}년은 {_josa(sipsung_plain.get(cs['sipsung'], '새로운 흐름'), '이/가')} 중심이 되는 해입니다"
                 if (is_modern and cs) else
                 (f"{cs['year']}년 {cs['ganji']}({cs['ganji_kr']})년 · 천간 {cs['sipsung']} 흐름" if cs else f"{timing['current_year']}년 세운 흐름")
             ),
@@ -2799,7 +2826,7 @@ def _build_local_fallback_interpretation(
                 f"추천 맞춤 식단: {l_diet}",
                 f"올해 컨디션 주의: {_clean_modern((const.get('luck_health_notes') or ['계절 변화에 맞춘 수면·체온 관리 권장'])[0])}",
             ],
-            "action_tip": _clean_modern(card_diet["modern_advice"] if card_diet else f"{l_diet}을 일상 루틴에 꾸준히 반영하십시오."),
+            "action_tip": "오늘 밤 취침 시간을 30분 앞당기고, 따뜻한 물 한 잔과 가벼운 스트레칭으로 하루의 피로를 부드럽게 풀어 보세요.",
         },
         {
             "id": "advice",
@@ -2810,7 +2837,7 @@ def _build_local_fallback_interpretation(
             "basis": [f"{weakest_oh} 보완", *(c["target_key"] for c in advice[:2])],
             "content": (
                 f"타고난 균형을 살리려면 부족한 {oh_kor_word[weakest_oh]} 기운은 일상에 자주 들이고, 지나치게 강한 {oh_kor_word[strongest_oh]} 기운은 한 템포 식혀주는 습관이 가장 효과적입니다. "
-                f"거창한 변화보다 매일 반복하는 공간·색상·식습관 세 가지만 바꿔도 컨디션과 판단력이 눈에 띄게 안정됩니다. "
+                f"거창한 변화보다 매일 반복하는 공간·색상·수면 리듬 세 가지만 바꿔도 컨디션과 판단력이 눈에 띄게 안정됩니다. "
                 f"아래 세 가지 영역 중 오늘 바로 실행할 수 있는 한 가지부터 가볍게 시작해 보세요."
                 if is_modern else
                 _clean_modern(" ".join(c["modern_advice"] for c in advice[:3]))
@@ -2818,18 +2845,18 @@ def _build_local_fallback_interpretation(
             "highlights": (
                 [
                     f"환경·컬러 보완: {l_color} 소품과 {l_space} 활용으로 부족한 기운 채우기",
-                    f"일상 리듬 습관: {l_diet}과 규칙적인 수면·휴식 루틴 유지하기",
+                    "일상 리듬 습관: 매일 같은 시간대 20분 걷기와 충분한 수분 섭취 유지하기",
                     f"피해야 할 패턴: {_clean_modern(all_cautions[0]) if all_cautions else '과로와 조급한 즉흥 결정 줄이기'}",
                 ]
                 if is_modern else
                 [f"[{c['target_key']}] {c['modern_advice']}" for c in advice[:3]]
             ),
-            "action_tip": f"오늘 바로 책상이나 자주 쓰는 물건에 {l_color} 포인트를 더하고, {l_diet}으로 컨디션을 챙겨 보세요.",
+            "action_tip": f"오늘 바로 책상이나 자주 쓰는 물건에 {l_color} 포인트를 더하고, {l_space}에서 15분만 생각을 정리해 보세요.",
         },
     ]
 
-    # tone-softening-rules.md (10대 규칙) + 3·4·5·6순위 통합 후처리
-    _postprocess_sections(sections, is_modern=is_modern)
+    # tone-softening-rules.md (10대 규칙) + 성별 필터 + 최소 3문장 보장 후처리
+    _postprocess_sections(sections, is_modern=is_modern, gender=gender)
 
     # 6순위: 점수 카드 근거 + 75점 미만 항목 보완법 자동 첨부
     score_rows = [
@@ -2867,7 +2894,7 @@ def _build_local_fallback_interpretation(
             "label": "건강·컨디션",
             "score": sc_health,
             "comment": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완과 체력 밸런스를 반영했습니다." if is_modern else f"부족 오행({weakest_oh}) 보완 · 한열 조후",
-            "boost_tip": f"무리한 일정을 줄이고 {l_diet}으로 기본 컨디션을 꾸준히 채워주세요." if sc_health < 75 else "",
+            "boost_tip": "무리한 야근과 일정을 줄이고 수면·수분 루틴부터 일정하게 맞춰 보세요." if sc_health < 75 else "",
         },
     ]
 
@@ -2880,9 +2907,9 @@ def _build_local_fallback_interpretation(
             f"올해({yr_now}년)는 욕심을 한꺼번에 부리기보다 아래 세 가지 원칙만 지켜도 흐름이 훨씬 단단해집니다."
         ),
         "tips": [
-            _polish_tone_text(f"① 흐름 활용: 대운(10년 단위로 바뀌는 큰 흐름)과 올해 세운(그해의 흐름)에 맞춰 중요한 결정은 컨디션이 좋은 달에 집중하세요."),
-            _polish_tone_text(f"② 관계·재정 조율: 가까운 사람과의 약속이나 큰 금전 결정은 혼자 밀어붙이기보다 한 번 더 상의하고 문서로 확인하세요."),
-            _polish_tone_text(f"③ 일상 개운 루틴: {l_color} 포인트와 {l_diet}을 생활 속에 자연스럽게 녹여 체력과 마음의 여유를 지키세요."),
+            _polish_tone_text("① 흐름 활용: 대운(10년 단위로 바뀌는 큰 흐름)과 올해 세운(그해의 흐름)에 맞춰 중요한 결정은 컨디션이 좋은 달에 집중하세요."),
+            _polish_tone_text("② 관계·재정 조율: 가까운 사람과의 약속이나 큰 금전 결정은 혼자 밀어붙이기보다 한 번 더 상의하고 문서로 확인하세요."),
+            _polish_tone_text(f"③ 공간·색상 루틴: {l_color} 포인트와 {_josa(l_space, '을/를')} 일상에 자연스럽게 배치해 마음의 여유를 지키세요."),
         ],
     }
 
@@ -2936,7 +2963,7 @@ def _build_local_fallback_interpretation(
         "lucky_profile": {
             "color": f"{l_color} ({oh_kor_word[weakest_oh]} 기운 보완)" if is_modern else f"{l_color} ({weakest_oh} 오행 보완)",
             "space": l_space,
-            "habit": l_diet,
+            "habit": "매일 20분 가벼운 산책과 일정한 수면·호흡 루틴",
             "avoid": _polish_tone_text(_clean_modern(all_cautions[0])[:65] if all_cautions else f"과열된 {oh_kor_word[strongest_oh]} 에너지와 무리한 일정"),
         },
         "closing_summary": closing_summary,
@@ -3123,6 +3150,50 @@ _COPING_CUES = (
 )
 
 
+_FEMALE_ONLY_HEALTH_KEYWORDS = (
+    "부인과", "자궁", "유방", "임신", "난소", "생리", "출산", "산후", "월경", "불임", "부인병", "부인 질환",
+)
+_MALE_ONLY_HEALTH_KEYWORDS = (
+    "전립선", "고환", "발기",
+)
+
+
+def _josa(word: str, pair: str = "이/가") -> str:
+    """마지막 한글 음절 받침 유무에 따라 자연스러운 조사(은/는, 이/가, 을/를, 과/와, 으로/로) 자동 부착."""
+    text = str(word or "").strip()
+    if not text:
+        return text
+    c_form, v_form = pair.split("/")
+    # 괄호·기호를 건너뛰고 마지막 한글 음절 탐색
+    last_kor = ""
+    for ch in reversed(text):
+        if "가" <= ch <= "힣":
+            last_kor = ch
+            break
+    if not last_kor:
+        return f"{text}{v_form}"
+    jong = (ord(last_kor) - 0xAC00) % 28
+    if pair == "으로/로":
+        # ㄹ 받침(jong == 8) 또는 받침 없음(jong == 0)이면 '로'
+        return f"{text}{v_form if jong in (0, 8) else c_form}"
+    return f"{text}{c_form if jong != 0 else v_form}"
+
+
+def _filter_gender_sentences(text: str, gender: str = "") -> str:
+    """성별에 맞지 않는 건강·신체 문장(예: 남성에게 부인과·자궁 문구)을 문장 단위로 필터링(원본 카드 보존)."""
+    if not text or not gender:
+        return text
+    g = str(gender).strip().lower()
+    is_male = g in ("남", "남자", "남성", "m", "male")
+    is_female = g in ("여", "여자", "여성", "f", "female")
+    if not (is_male or is_female):
+        return text
+    blocked = _FEMALE_ONLY_HEALTH_KEYWORDS if is_male else _MALE_ONLY_HEALTH_KEYWORDS
+    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", str(text)) if s.strip()]
+    kept = [s for s in sents if not any(kw in s for kw in blocked)]
+    return " ".join(kept)
+
+
 def _polish_tone_text(text: str) -> str:
     """tone-softening-rules.md 1·2·3·5·8·9번 규칙을 모든 출력 문장에 일관 적용."""
     if not text:
@@ -3140,9 +3211,10 @@ def _polish_tone_text(text: str) -> str:
         # 8번 호칭
         ("의뢰인님", "당신"),
         ("나님", "당신"),
-        # 2·3번 단정·평가 표현 → 경향·행동 표현
+        # 2·3번 단정·평가 표현 → 경향·행동 표현 (비문·중복 방지)
         ("안일무사하고 나태한 흐름이다.", "쉬고 싶어지는 흐름이 강해질 수 있는 시기예요. 작은 목표를 정해두면 리듬을 유지하기 좋습니다."),
-        ("안일무사", "쉬고 싶어지는 흐름이 강해질 수 있어요"),
+        ("안일무사·나태", "쉬고 싶어지는 흐름"),
+        ("안일무사", "현실에 안주하려는 흐름"),
         ("나태", "쉬고 싶어지는 흐름"),
         ("고집이 세다.", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요."),
         ("고집이 세다", "한번 정한 방향을 쉽게 바꾸지 않는 편이에요"),
@@ -3174,12 +3246,24 @@ def _polish_tone_text(text: str) -> str:
         ("신장·방광 질환", "수분 섭취와 하체 보온을 챙기는 게 좋아요"),
         ("심장·소장 질환", "과도한 긴장과 열기를 식혀주는 휴식이 좋아요"),
         ("위장 질환", "규칙적인 식사와 소화기 관리가 중요해요"),
-        # 조사 보정
+        # 조사·오타 보정
         ("기운가 ", "기운이 "),
         ("계획와", "계획과"),
         ("환경와", "환경과"),
-        ("무대와", "무대와"),
-        # 1번 말투 통일 (~하십시오 / ~하라 / ~할 것 / ~이다)
+        ("구도이 ", "구도가 "),
+        ("구도과 ", "구도와 "),
+        ("두십세요", "두세요"),
+        # 1번 말투 통일 (특수 동사 '두십시오/마십시오'를 일반 '하십시오'보다 먼저 치환)
+        ("두십시오.", "두세요."),
+        ("두십시오", "두세요"),
+        ("마십시오.", "마세요."),
+        ("마십시오", "마세요"),
+        ("가지십시오.", "가지세요."),
+        ("가지십시오", "가지세요"),
+        ("지키십시오.", "지키세요."),
+        ("지키십시오", "지키세요"),
+        ("챙기십시오.", "챙기세요."),
+        ("챙기십시오", "챙기세요"),
         ("하십시오.", "하세요."),
         ("하십시오", "하세요"),
         ("보십시오.", "보세요."),
@@ -3414,8 +3498,65 @@ def _has_broken_orphan_particle(sentence: str) -> bool:
     return False
 
 
-def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True) -> None:
-    """tone-softening-rules.md 1~10번 규칙을 10개 리포트 섹션 전체에 일괄 적용."""
+_SECTION_FALLBACK_SENTENCES: dict[str, list[str]] = {
+    "summary": [
+        "타고난 기질의 균형을 잘 이해하고 나만의 페이스를 지킬수록 삶이 한결 편안하게 풀립니다.",
+        "강한 기운은 목표 추진에 활용하고, 부족한 기운은 일상 습관으로 보완하면 안정감이 커집니다.",
+        "무리하게 속도를 내기보다 나에게 맞는 방향을 꾸준히 이어가는 것이 가장 큰 강점입니다.",
+    ],
+    "personality": [
+        "겉으로 보이는 차분한 인상 속에 자신만의 분명한 기준과 깊은 생각을 품고 있는 편이에요.",
+        "익숙한 환경에서는 안정적인 집중력을 발휘하며, 신뢰가 쌓인 사람에게는 따뜻한 진심을 보입니다.",
+        "마음이 복잡해질 때는 혼자 생각을 끌어안기보다 짧은 메모나 산책으로 감정을 환기하면 금세 중심이 돌아옵니다.",
+    ],
+    "wealth": [
+        "한 번에 큰 수익을 노리기보다 실력과 신용을 바탕으로 안정적인 현금흐름을 쌓아갈 때 재물이 단단하게 모입니다.",
+        "감정이나 주변 권유에 따라 즉흥적으로 지출·투자하기보다 사전에 기준을 세워두면 재정 누수를 크게 줄일 수 있어요.",
+        "고정 지출을 정기적으로 점검하고 비상자금을 먼저 분리해 두면 어떤 시기에도 여유롭게 기회를 잡을 수 있습니다.",
+    ],
+    "career": [
+        "단순 반복 업무보다 나만의 전문성과 판단력이 드러나는 영역에서 성취감과 인정을 크게 얻는 편이에요.",
+        "초반에는 기본기를 차분히 다지고, 경력이 쌓일수록 대표 포트폴리오나 자격으로 자신만의 무기를 선명하게 만들면 유리합니다.",
+        "협업할 때는 역할과 결과 기준을 미리 명확히 합의해 두면 불필요한 소모 없이 실력을 온전히 발휘할 수 있어요.",
+    ],
+    "love": [
+        "가까운 관계일수록 겉치레보다 진심 어린 신뢰와 꾸준한 배려에서 깊은 안정감을 느끼는 편이에요.",
+        "서로의 생활 리듬과 개인 시간을 존중하면서도 중요한 감정은 미루지 않고 부드럽게 나누면 관계가 훨씬 단단해집니다.",
+        "오해가 생겼을 때는 결론을 서둘러 내리기보다 상대의 입장을 한 번 더 물어봐 주면 따뜻하게 풀립니다.",
+    ],
+    "relationships": [
+        "넓고 얕은 인맥보다 서로의 신뢰와 약속을 지키는 소수의 든든한 파트너와 함께할 때 큰 시너지가 납니다.",
+        "상대의 장점을 먼저 인정하고 부드럽게 소통하면 예상치 못한 순간에 결정적인 도움을 주는 귀인이 자연스럽게 붙습니다.",
+        "갈등을 예방하려면 애매한 구두 약속을 줄이고 서로의 경계와 역할을 편안하게 조율해 두는 것이 가장 좋습니다.",
+    ],
+    "daeun_flow": [
+        "10년 단위로 바뀌는 큰 흐름 안에서는 앞 5년의 대외적 변화와 뒤 5년의 현실적 정착을 나누어 전략을 세우는 것이 유리합니다.",
+        "흐름이 열릴 때는 자신 있게 도전하고, 숨을 고르는 구간에는 실력과 기반을 다지면 다음 도약이 훨씬 커집니다.",
+        "지금 시기의 핵심 과제를 1~2가지로 좁혀 꾸준히 이어가면 10년 전체의 완성도가 눈에 띄게 높아집니다.",
+    ],
+    "saeun_year": [
+        "올해는 무리하게 여러 일을 동시에 벌이기보다 우선순위가 높은 핵심 목표에 에너지를 모을수록 성과가 선명해집니다.",
+        "컨디션과 운기가 좋은 달에 중요한 계약이나 결정을 배치하고, 변수가 많은 시기에는 점검과 휴식을 우선해 보세요.",
+        "작은 약속과 일정을 차분히 지켜나가면 하반기로 갈수록 안정적인 결실을 거두기 좋습니다.",
+    ],
+    "health": [
+        "타고난 체질의 균형을 지키려면 과로가 쌓이기 전에 수면 시간과 식사 리듬을 일정하게 유지하는 것이 가장 중요합니다.",
+        "계절이 바뀔 때는 체온 관리와 가벼운 유산소 운동으로 순환을 도와주면 피로 회복 속도가 훨씬 빨라집니다.",
+    ],
+    "advice": [
+        "큰 변화를 한 번에 시도하기보다 매일 반복하는 공간·색상·수면 습관부터 가볍게 정돈하면 흐름이 자연스럽게 살아납니다.",
+        "나에게 맞는 리듬을 지키며 무리한 일정을 하나씩 덜어낼수록 판단력과 컨디션이 동시에 좋아집니다.",
+        "오늘 바로 실천할 수 있는 작은 습관 한 가지를 골라 일주일만 꾸준히 이어가 보세요.",
+    ],
+}
+
+
+def _postprocess_sections(
+    sections: list[dict[str, Any]],
+    is_modern: bool = True,
+    gender: str = "",
+) -> None:
+    """tone-softening-rules.md 1~10번 규칙 + 성별 필터 + 최소 3문장 보장을 10개 섹션에 일괄 적용."""
     seen_texts: list[str] = []
     explained_terms: set[str] = set()
 
@@ -3423,10 +3564,13 @@ def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True
         sec_id = sec.get("id", "")
         if not sec.get("plain_basis"):
             sec["plain_basis"] = _PLAIN_BASIS_MAP.get(sec_id, ["명리 분석 기준"])
-        sec["headline"] = _polish_tone_text(sec.get("headline", ""))
+        sec["headline"] = _polish_tone_text(_filter_gender_sentences(sec.get("headline", ""), gender))
 
-        # 1·2·3·5·8·9번 정제 + 6번 전문용어 첫 등장 설명
-        raw_content = _polish_tone_text(sec.get("content", ""))
+        # 1·2·3·5·8·9번 정제 + 성별 문장 필터 + 6번 전문용어 첫 등장 설명
+        raw_content = _filter_gender_sentences(sec.get("content", ""), gender)
+        raw_content = _polish_tone_text(raw_content)
+        # 연속 중복 구문 축약 (예: "쉬고 싶어지는 흐름·쉬고 싶어지는 흐름")
+        raw_content = re.sub(r"([가-힣\s]{4,20})[·,]\s*\1", r"\1", raw_content)
         if is_modern:
             raw_content = _annotate_first_terms(raw_content, explained_terms)
 
@@ -3439,13 +3583,19 @@ def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True
             if not _is_duplicate_text(s, seen_texts):
                 seen_texts.append(_strip_label_prefix(s))
                 dedup_sents.append(s)
-        if not dedup_sents and raw_content:
-            clean_fallback = [s for s in sents if not (is_modern and _has_broken_orphan_particle(s))]
-            dedup_sents = clean_fallback[:2] if clean_fallback else [_SECTION_CONCRETE_TIPS.get(sec_id, raw_content)]
 
-        # 10번: 65자 초과 긴 문장 분리 + 문단 길이 3~4문장 제한
+        # 10번 + P0 #3/#5: 65자 초과 분리 + 섹션별 최소 3문장 보장(건강은 2문장 + 고지 = 3문장)
         if is_modern:
             dedup_sents = _split_long_korean_sentences(dedup_sents, max_len=65)
+            fb_pool = _SECTION_FALLBACK_SENTENCES.get(sec_id, [])
+            min_body = 2 if sec_id == "health" else 3
+            for fb in fb_pool:
+                if len(dedup_sents) >= min_body:
+                    break
+                if not _is_duplicate_text(fb, seen_texts):
+                    seen_texts.append(fb)
+                    dedup_sents.append(fb)
+
             # 5번: 건강 섹션 마지막 고지 문장 확보
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
@@ -3462,10 +3612,10 @@ def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True
                         dedup_sents = _ensure_coping_ending(dedup_sents)
         sec["content"] = " ".join(dedup_sents)
 
-        # 7번: bullet은 본문 복사 금지 + 짧고 중복 없는 핵심만
+        # 7번: bullet은 본문 복사 금지 + 성별 필터 + 짧고 중복 없는 핵심만
         new_hl: list[str] = []
         for h in sec.get("highlights", []):
-            hp = _polish_tone_text(h)
+            hp = _polish_tone_text(_filter_gender_sentences(h, gender))
             if not hp or (is_modern and _has_broken_orphan_particle(_strip_label_prefix(hp))):
                 continue
             if _is_duplicate_text(hp, seen_texts):
@@ -3474,8 +3624,8 @@ def _postprocess_sections(sections: list[dict[str, Any]], is_modern: bool = True
             new_hl.append(hp)
         sec["highlights"] = new_hl[:3]
 
-        # 7번 + 구체 행동 팁: bullet/본문과 겹치면 섹션별 맞춤 구체 행동으로 교체 (템플릿 문구 완전 제거)
-        tip = _polish_tone_text(sec.get("action_tip", ""))
+        # 7번 + 구체 행동 팁: bullet/본문과 겹치면 섹션별 맞춤 구체 행동으로 교체
+        tip = _polish_tone_text(_filter_gender_sentences(sec.get("action_tip", ""), gender))
         if not tip or _is_duplicate_text(tip, seen_texts) or (is_modern and _has_broken_orphan_particle(tip)):
             tip = _SECTION_CONCRETE_TIPS.get(sec_id, "오늘 일정에서 가장 중요한 한 가지를 정해 집중해 보세요.")
         seen_texts.append(_strip_label_prefix(tip))
@@ -3603,9 +3753,9 @@ def _generate_gemini_interpretation(
     if len(sections) < 5:
         raise ValueError("Gemini 응답 섹션 수가 부족합니다.")
 
-    # Gemini 응답에도 tone-softening-rules.md (10대 규칙) 후처리 보장
+    # Gemini 응답에도 tone-softening-rules.md (10대 규칙) + 성별 필터 후처리 보장
     is_modern = (tone != "expert")
-    _postprocess_sections(sections, is_modern=is_modern)
+    _postprocess_sections(sections, is_modern=is_modern, gender=saju_data.get("input", {}).get("gender", ""))
 
     persona = parsed.get("persona", {})
     if is_modern and isinstance(persona, dict):

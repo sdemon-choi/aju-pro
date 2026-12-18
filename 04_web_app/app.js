@@ -23,6 +23,15 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function escapeHtml(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function showToast(msg) {
     const t = $("toast");
     t.textContent = msg;
@@ -215,7 +224,7 @@
     }
     wrap.innerHTML = list.map((p, idx) => `
       <span class="profile-chip">
-        <span>${p.name || "무명"} (${p.year}.${p.month}.${p.day} ${p.gender})</span>
+        <span>${escapeHtml(p.name || "무명")} (${escapeHtml(p.year)}.${escapeHtml(p.month)}.${escapeHtml(p.day)} ${escapeHtml(p.gender)})</span>
         <button type="button" data-act="load" data-idx="${idx}" title="개인 조회에 불러오기">불러오기</button>
         <button type="button" data-act="toA" data-idx="${idx}" title="궁합 A에 넣기">A</button>
         <button type="button" data-act="toB" data-idx="${idx}" title="궁합 B에 넣기">B</button>
@@ -657,8 +666,8 @@
         $("personaHero").className = "persona-hero";
         $("personaHero").innerHTML = `
           <div class="persona-eyebrow">한눈에 보는 내 사주 요약 ${timingLine ? `· ${timingLine}` : ""}</div>
-          <h2 class="persona-title">${psn.title}</h2>
-          ${psn.subtitle ? `<p class="persona-sub">${psn.subtitle}</p>` : ""}
+          <h2 class="persona-title">${escapeHtml(psn.title)}</h2>
+          ${psn.subtitle ? `<p class="persona-sub">${escapeHtml(psn.subtitle)}</p>` : ""}
         `;
       }
 
@@ -961,8 +970,8 @@
       $("compatResultBody").innerHTML = `
         <div class="persona-hero">
           <div class="persona-eyebrow">${modeTitle} · ${data.model}</div>
-          <h2 class="persona-title">${data.person_a.name} × ${data.person_b.name} — 종합 ${m.overall_score}점</h2>
-          <p class="persona-sub">${data.report?.headline || ""}</p>
+          <h2 class="persona-title">${escapeHtml(data.person_a.name)} × ${escapeHtml(data.person_b.name)} — 종합 ${m.overall_score}점</h2>
+          <p class="persona-sub">${escapeHtml(data.report?.headline || "")}</p>
           <div class="persona-keywords">
             <span class="persona-kw">A 원국: ${data.person_a.pillars_text}</span>
             <span class="persona-kw">B 원국: ${data.person_b.pillars_text}</span>
@@ -1177,7 +1186,7 @@
         const d = await res.json();
         box.innerHTML = `
           <div style="font-size:0.86rem; color:#1e293b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
-            <strong>${d.spread_title}</strong> · 질문: ${d.question}<br/>
+            <strong>${escapeHtml(d.spread_title)}</strong> · 질문: ${escapeHtml(d.question)}<br/>
             <div style="margin-top:6px;">${d.summary}</div>
           </div>
           <div class="tarot-grid">
