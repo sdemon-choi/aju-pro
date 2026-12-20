@@ -2879,27 +2879,32 @@ def _build_domain_event_timelines(
 
         d_g_oh = oh_map_kr.get(GAN_OH[d_g][0], "")
         d_j_oh = oh_map_kr.get(JI_OH[d_j][0], "")
-        # 대운은 지지(현실 기반) 비중이 천간보다 큼 (천간 4 : 지지 6)
-        fav_pts = (8 if d_g_oh in fav_ohs else 0) + (14 if d_j_oh in fav_ohs else 0) + (8 if johu_oh and johu_oh in (d_g_oh, d_j_oh) else 0)
+        d_sd = _compute_saeun_detail(saju_data, d_g, d_j)
+        d_gilsin = d_sd.get("gilsin") or []
+        d_gilsin_pts = (10 if "천을귀인" in d_gilsin else 0) + (8 if any(k in d_gilsin for k in ("암록", "금여록", "건록", "천주귀인", "복성귀인")) else 0)
+
+        # 13권 대운 7:3 배분 원리: 전반 5년(천간 70% · 지지 30%) vs 후반 5년(천간 30% · 지지 70%)
+        g_fav = (14 if d_g_oh in fav_ohs else 0) + (6 if johu_oh and d_g_oh == johu_oh else 0)
+        j_fav = (18 if d_j_oh in fav_ohs else 0) + (8 if johu_oh and d_j_oh == johu_oh else 0) + d_gilsin_pts
+        g_unfav = 12 if d_g_oh in unfav_ohs else 0
+        j_unfav = 16 if d_j_oh in unfav_ohs else 0
+
+        fav_pts = (8 if d_g_oh in fav_ohs else 0) + (14 if d_j_oh in fav_ohs else 0) + (8 if johu_oh and johu_oh in (d_g_oh, d_j_oh) else 0) + (d_gilsin_pts // 2)
         unfav_pts = (7 if d_g_oh in unfav_ohs else 0) + (13 if d_j_oh in unfav_ohs else 0)
 
-        d_good_score = (
-            fav_pts - unfav_pts
-            + (10 if d_has_hap else 0)
-            - (24 if d_has_cgc else (16 if d_has_chung else 0))
-            - (20 if d_has_samhyung else (8 if d_has_hyung else 0))
-            - (6 if d_has_pa_hae else 0)
-            - (12 if d_has_gongmang else 0)
-            - (8 if d_has_wonjin else 0)
-        )
-        d_bad_score = (
-            unfav_pts - (fav_pts // 2)
-            + (24 if d_has_cgc else (16 if d_has_chung else 0))
+        clash_pen = (
+            (24 if d_has_cgc else (16 if d_has_chung else 0))
             + (20 if d_has_samhyung else (8 if d_has_hyung else 0))
             + (6 if d_has_pa_hae else 0)
             + (12 if d_has_gongmang else 0)
-            + (10 if d_has_wonjin else 0)
+            + (8 if d_has_wonjin else 0)
         )
+        d_good_score = fav_pts - unfav_pts + (10 if d_has_hap else 0) - clash_pen
+        d_bad_score = unfav_pts - (fav_pts // 2) + clash_pen
+        # 전반 5년 vs 후반 5년 차등 점수 (후반 5년은 지지 희신·길신·반합이 70% 비중으로 살아남)
+        fh_good = int(g_fav * 0.7 + j_fav * 0.3) - int(g_unfav * 0.7 + j_unfav * 0.3) + (6 if d_has_hap else 0) - clash_pen
+        sh_good = int(g_fav * 0.3 + j_fav * 0.7) - int(g_unfav * 0.3 + j_unfav * 0.7) + (14 if d_has_hap else 0) - int(clash_pen * (0.55 if (d_j_oh in fav_ohs and d_gilsin_pts >= 10) else 0.9))
+
         age_rng_lbl = dp.get("age_range") or f"{st_age} ~ {st_age + 9}"
         d_info = {
             "start_age": st_age,
@@ -2908,7 +2913,10 @@ def _build_domain_event_timelines(
             "gan_idx": d_g,
             "ji_idx": d_j,
             "good_score": d_good_score,
+            "fh_good": fh_good,
+            "sh_good": sh_good,
             "bad_score": d_bad_score,
+            "d_gilsin": d_gilsin,
             "has_major_clash": d_has_cgc or d_has_samhyung or d_has_chung,
         }
         if 20 <= st_age <= 65:
@@ -2951,7 +2959,7 @@ def _build_domain_event_timelines(
         # 정밀 세운 상세(특수 길신·흉살·삼재·12운성·12신살·삼형) 재사용 또는 즉석 계산
         sd = saeun_detail_by_year.get(yr)
         if sd is None:
-            sd = _compute_saeun_year_detail(saju_data, g_idx, j_idx, daeun_gan_idx=d_g, daeun_ji_idx=d_j)
+            sd = _compute_saeun_detail(saju_data, g_idx, j_idx, daeun_gan_idx=d_g, daeun_ji_idx=d_j)
 
         inter = analyze_luck_interaction(saju_data, g_idx, j_idx)
         ss = _norm_sipsung(get_sipsung(day_gan_idx, g_idx))
@@ -3009,12 +3017,19 @@ def _build_domain_event_timelines(
 
         # 특수 길신 · 흉살 · 삼재 · 12운성 · 12신살 가중치
         gilsin_wealth = (
-            (12 if any(k in gilsin_list for k in ("암록", "금여록", "천주귀인", "건록")) else 0)
+            (14 if any(k in gilsin_list for k in ("암록", "금여록", "천주귀인", "건록")) else 0)
             + (8 if "천을귀인" in gilsin_list else 0)
         )
-        # 대운 지지가 재성 오행(또는 희용신)이면서 세운에 건록·암록·천주·식상·재성이 호응할 때 재물 폭발 보너스
+        # 대운 지지 재성(편재·정재) + 천을귀인 + 세운 건록·암록·천주·천간합·역마 호응 시 재물 폭발 시너지
         d_ji_oh = oh_map_kr.get(JI_OH[d_j][0], "") if d_j is not None else ""
-        daeun_wealth_synergy = 14 if (d_ji_oh == oh_jaesung and (gilsin_wealth >= 12 or ss in ("정재", "편재", "식신", "상관", "정인"))) else 0
+        d_has_cheoneul = bool(d_meta and "천을귀인" in (d_meta.get("d_gilsin") or []))
+        is_daeun_second_half = bool(d_meta and age >= d_meta["start_age"] + 5)
+        daeun_wealth_synergy = 0
+        if d_ji_oh == oh_jaesung:
+            if gilsin_wealth >= 14 or inter.get("cheongan_hap") or s12_day == "역마살":
+                daeun_wealth_synergy += 18 if is_daeun_second_half else 10
+            if d_has_cheoneul and is_daeun_second_half:
+                daeun_wealth_synergy += 10
         gilsin_career = 8 if any(k in gilsin_list for k in ("천을귀인", "문창귀인", "학당귀인", "월덕귀인", "천덕귀인")) else 0
         gilsin_rel = 10 if any(k in gilsin_list for k in ("천을귀인", "월덕귀인", "천덕귀인", "복성귀인")) else 0
         sal_health_risk = (
@@ -3034,8 +3049,11 @@ def _build_domain_event_timelines(
         un12_weak = 8 if un12 in ("병", "사", "묘", "절") else 0
         s12_risk = 8 if s12_day in ("겁살", "재살") else 0
 
-        # 대운(70% 비중 반영) + 세운(30% + 이벤트성) 결합 점수
-        d_good = (d_meta["good_score"] if d_meta else 0)
+        # 대운(전반 5년 vs 후반 5년 7:3 배분 반영) + 세운(30% + 이벤트성) 결합 점수
+        d_good = (
+            (d_meta["sh_good"] if (d_meta and age >= d_meta["start_age"] + 5) else d_meta["fh_good"])
+            if d_meta else 0
+        )
         d_bad = (d_meta["bad_score"] if d_meta else 0)
 
         # 억부(신강/신약)에 따른 재물·직업 십성 극성 반영
@@ -3165,7 +3183,7 @@ def _build_domain_event_timelines(
 
     adult_min = max(20, min(22, cur_age - 6))
     adult_max = min(76, max(68, cur_age + 18))
-    w_good_yrs = _pick_distinct("w_good", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    w_good_yrs = _pick_distinct("w_good", 4 if cur_age >= 38 else 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     w_bad_yrs = _pick_distinct("w_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     c_good_yrs = _pick_distinct("c_good", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     c_bad_yrs = _pick_distinct("c_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
