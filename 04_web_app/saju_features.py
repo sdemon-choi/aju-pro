@@ -1033,6 +1033,135 @@ def compute_yearly_fortune(
     )
     action_tip = f"{guide['strategy']} 올해 최고의 기회인 {fh_best['month']}월과 {sh_best['month']}월에 핵심 목표(계약·이직·출시·자산 점검)를 집중 배치해 보세요."
 
+    lucky_color, lucky_habit = OH_COLOR_INFO.get(lucky_oh, ("포레스트 그린", "규칙적인 산책과 호흡 루틴"))
+    best_ms = monthly_preview.get("best_months") or []
+    caut_ms = monthly_preview.get("caution_months") or []
+    best_m_txt = ", ".join(f"{x['month']}월({x['score']}점)" for x in best_ms[:3]) or f"{fh_best['month']}월, {sh_best['month']}월"
+    caut_m_txt = ", ".join(f"{x['month']}월({x['score']}점)" for x in caut_ms[:3]) or f"{fh_low['month']}월, {sh_low['month']}월"
+
+    yearly_deep_sections = [
+        {
+            "id": "yr_summary",
+            "number": "①",
+            "title": f"{target_year}년 연간 총평 · 상·하반기 흐름",
+            "headline": f"{target_year}년({k_age}세) 핵심 화두: {guide['theme']}",
+            "content": f"{' '.join(summary_parts)}\n\n{fh_detail}\n\n{sh_detail}",
+            "highlights": [
+                f"올해 최고 기회 달(BEST 3): {best_m_txt}",
+                f"올해 주의·점검 달(CAUTION 3): {caut_m_txt}",
+                f"핵심 경사·기회: {opportunities[0] if opportunities else guide['opportunity_event']}",
+            ],
+            "action_tip": action_tip,
+        },
+        {
+            "id": "yr_wealth",
+            "number": "②",
+            "title": f"{target_year}년 재물 · 자산 · 소비운",
+            "headline": f"재물운 {money_score}점 · 소비운 {cash_score}점 — 올해 돈이 모이고 새는 시기",
+            "content": (
+                f"{guide['wealth_good'] if money_score >= 75 else guide['wealth_caution']} "
+                f"{guide['cashflow']}\n\n"
+                f"올해 금전 기회가 가장 밝게 열리는 달은 {fh_best['month']}월과 {sh_best['month']}월이며, "
+                f"매출 확대·계약·자산 배분·정산 같은 중요한 재무 결정을 이 시기에 배치하면 실속이 큽니다. "
+                f"반대로 {fh_low['month']}월과 {sh_low['month']}월에는 예상치 못한 지출이나 보증·무리한 투자로 손재가 생기기 쉬우니 현금을 단단히 지켜야 합니다."
+            ),
+            "highlights": [
+                f"재물 상승 시기: {fh_best['month']}월 · {sh_best['month']}월 — 수익 확대·계약·정산 적기",
+                f"손재 주의 시기: {fh_low['month']}월 · {sh_low['month']}월 — 보증·고위험 투자·충동 지출 경계",
+                "현금 방어: 고정비와 비상자금을 연초에 먼저 분리해 두면 한 해 재정이 흔들리지 않습니다.",
+            ],
+            "action_tip": f"올해 {fh_best['month']}월과 {sh_best['month']}월에 재무 점검·수익 확장을 집중하고, {sh_low['month']}월 전후 큰 지출은 반드시 24시간 이상 보류해 보세요.",
+        },
+        {
+            "id": "yr_career",
+            "number": "③",
+            "title": f"{target_year}년 사업 · 직장 · 성취운",
+            "headline": f"사업·일운 {work_score}점 — 승진·이직·계약 타이밍과 주의점",
+            "content": (
+                f"{guide['career_good'] if work_score >= 75 else guide['career_caution']} "
+                f"{inter_narrative or '큰 충돌 없이 실력과 평판을 차곡차곡 쌓아가기 좋은 환경입니다.'}\n\n"
+                f"직장인의 승진·이직·자격 도전이나 사업가의 신규 계약·오픈은 운기가 가장 높은 {best_m_txt} 전후에 실행할수록 성사율이 높습니다. "
+                f"반면 {caut_m_txt} 무렵에는 상사·동료·거래처와의 오해나 업무 과부하로 구설이 생기기 쉬우니 구두 합의보다 문서와 기록으로 내 몫을 챙기세요."
+            ),
+            "highlights": [
+                f"커리어 도약 달: {fh_best['month']}월 · {sh_best['month']}월 — 제안·이직·승진·계약 호기",
+                f"마찰·구설 주의 달: {fh_low['month']}월 · {sh_low['month']}월 — 성급한 퇴사·감정 대응 경계",
+                f"핵심 전략: {guide['strategy']}",
+            ],
+            "action_tip": f"올해 대표 성과로 남길 핵심 프로젝트 1~2가지를 정하고, {fh_best['month']}월 전에 초안을 완성해 보세요.",
+        },
+        {
+            "id": "yr_love_family",
+            "number": "④",
+            "title": f"{target_year}년 연애 · 가정 · 자식운",
+            "headline": f"애정·관계운 {love_score}점 — 인연의 흐름과 가족·자녀 화목 포인트",
+            "content": (
+                f"{guide['love_good'] if love_score >= 75 else guide['love_caution']} "
+                f"{'올해는 원국과 화합하는 기운이 함께 들어와 미혼이라면 진중한 인연이 깊어지거나 결혼 이야기가 오가기 좋고, 기혼이라면 가정의 신뢰와 경사가 따르기 좋은 흐름입니다.' if any('합' in r for r in reasons) else '가까운 배우자·연인·자녀 사이일수록 익숙함에 기대어 말을 줄이기보다, 서운함이 쌓이기 전에 짧고 따뜻하게 마음을 전하는 편이 관계를 지켜 줍니다.'}\n\n"
+                f"가족·자녀와 관련된 중요한 결정(이사·학업·진로·가족 행사)은 분위기가 부드러운 {fh_best['month']}월과 {sh_best['month']}월에 맞추고, "
+                f"감정이 예민해지기 쉬운 {fh_low['month']}월·{sh_low['month']}월에는 결론을 서두르지 말고 서로의 입장을 먼저 들어주세요."
+            ),
+            "highlights": [
+                f"관계·가정 호기: {fh_best['month']}월 · {sh_best['month']}월 — 인연 깊어짐·가족 경사·화합",
+                f"오해·갈등 주의: {fh_low['month']}월 · {sh_low['month']}월 — 말투 조절·감정적 단정 경계",
+                "자녀·가족 포인트: 지시보다 경청과 응원으로 대화를 시작하면 집안 온기가 살아납니다.",
+            ],
+            "action_tip": f"이번 달부터 가까운 가족·연인과 월 1회 이상 방해 없는 식사·대화 시간을 정해 두세요.",
+        },
+        {
+            "id": "yr_relation",
+            "number": "⑤",
+            "title": f"{target_year}년 대인 · 귀인운과 갈등 방어",
+            "headline": "올해 나를 돕는 귀인 유형과 인간관계 주의 포인트",
+            "content": (
+                f"올해는 '{guide['theme'].split(' · ')[0]}'의 흐름 속에서 내 주변 인맥의 결이 새롭게 정리되는 해입니다. "
+                f"특히 {opportunities[0] if opportunities else guide['opportunity_event']}과 관련된 자리에서 뜻밖의 조력자나 좋은 소개가 이어질 가능성이 높습니다.\n\n"
+                f"다만 {risks[0] if risks else guide['risk_event']}을 경계해야 하며, 아무리 가까운 지인이라도 금전 거래·보증·확실하지 않은 동업 제안에는 명확히 선을 그어야 뒤탈이 없습니다."
+            ),
+            "highlights": [
+                f"귀인·협업 기회: {opportunities[0] if opportunities else guide['opportunity_event']}",
+                f"인간관계 주의: {risks[0] if risks else guide['risk_event']}",
+                "신뢰 원칙: 중요한 약속과 역할 분담은 구두보다 짧은 문자·메모로 남겨 오해를 예방하세요.",
+            ],
+            "action_tip": f"올해 상반기 안에 믿을 만한 선배·전문가 1~2명과 먼저 안부를 나누며 조언 채널을 열어 두세요.",
+        },
+        {
+            "id": "yr_health",
+            "number": "⑥",
+            "title": f"{target_year}년 건강 · 컨디션 관리",
+            "headline": f"건강·컨디션운 {health_score}점 — 체력 저하 시기와 예방 루틴",
+            "content": (
+                f"{guide['health']} "
+                f"{'올해는 원국과 부딪히는 변동 기운이 섞여 있어 과로가 누적되면 급성 피로나 낙상·운전 부주의 같은 안전 변수로 이어지기 쉬우니 각별한 주의가 필요합니다.' if has_ch else '전반적인 체력 리듬이 비교적 안정적인 해이므로, 무리만 줄이면 기초 체력을 한 단계 끌어올리기 좋습니다.'}\n\n"
+                f"특히 컨디션이 떨어지기 쉬운 {fh_low['month']}월과 {sh_low['month']}월 전후에는 야근·과음을 줄이고 상반기 안에 정기 건강검진을 미리 챙겨 두세요. "
+                "건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요."
+            ),
+            "highlights": [
+                f"체력 주의 달: {fh_low['month']}월 · {sh_low['month']}월 — 과로·수면 부족·안전 사고 주의",
+                f"추천 개운 루틴: {lucky_habit}",
+                "정기 점검: 상반기 중 기본 검진과 수면 리듬 점검으로 하반기 체력을 미리 확보하세요.",
+            ],
+            "action_tip": f"매일 같은 시간대 20분 걷기와 충분한 수분 섭취로 {fh_low['month']}월·{sh_low['month']}월 체력 고비를 미리 대비하세요.",
+        },
+        {
+            "id": "yr_action_plan",
+            "number": "⑦",
+            "title": f"{target_year}년 맞춤형 개운 액션 플랜",
+            "headline": "올해의 길운을 키우고 고비를 피해 가는 3단계 전략",
+            "content": (
+                f"{target_year}년의 운기를 내 편으로 만들려면 부족한 오행({lucky_oh})을 채우는 '{lucky_color}' 계열 소품과 '{lucky_habit}'을 일상에 자연스럽게 들이는 것부터 시작하세요.\n\n"
+                f"시기 전략으로는 기운이 가장 밝은 {best_m_txt}에 계약·이직·자산 점검·중요한 만남을 집중 배치하고, "
+                f"주의가 필요한 {caut_m_txt}에는 무리한 확장 대신 건강검진·서류 점검·휴식으로 에너지를 비축하는 완급 조절이 한 해의 성패를 가릅니다."
+            ),
+            "highlights": [
+                f"1단계 일상 개운: 행운 컬러({lucky_color}) · 행운 숫자({', '.join(map(str, lucky_numbers))}) · {lucky_habit}",
+                f"2단계 고비 방어: {caut_m_txt} 전후 보증·무리한 투자·과로 차단",
+                f"3단계 승부 집중: {best_m_txt}에 올해 핵심 목표 1~2가지 집중 실행",
+            ],
+            "action_tip": action_tip,
+        },
+    ]
+
     return {
         "year": target_year,
         "age": k_age,
@@ -1060,6 +1189,7 @@ def compute_yearly_fortune(
             "risks": risks,
         },
         "category_details": cats,
+        "deep_sections": yearly_deep_sections,
         "lucky_numbers": lucky_numbers,
         "caution_tip": caution_tip,
         "action_tip": action_tip,
@@ -1176,6 +1306,129 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
             },
         ]
 
+        lucky_color, lucky_habit = OH_COLOR_INFO.get(lucky_oh, ("포레스트 그린", "규칙적인 산책과 호흡 루틴"))
+        peak_half_lbl = f"후반 5년({sh_rng}세)" if sh_s >= fh_s else f"전반 5년({fh_rng}세)"
+        prep_half_lbl = f"전반 5년({fh_rng}세)" if sh_s >= fh_s else f"후반 5년({sh_rng}세)"
+        daeun_deep_sections = [
+            {
+                "id": "du_summary",
+                "number": "①",
+                "title": f"{d['age_range']}세 10년 대운 총평 · 전·후반 흐름",
+                "headline": f"{d['ganji']}({d.get('ganji_kr', '')}) 대운 핵심 테마: {guide['theme']}",
+                "content": f"{' '.join(summary_parts)}\n\n{first_half_detail}\n\n{second_half_detail}",
+                "highlights": [
+                    f"전반 5년({fh_rng}세 · {fh_s}점): 천간 '{sipsung}' 기운 70% 주도",
+                    f"후반 5년({sh_rng}세 · {sh_s}점): 지지 '{branch_sipsung}' 기운 70% 주도",
+                    f"10년 핵심 경사: {opportunities[0] if opportunities else guide['opportunity_event']}",
+                ],
+                "action_tip": f"이 10년 구간에서는 {peak_half_lbl}에 핵심 승부수를 집중하고, {prep_half_lbl}에는 실력·자금·체력을 다지는 전략이 가장 유리합니다.",
+            },
+            {
+                "id": "du_wealth",
+                "number": "②",
+                "title": f"{d['age_range']}세 대운 재물 · 자산운",
+                "headline": f"재물운 {money_score}점 · 소비운 {cash_score}점 — 10년 자산 형성 전략",
+                "content": (
+                    f"{guide['wealth_good'] if money_score >= 75 else guide['wealth_caution']} "
+                    f"{guide['cashflow']}\n\n"
+                    f"이 10년간 부동산·사업 투자·장기 자산 배분 같은 큰 재무 결정은 기운이 더 강한 {peak_half_lbl}에 무게를 두는 편이 실속이 큽니다. "
+                    f"반대로 대운이 바뀌는 교운기({age_start}~{age_start + 1}세)에는 보증·동업·무리한 레버리지를 피하고 현금 비중을 넉넉히 지켜 두어야 합니다."
+                ),
+                "highlights": [
+                    f"자산 확장 적기: {peak_half_lbl} — 장기 자산·매출·수입 기반 확대",
+                    f"재정 주의 구간: {age_start}~{age_start + 1}세 교운기 — 무리한 확장·보증·동업 경계",
+                    "자금 관리: 10년 단위의 큰 지출(주거·교육·노후)을 3년 주기로 나눠 미리 준비하세요.",
+                ],
+                "action_tip": f"{peak_half_lbl}에 수익을 안전자산으로 잠글 장기 재무 목표 1가지를 미리 설계해 두세요.",
+            },
+            {
+                "id": "du_career",
+                "number": "③",
+                "title": f"{d['age_range']}세 대운 사업 · 직업운",
+                "headline": f"사업·직업운 {work_score}점 — 10년간 세워야 할 대표 커리어",
+                "content": (
+                    f"{guide['career_good'] if work_score >= 75 else guide['career_caution']} "
+                    f"{br_guide['career_good'] if sh_s >= 75 else br_guide['career_caution']}\n\n"
+                    f"전반 5년({fh_rng}세)에는 대외 활동과 새로운 방향·자격·네트워크를 넓히고, 후반 5년({sh_rng}세)에는 나를 대표하는 직함·사업 모델·전문 영역을 확실히 굳히는 2단계 전략이 가장 큰 성과를 냅니다."
+                ),
+                "highlights": [
+                    f"전반 5년({fh_rng}세): {sipsung} 기운 중심 — 방향 설정·기획·대외 확장",
+                    f"후반 5년({sh_rng}세): {branch_sipsung} 기운 중심 — 실적 마감·지위·기반 확정",
+                    f"핵심 전략: {guide['strategy']}",
+                ],
+                "action_tip": f"이 10년이 끝날 때 나를 대표할 경력·자격·사업 자산 1가지를 분명히 정해 밀어가세요.",
+            },
+            {
+                "id": "du_love_family",
+                "number": "④",
+                "title": f"{d['age_range']}세 대운 연애 · 가정 · 자식운",
+                "headline": f"애정·가정운 {love_score}점 — 배우자·가족·자녀 관계의 변화",
+                "content": (
+                    f"{guide['love_good'] if love_score >= 75 else guide['love_caution']} "
+                    f"{br_guide['love_good'] if sh_s >= 75 else br_guide['love_caution']}\n\n"
+                    f"10년 대운이 바뀌면 가정의 생활 패턴과 자녀의 성장 단계도 함께 달라지므로, {age_start}~{age_start + 1}세 전환기에는 배우자·가족과 삶의 우선순위를 미리 맞추어 두는 대화가 큰 힘이 됩니다."
+                ),
+                "highlights": [
+                    f"관계·가정 기회: {opportunities[0] if opportunities else guide['opportunity_event']}",
+                    f"관계 주의 포인트: {risks[0] if risks else guide['risk_event']}",
+                    "가정 안정: 바쁜 시기일수록 가족·자녀와 정기적으로 소통하는 시간을 지켜 두세요.",
+                ],
+                "action_tip": "대운이 바뀌는 초반 1~2년에 가족과 주거·재정·교육 계획을 함께 정리해 두면 10년이 편안해집니다.",
+            },
+            {
+                "id": "du_relation",
+                "number": "⑤",
+                "title": f"{d['age_range']}세 대운 대인 · 귀인운",
+                "headline": "이 10년간 만나는 귀인과 인간관계 재편 흐름",
+                "content": (
+                    f"대운이 바뀌면 자연스럽게 어울리는 사람과 인맥의 결도 새로 바뀝니다. "
+                    f"이 10년 구간에서는 {sipsung}과 {branch_sipsung} 기운에 맞는 실무 파트너·멘토·업계 동료가 핵심 귀인이 되어 줍니다.\n\n"
+                    f"다만 {risks[0] if risks else guide['risk_event']}처럼 인간관계에서 비롯되는 금전·구설 변수를 미리 경계하고, 오래 함께 갈 신뢰 중심의 인연에 에너지를 집중하세요."
+                ),
+                "highlights": [
+                    f"핵심 귀인 흐름: {guide['theme'].split(' · ')[0]}에 맞닿은 멘토·전문 파트너",
+                    f"주의할 갈등: {risks[0] if risks else guide['risk_event']}",
+                    "인맥 원칙: 넓은 피상적 인맥보다 10년을 함께 갈 신뢰 관계 3~5명을 깊게 챙기세요.",
+                ],
+                "action_tip": "중요한 동업이나 공동 계약은 아무리 친한 사이여도 역할·수익·책임을 문서로 명확히 남겨 두세요.",
+            },
+            {
+                "id": "du_health",
+                "number": "⑥",
+                "title": f"{d['age_range']}세 대운 건강 · 컨디션 관리",
+                "headline": f"건강·컨디션운 {health_score}점 — 교운기 체력 관리와 예방 포인트",
+                "content": (
+                    f"{guide['health']} "
+                    f"특히 10년 대운이 새로 시작되는 {age_start}~{age_start + 1}세 교운기에는 환경 변화와 스트레스가 겹치며 평소 약했던 부위에 피로가 집중되기 쉽습니다.\n\n"
+                    f"이 10년 동안 '{lucky_habit}' 같은 기초 체력 루틴을 꾸준히 이어가고 매년 정기 검진을 챙기면 큰 탈 없이 10년을 완주할 수 있습니다. "
+                    "건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요."
+                ),
+                "highlights": [
+                    f"집중 관리 구간: {age_start}~{age_start + 1}세 교운기 — 수면·면역·안전 관리 필수",
+                    f"추천 체력 습관: {lucky_habit}",
+                    "예방 원칙: 피로 신호가 올 때 버티지 말고 즉시 회복 시간을 확보하세요.",
+                ],
+                "action_tip": f"교운기({age_start}~{age_start + 1}세)에는 무리한 야근과 과음을 줄이고 기초 체력 루틴부터 고정하세요.",
+            },
+            {
+                "id": "du_action_plan",
+                "number": "⑦",
+                "title": f"{d['age_range']}세 대운 맞춤형 개운 플랜",
+                "headline": "이 10년의 복을 극대화하고 고비를 줄이는 실행 전략",
+                "content": (
+                    f"{d['age_range']}세 10년 대운을 가장 잘 쓰려면 부족한 오행({lucky_oh})을 보완하는 '{lucky_color}' 계열 환경과 '{lucky_habit}'을 생활의 기본 틀로 삼으세요.\n\n"
+                    f"전반 5년({fh_rng}세 · {fh_s}점)과 후반 5년({sh_rng}세 · {sh_s}점)의 흐름 차이를 정확히 활용해, "
+                    f"{peak_half_lbl}에는 과감히 승부하고 {prep_half_lbl}에는 내실과 안전망을 다지면 10년 뒤 완전히 다른 성취를 손에 쥐게 됩니다."
+                ),
+                "highlights": [
+                    f"1단계 환경 개운: {lucky_color} 소품 · 행운 숫자({', '.join(map(str, lucky_numbers))}) · {lucky_habit}",
+                    f"2단계 교운기 방어: {age_start}~{age_start + 1}세 무리한 올인·보증 차단 및 방향 검증",
+                    f"3단계 10년 승부: {peak_half_lbl}에 대표 경력·자산·인생 목표 집중 달성",
+                ],
+                "action_tip": f"{guide['strategy']} 이 10년 구간에서는 {'뒤 5년 상승 흐름을 대비해 앞 5년에 실력과 기반을 다지는 전략' if sh_s > fh_s else '앞 5년 좋은 흐름을 활용해 핵심 성과를 빠르게 굳히고 후반에 지키는 전략'}이 가장 유리합니다.",
+            },
+        ]
+
         out.append({
             "index": idx,
             "age_range": d["age_range"],
@@ -1201,6 +1454,7 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
             "score_text": f"100점 만점에 {score}점",
             "summary": " ".join(summary_parts),
             "category_details": cats,
+            "deep_sections": daeun_deep_sections,
             "lucky_numbers": lucky_numbers,
             "caution_tip": f"대운이 전환되는 {age_start}~{age_start + 1}세 교운기에는 환경과 마음의 변동이 잦을 수 있으니, 무리한 올인보다 방향 검증과 체력 확보에 우선순위를 두세요.",
             "action_tip": f"{guide['strategy']} 이 10년 구간에서는 {'뒤 5년 상승 흐름을 대비해 앞 5년에 실력과 기반을 다지는 전략' if sh_s > fh_s else '앞 5년 좋은 흐름을 활용해 핵심 성과를 빠르게 굳히고 후반에 지키는 전략'}이 가장 유리합니다.",

@@ -1638,64 +1638,95 @@
         <button type="button" id="btnTimelineGoInput" class="btn btn-primary btn-sm">생년월일 입력하고 바로 보기</button>
       </div>
       <div id="timelineContent" class="hidden">
-        <section class="card">
-          <div class="card-title">
-            <span>오늘의 운세 · 일운 · 주간운 · 달운 · 년운 · 대운별 보기</span>
-            <span id="todayDateBadge" class="badge"></span>
-          </div>
-          <div class="sub-pill-bar" id="periodTabBar" style="margin-bottom:12px;">
-            <button type="button" class="sub-pill-btn active" data-period="daily">📅 일운 (오늘·선택일)</button>
-            <button type="button" class="sub-pill-btn" data-period="weekly">🗓 주간운 (이번 주)</button>
-            <button type="button" class="sub-pill-btn" data-period="monthly_current">🌙 달운 (이번 달)</button>
-            <button type="button" class="sub-pill-btn" data-period="yearly">📆 년운 (연도별)</button>
-            <button type="button" class="sub-pill-btn" data-period="daeun">⏳ 대운별 운세 (10년)</button>
-          </div>
-          <div id="periodSubControls" class="hidden" style="margin-bottom:12px;"></div>
-          <div id="todayFortuneBox" aria-live="polite"></div>
-        </section>
+        <!-- 3대 독립 운세관 전환 바 (신년운세 전용관 · 10년 대운 전용관 · 오늘/주간/달력) -->
+        <div class="sub-pill-bar" id="fortuneSectionBar" style="margin-bottom:14px;">
+          <button type="button" class="sub-pill-btn active" data-fsec="sectionYearlyReport">📆 신년운세 전용관</button>
+          <button type="button" class="sub-pill-btn" data-fsec="sectionDaeunReport">⏳ 10년 대운 전용관</button>
+          <button type="button" class="sub-pill-btn" data-fsec="sectionDailyCalendar">🌙 오늘 · 주간 · 달력</button>
+        </div>
 
-        <section class="card" id="fortuneCalendarCard">
-          <div class="card-title">
-            <span>운세 달력 (날짜별 일운 · 이사/이발 무난일)</span>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <button type="button" id="btnCalPrev" class="btn btn-sm">◀ 이전 달</button>
-              <strong id="calMonthLabel" style="font-size:0.9rem; min-width:92px; text-align:center;">-</strong>
-              <button type="button" id="btnCalNext" class="btn btn-sm">다음 달 ▶</button>
+        <!-- ① 신년운세 전용관 (독립 종합 리포트 + 12개월 월운) -->
+        <div id="sectionYearlyReport">
+          <section class="card">
+            <div class="card-title">
+              <span>📆 신년운세 종합 심층 리포트 (7대 영역)</span>
+              <span id="yearlyBadge" class="badge"></span>
             </div>
-          </div>
-          <p id="calGuideText" style="margin:0 0 6px; font-size:0.82rem; color:var(--muted);">
-            날짜를 눌러 그날의 운세를 확인해 보세요. 풀이는 참고용이며, 하루의 선택은 본인의 몫입니다.
-          </p>
-          <div id="fortuneCalendarGrid" class="cal-grid"></div>
-        </section>
+            <div id="yearlySubControls" style="margin-bottom:12px;"></div>
+            <div id="yearlyHeroBox" aria-live="polite"></div>
+            <div id="yearlyDeepSections" class="interpret-grid" style="margin-top:14px;"></div>
+          </section>
 
-        <section class="card">
-          <div class="card-title">
-            <span>올해 12개월 월운 흐름 차트</span>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <input id="monthlyYearInput" type="number" min="1950" max="2100" style="width:92px; height:32px; padding:0 8px; border:1px solid var(--border); border-radius:7px;" />
-              <button id="btnReloadMonthly" type="button" class="btn btn-sm">연도 변경</button>
+          <section class="card">
+            <div class="card-title">
+              <span>12개월 월운 흐름 차트 &amp; 월별 상세 풀이</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input id="monthlyYearInput" type="number" min="1950" max="2100" style="width:92px; height:32px; padding:0 8px; border:1px solid var(--border); border-radius:7px;" />
+                <button id="btnReloadMonthly" type="button" class="btn btn-sm">연도 변경</button>
+              </div>
             </div>
-          </div>
-          <div style="font-size:0.78rem; color:#64748b; margin-bottom:8px;">💡 각 월 막대를 클릭하면 아래에 해당 월의 <strong>상세 월운 풀이(재물·직장·관계·주의사항)</strong>가 열립니다.</div>
-          <div id="monthlyChart" class="monthly-chart"></div>
-          <div id="monthlyDetailPanel" class="month-detail-card hidden"></div>
-          <div class="two-col" style="margin-top:16px;">
-            <div>
-              <div class="card-title" style="font-size:0.94rem; color:#1d6f36;">기회인 달 (BEST 3)</div>
-              <div id="bestMonthsList"></div>
+            <div style="font-size:0.78rem; color:#64748b; margin-bottom:8px;">💡 각 월 막대를 클릭하면 아래에 해당 월의 <strong>상세 월운 풀이(재물·직장·관계·주의사항)</strong>가 열립니다.</div>
+            <div id="monthlyChart" class="monthly-chart"></div>
+            <div id="monthlyDetailPanel" class="month-detail-card hidden"></div>
+            <div class="two-col" style="margin-top:16px;">
+              <div>
+                <div class="card-title" style="font-size:0.94rem; color:#1d6f36;">기회인 달 (BEST 3)</div>
+                <div id="bestMonthsList"></div>
+              </div>
+              <div>
+                <div class="card-title" style="font-size:0.94rem; color:#b42318;">조심할 달 (CAUTION 3)</div>
+                <div id="cautionMonthsList"></div>
+              </div>
             </div>
-            <div>
-              <div class="card-title" style="font-size:0.94rem; color:#b42318;">조심할 달 (CAUTION 3)</div>
-              <div id="cautionMonthsList"></div>
-            </div>
-          </div>
-        </section>
+          </section>
+        </div>
 
-        <section class="card">
-          <div class="card-title"><span>인생 10년 대운 점수 타임라인</span></div>
-          <div id="daeunTimelineChart" class="monthly-chart" style="grid-template-columns: repeat(8, 1fr);"></div>
-        </section>
+        <!-- ② 10년 대운 전용관 (인생 10년 대운 타임라인 + 선택한 대운 7대 종합 심층 리포트) -->
+        <div id="sectionDaeunReport" class="hidden">
+          <section class="card">
+            <div class="card-title">
+              <span>⏳ 인생 10년 대운 흐름 &amp; 대운별 종합 심층 리포트</span>
+              <span id="daeunBadge" class="badge"></span>
+            </div>
+            <div style="font-size:0.78rem; color:#64748b; margin-bottom:8px;">💡 아래 대운 막대나 나이대 버튼을 누르면 해당 <strong>10년 대운의 7대 종합 심층 풀이</strong>가 열립니다.</div>
+            <div id="daeunTimelineChart" class="monthly-chart" style="grid-template-columns: repeat(8, 1fr); margin-bottom:14px;"></div>
+            <div id="daeunSubControls" style="margin-bottom:12px;"></div>
+            <div id="daeunHeroBox" aria-live="polite"></div>
+            <div id="daeunDeepSections" class="interpret-grid" style="margin-top:14px;"></div>
+          </section>
+        </div>
+
+        <!-- ③ 오늘의 운세 · 주간 · 달운 & 운세 달력 전용관 -->
+        <div id="sectionDailyCalendar" class="hidden">
+          <section class="card">
+            <div class="card-title">
+              <span>🌙 오늘의 운세 · 일운 · 주간운 · 달운</span>
+              <span id="todayDateBadge" class="badge"></span>
+            </div>
+            <div class="sub-pill-bar" id="periodTabBar" style="margin-bottom:12px;">
+              <button type="button" class="sub-pill-btn active" data-period="daily">📅 일운 (오늘·선택일)</button>
+              <button type="button" class="sub-pill-btn" data-period="weekly">🗓 주간운 (이번 주)</button>
+              <button type="button" class="sub-pill-btn" data-period="monthly_current">🌙 달운 (이번 달)</button>
+            </div>
+            <div id="periodSubControls" class="hidden" style="margin-bottom:12px;"></div>
+            <div id="todayFortuneBox" aria-live="polite"></div>
+          </section>
+
+          <section class="card" id="fortuneCalendarCard">
+            <div class="card-title">
+              <span>운세 달력 (날짜별 일운 · 이사/이발 무난일)</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" id="btnCalPrev" class="btn btn-sm">◀ 이전 달</button>
+                <strong id="calMonthLabel" style="font-size:0.9rem; min-width:92px; text-align:center;">-</strong>
+                <button type="button" id="btnCalNext" class="btn btn-sm">다음 달 ▶</button>
+              </div>
+            </div>
+            <p id="calGuideText" style="margin:0 0 6px; font-size:0.82rem; color:var(--muted);">
+              날짜를 눌러 그날의 운세를 확인해 보세요. 풀이는 참고용이며, 하루의 선택은 본인의 몫입니다.
+            </p>
+            <div id="fortuneCalendarGrid" class="cal-grid"></div>
+          </section>
+        </div>
       </div>
     </div>
 
@@ -2012,6 +2043,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220j"></script>
+  <script src="/app.js?v=20261220k"></script>
 </body>
 </html>

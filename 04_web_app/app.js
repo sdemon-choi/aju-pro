@@ -1076,48 +1076,135 @@
   let currentCalMonth = new Date().getMonth() + 1;
   let currentSelectedCalDate = "";
 
-  function renderPeriodSubControls() {
-    const ctrl = $("periodSubControls");
-    if (!ctrl) return;
-    if (currentActivePeriod === "yearly") {
-      ctrl.classList.remove("hidden");
-      const baseY = currentSelectedYear || new Date().getFullYear();
+  const ALL_FORTUNE_SECTIONS = ["sectionYearlyReport", "sectionDaeunReport", "sectionDailyCalendar"];
+
+  function openFortuneSection(secId) {
+    ALL_FORTUNE_SECTIONS.forEach((id) => {
+      if ($(id)) $(id).classList.toggle("hidden", id !== secId);
+    });
+    if ($("fortuneSectionBar")) {
+      $("fortuneSectionBar").querySelectorAll(".sub-pill-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.fsec === secId);
+      });
+    }
+  }
+
+  if ($("fortuneSectionBar")) {
+    $("fortuneSectionBar").addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill-btn");
+      if (!btn || !btn.dataset.fsec) return;
+      openFortuneSection(btn.dataset.fsec);
+    });
+  }
+
+  function renderDeepSectionCards(containerEl, sections) {
+    if (!containerEl) return;
+    if (!sections || !sections.length) {
+      containerEl.innerHTML = "";
+      return;
+    }
+    containerEl.innerHTML = sections.map((sec, idx) => `
+      <article class="section-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 50}ms;">
+        <div class="section-header">
+          <div class="section-num">${escapeHtml(sec.number || String(idx + 1))}</div>
+          <div>
+            <h3 class="section-title">${escapeHtml(sec.title || "")}</h3>
+            ${sec.headline ? `<div class="section-headline">${escapeHtml(sec.headline)}</div>` : ""}
+          </div>
+        </div>
+        <div class="section-body">
+          ${String(sec.content || "").split(/\n\n+/).filter(Boolean).map((p) => `<p class="section-content">${escapeHtml(p)}</p>`).join("")}
+        </div>
+        ${(sec.highlights || []).length ? `
+          <ul class="section-highlights">
+            ${sec.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}
+          </ul>
+        ` : ""}
+        ${sec.action_tip ? `<div class="action-tip-box"><strong>실천 팁:</strong> ${escapeHtml(sec.action_tip)}</div>` : ""}
+      </article>
+    `).join("");
+  }
+
+  function renderYearlyStandaloneSection() {
+    const item = currentPeriodData?.yearly;
+    if (!item || !$("yearlyHeroBox")) return;
+    const baseY = Number(item.year || currentSelectedYear || new Date().getFullYear());
+    currentSelectedYear = baseY;
+    if ($("yearlyBadge")) $("yearlyBadge").textContent = `${baseY}년 (${item.age}세 · ${item.ganji}년) · 100점 만점에 ${item.overall_score}점`;
+
+    if ($("yearlySubControls")) {
       const quickYears = [baseY - 1, baseY, baseY + 1, baseY + 2, baseY + 3];
-      ctrl.innerHTML = `
+      $("yearlySubControls").innerHTML = `
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">
           <span style="font-size:0.8rem; font-weight:700; color:#475569;">연도 선택:</span>
           <button type="button" id="btnYearPrev" class="btn btn-sm">◀</button>
           <input id="yearlyPickInput" type="number" min="1950" max="2100" value="${baseY}" style="width:82px; height:32px; padding:0 8px; border:1px solid var(--border); border-radius:7px; font-weight:700;" />
           <button type="button" id="btnYearNext" class="btn btn-sm">▶</button>
           <button type="button" id="btnYearLoad" class="btn btn-primary btn-sm">조회</button>
-          ${quickYears.map((y) => `<button type="button" class="btn btn-sm quick-year-btn ${y === baseY ? "active" : ""}" data-year="${y}" style="${y === baseY ? "background:#dbeafe; border-color:#2563eb; color:#1d4ed8;" : ""}">${y}년</button>`).join("")}
+          ${quickYears.map((y) => `<button type="button" class="btn btn-sm quick-year-btn" data-year="${y}" style="${y === baseY ? "background:#dbeafe; border-color:#2563eb; color:#1d4ed8;" : ""}">${y}년</button>`).join("")}
         </div>
       `;
       const loadYr = async (yVal) => {
         if (!currentManseryeokData) return;
         const yr = Math.max(1950, Math.min(2100, Number(yVal) || new Date().getFullYear()));
         currentSelectedYear = yr;
-        try {
-          const res = await fetch("/api/yearly-fortune", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ saju_data: currentManseryeokData, year: yr }),
-          });
-          if (!res.ok) return;
-          if (!currentPeriodData) currentPeriodData = {};
-          currentPeriodData.yearly = await res.json();
-          renderActivePeriodFortune();
-        } catch (err) {
-          showToast(`년운 조회 오류: ${err.message}`);
-        }
+        await loadTodayAndMonthly(currentManseryeokData, yr);
       };
       if ($("btnYearPrev")) $("btnYearPrev").addEventListener("click", () => loadYr(baseY - 1));
       if ($("btnYearNext")) $("btnYearNext").addEventListener("click", () => loadYr(baseY + 1));
       if ($("btnYearLoad")) $("btnYearLoad").addEventListener("click", () => loadYr($("yearlyPickInput")?.value));
-      ctrl.querySelectorAll(".quick-year-btn").forEach((b) => b.addEventListener("click", () => loadYr(b.dataset.year)));
-    } else if (currentActivePeriod === "daeun" && currentDaeunDetails.length) {
-      ctrl.classList.remove("hidden");
-      ctrl.innerHTML = `
+      $("yearlySubControls").querySelectorAll(".quick-year-btn").forEach((b) => b.addEventListener("click", () => loadYr(b.dataset.year)));
+    }
+
+    const hf = item.half_year_flow;
+    const opps = item.key_events?.opportunities || [];
+    const risks = item.key_events?.risks || [];
+    $("yearlyHeroBox").innerHTML = `
+      <div class="persona-hero anim-fade-up" style="padding:20px 22px; margin-bottom:12px;">
+        <div class="today-hero-top">
+          <div>
+            <div class="persona-eyebrow">${escapeHtml(item.period_label || "")}</div>
+            <div class="today-iljin-big">${escapeHtml(item.year)}년 신년운세 (${escapeHtml(item.ganji)}년 · ${escapeHtml(item.sipsung)})</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.74rem; color:#c7d2fe; font-weight:700;">연간 종합 점수</div>
+            <div class="today-score-big">${Number(item.overall_score || 0)}점</div>
+          </div>
+        </div>
+        <div class="today-gauge-track"><div class="today-gauge-fill anim-bar-grow" style="width:${Number(item.overall_score || 0)}%;"></div></div>
+        ${item.theme ? `<div class="today-delta-pill">✦ 올해 핵심 테마: ${escapeHtml(item.theme)}</div>` : ""}
+        <p class="persona-sub" style="margin-bottom:0; line-height:1.68;">${escapeHtml(item.summary || "")}</p>
+      </div>
+      ${hf ? `
+        <div class="deep-flow-grid anim-fade-up">
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🌱 상반기 흐름 (1~6월)</span><span>평균 ${Number(hf.first_half_score)}점 · BEST ${Number(hf.first_half_best_month)}월</span></div>
+            <div class="deep-flow-body">${escapeHtml(hf.first_half_detail || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🍁 하반기 흐름 (7~12월)</span><span>평균 ${Number(hf.second_half_score)}점 · BEST ${Number(hf.second_half_best_month)}월</span></div>
+            <div class="deep-flow-body">${escapeHtml(hf.second_half_detail || "")}</div>
+          </div>
+        </div>
+      ` : ""}
+      ${(opps.length || risks.length) ? `
+        <div class="event-split-grid anim-fade-up">
+          <div class="event-box good"><h4>✨ 올해 찾아올 경사 · 핵심 기회</h4><ul>${opps.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
+          <div class="event-box risk"><h4>⚠ 올해 반드시 대비할 사건 · 고비</h4><ul>${risks.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul></div>
+        </div>
+      ` : ""}
+    `;
+    renderDeepSectionCards($("yearlyDeepSections"), item.deep_sections || []);
+  }
+
+  function renderDaeunStandaloneSection() {
+    if (!currentDaeunDetails.length || !$("daeunHeroBox")) return;
+    const item = currentDaeunDetails[currentSelectedDaeunIdx] || currentDaeunDetails[0];
+    if (!item) return;
+    if ($("daeunBadge")) $("daeunBadge").textContent = `${item.age_range}세 대운 (${item.ganji}) · 100점 만점에 ${item.overall_score}점`;
+
+    if ($("daeunSubControls")) {
+      $("daeunSubControls").innerHTML = `
         <div style="display:flex; gap:6px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">
           ${currentDaeunDetails.map((d, idx) => `
             <button type="button" class="btn btn-sm daeun-pick-btn" data-didx="${idx}" style="${idx === currentSelectedDaeunIdx ? "background:#1d4ed8; color:#ffffff; border-color:#1d4ed8;" : (d.is_current ? "background:#eff6ff; color:#1d4ed8; border-color:#93c5fd;" : "")}">
@@ -1126,16 +1213,58 @@
           `).join("")}
         </div>
       `;
-      ctrl.querySelectorAll(".daeun-pick-btn").forEach((b) => {
+      $("daeunSubControls").querySelectorAll(".daeun-pick-btn").forEach((b) => {
         b.addEventListener("click", () => {
           currentSelectedDaeunIdx = Number(b.dataset.didx) || 0;
-          renderActivePeriodFortune();
+          renderDaeunStandaloneSection();
         });
       });
-    } else {
-      ctrl.classList.add("hidden");
-      ctrl.innerHTML = "";
     }
+
+    const opps = item.key_events?.opportunities || [];
+    const risks = item.key_events?.risks || [];
+    $("daeunHeroBox").innerHTML = `
+      <div class="persona-hero anim-fade-up" style="padding:20px 22px; margin-bottom:12px;">
+        <div class="today-hero-top">
+          <div>
+            <div class="persona-eyebrow">${escapeHtml(item.period_label || "")}</div>
+            <div class="today-iljin-big">${escapeHtml(item.age_range)}세 10년 대운 (${escapeHtml(item.ganji)} · ${escapeHtml(item.sipsung)}/${escapeHtml(item.branch_sipsung || "-")})</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.74rem; color:#c7d2fe; font-weight:700;">10년 종합 점수</div>
+            <div class="today-score-big">${Number(item.overall_score || 0)}점</div>
+          </div>
+        </div>
+        <div class="today-gauge-track"><div class="today-gauge-fill anim-bar-grow" style="width:${Number(item.overall_score || 0)}%;"></div></div>
+        <div class="today-delta-pill">앞 5년(${escapeHtml(item.first_half_age_range || "")}세): ${Number(item.first_half_score || 0)}점 → 뒤 5년(${escapeHtml(item.second_half_age_range || "")}세): ${Number(item.second_half_score || 0)}점 · ${escapeHtml(item.trend_label || "")}</div>
+        ${item.theme ? `<div class="today-delta-pill">✦ 핵심 테마: ${escapeHtml(item.theme)}</div>` : ""}
+        <p class="persona-sub" style="margin-bottom:0; line-height:1.68;">${escapeHtml(item.summary || "")}</p>
+      </div>
+      <div class="deep-flow-grid anim-fade-up">
+        <div class="deep-flow-card">
+          <div class="deep-flow-head"><span>☀ 전반 5년 (${escapeHtml(item.first_half_age_range || "")}세)</span><span>${Number(item.first_half_score || 0)}점 · 천간 주도</span></div>
+          <div class="deep-flow-body">${escapeHtml(item.first_half_detail || "")}</div>
+        </div>
+        <div class="deep-flow-card">
+          <div class="deep-flow-head"><span>🌙 후반 5년 (${escapeHtml(item.second_half_age_range || "")}세)</span><span>${Number(item.second_half_score || 0)}점 · 지지 주도</span></div>
+          <div class="deep-flow-body">${escapeHtml(item.second_half_detail || "")}</div>
+        </div>
+      </div>
+      ${(opps.length || risks.length) ? `
+        <div class="event-split-grid anim-fade-up">
+          <div class="event-box good"><h4>✨ 이 10년의 대표 경사 · 핵심 기회</h4><ul>${opps.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
+          <div class="event-box risk"><h4>⚠ 이 10년의 반드시 대비할 고비</h4><ul>${risks.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul></div>
+        </div>
+      ` : ""}
+    `;
+    renderDeepSectionCards($("daeunDeepSections"), item.deep_sections || []);
+  }
+
+  function renderPeriodSubControls() {
+    const ctrl = $("periodSubControls");
+    if (!ctrl) return;
+    ctrl.classList.add("hidden");
+    ctrl.innerHTML = "";
   }
 
   function renderActivePeriodFortune() {
@@ -1513,6 +1642,8 @@
     const curDaeunPos = currentDaeunDetails.findIndex((d) => d.is_current);
     currentSelectedDaeunIdx = curDaeunPos >= 0 ? curDaeunPos : 0;
     currentSelectedCalDate = td.date;
+    renderYearlyStandaloneSection();
+    renderDaeunStandaloneSection();
     renderActivePeriodFortune();
     if (data.calendar) renderFortuneCalendar(data.calendar);
 
@@ -1609,12 +1740,9 @@
     $("daeunTimelineChart").querySelectorAll(".daeun-bar-click").forEach((col) => {
       col.addEventListener("click", () => {
         currentSelectedDaeunIdx = Number(col.dataset.didx) || 0;
-        currentActivePeriod = "daeun";
-        if ($("periodTabBar")) {
-          $("periodTabBar").querySelectorAll(".sub-pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.period === "daeun"));
-        }
-        renderActivePeriodFortune();
-        $("todayFortuneBox").scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        openFortuneSection("sectionDaeunReport");
+        renderDaeunStandaloneSection();
+        $("daeunHeroBox")?.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
       });
     });
   }
@@ -1996,18 +2124,19 @@
     }
     if (contentKey === "yearly_fortune") {
       openMainPanel("panelTimeline");
-      const yrBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="yearly"]');
-      if (yrBtn) yrBtn.click();
+      openFortuneSection("sectionYearlyReport");
+      renderYearlyStandaloneSection();
       return;
     }
     if (contentKey === "daeun_fortune") {
       openMainPanel("panelTimeline");
-      const dBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="daeun"]');
-      if (dBtn) dBtn.click();
+      openFortuneSection("sectionDaeunReport");
+      renderDaeunStandaloneSection();
       return;
     }
     if (contentKey === "today_calendar") {
       openMainPanel("panelTimeline");
+      openFortuneSection("sectionDailyCalendar");
       const dayBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="daily"]');
       if (dayBtn) dayBtn.click();
       return;
