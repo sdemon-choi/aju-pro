@@ -2226,6 +2226,192 @@ def _find_current_daeun_and_saeun(saju_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_concrete_life_readings(
+    saju_data: dict[str, Any],
+    timing: dict[str, Any],
+    gender: str,
+) -> dict[str, str]:
+    """원국의 구조적 결핍·편중·충극·대운 고비 구간을 바탕으로
+    실제 과거사·가족 인연·재물 굴곡·건강/변고 등 현실적인 사주 감명 문장을 생성."""
+    sipsung_prof = saju_data.get("sipsung_profile") or {}
+    grp_cnts = sipsung_prof.get("group_counts") or {}
+    tg_label = str((saju_data.get("tonggeun_summary") or {}).get("label", ""))
+    is_weak = "신약" in tg_label
+    is_male = gender in ("남", "M", "m", "male")
+    is_female = gender in ("여", "F", "f", "female")
+
+    jaeseong_cnt = int(grp_cnts.get("재성", 0))
+    inseong_cnt = int(grp_cnts.get("인성", 0))
+    gwanseong_cnt = int(grp_cnts.get("관성", 0))
+    bigeop_cnt = int(grp_cnts.get("비겁", 0))
+    siksang_cnt = int(grp_cnts.get("식상", 0))
+
+    oh_raw = saju_data.get("oh_summary") or {}
+    oh_vals = [
+        int(oh_raw.get("木", 0)),
+        int(oh_raw.get("火", 0)),
+        int(oh_raw.get("土", 0)),
+        int(oh_raw.get("金", oh_raw.get("金", 0))),
+        int(oh_raw.get("水", 0)),
+    ]
+    extreme_oh = (min(oh_vals) == 0 and max(oh_vals) >= 4)
+
+    ext_sal = saju_data.get("extended_shinsal") or {}
+    sal_keys = set(ext_sal.get("keys") or [])
+    hcp = saju_data.get("hap_chung_pa_hyung_hae_summary") or {}
+    day_hcp = (hcp.get("active_by_pillar") or {}).get("day") or {}
+    has_any_chung = any((v or {}).get("충") for v in (hcp.get("active_by_pillar") or {}).values())
+    has_any_hyung = any((v or {}).get("형") for v in (hcp.get("active_by_pillar") or {}).values())
+
+    # 실제 대운 중 일지·월지와 충하는 고비 연령대 탐색
+    chung_pair = {
+        "子": "午", "午": "子", "丑": "未", "未": "丑", "寅": "申", "申": "寅",
+        "卯": "酉", "酉": "卯", "辰": "戌", "戌": "辰", "巳": "亥", "亥": "巳",
+    }
+    pillars = saju_data.get("pillars") or {}
+    day_ji = (pillars.get("day") or {}).get("ji", "")
+    mon_ji = (pillars.get("month") or {}).get("ji", "")
+    korean_age = int(timing.get("korean_age") or 0)
+    daeun_pillars = (saju_data.get("daeun") or {}).get("pillars") or []
+    clash_daeun_note = ""
+    for dp in daeun_pillars:
+        d_ji = dp.get("ji", "")
+        if d_ji and (d_ji == chung_pair.get(day_ji) or d_ji == chung_pair.get(mon_ji)):
+            age_range = dp.get("age_range") or ""
+            s_age = int(dp.get("start_age") or 0)
+            e_age = int(dp.get("end_age") or (s_age + 9))
+            if korean_age and e_age < korean_age:
+                clash_daeun_note = (
+                    f"특히 지나온 {age_range}세 무렵에는 가정·직장·건강 중 한 곳에서 "
+                    "큰 흔들림이나 예상치 못한 변고를 겪었을 가능성이 높습니다."
+                )
+            elif korean_age and s_age <= korean_age <= e_age:
+                clash_daeun_note = (
+                    f"특히 지금 지나고 있는 {age_range}세 구간은 환경 급변과 건강·안전 변수가 "
+                    "크게 작동하는 고비 시기이므로, 무리한 확장보다 몸과 기반을 지키는 데 최우선으로 신경 써야 합니다."
+                )
+            elif age_range:
+                clash_daeun_note = (
+                    f"앞으로 다가올 {age_range}세 무렵에는 건강이나 주변 환경에 큰 변화가 겹치기 쉬운 고비가 예상되니, "
+                    "미리 정기 검진과 재정 안전망을 단단히 챙겨 두시는 것이 좋습니다."
+                )
+            break
+
+    out: dict[str, str] = {}
+
+    # 1) 재물 · 부친 인연 (wealth)
+    wealth_notes: list[str] = []
+    if jaeseong_cnt == 0:
+        wealth_notes.append(
+            "타고난 구조에서 아버지와 재물의 자리가 매우 약하게 잡혀 있어, 어린 시절부터 아버지와 떨어져 지내거나 "
+            "함께 살더라도 정서적 거리감이 컸을 가능성이 높습니다. 경우에 따라 아버지의 건강이나 사업 부침, 혹은 이른 이별 등으로 "
+            "든든한 울타리 역할을 기대하기 어려웠을 수 있으며, 재물 역시 저절로 들어오기보다 본인이 발로 뛰어 직접 만들어야 "
+            "손에 쥐는 흐름이어서 초반에는 돈이 모여도 쉽게 빠져나가는 시행착오를 겪기 쉽습니다."
+        )
+    elif bigeop_cnt >= 3 and jaeseong_cnt <= 1:
+        wealth_notes.append(
+            "가까운 형제·지인·동료와 돈이 얽히면 본인이 손해를 떠안거나, 애써 모은 자금이 가족이나 주변 문제로 "
+            "한꺼번에 빠져나가는 일을 겪기 쉽습니다. 보증·동업·무리한 대출은 인생의 큰 굴곡이 될 수 있으니 반드시 선을 그어야 합니다."
+        )
+    elif jaeseong_cnt >= 3 and is_weak:
+        wealth_notes.append(
+            "눈앞에 돈과 사업 기회는 자주 지나가지만 정작 본인이 다 떠안으려다 체력과 자금이 먼저 소진되는 패턴을 겪기 쉽습니다. "
+            "큰돈을 한 번에 쥐려다 오히려 빚이나 건강 부담으로 돌아온 경험이 있을 수 있어, 규모를 줄이고 현금흐름부터 지키는 전략이 필수입니다."
+        )
+    if wealth_notes:
+        out["wealth"] = " ".join(wealth_notes)
+
+    # 2) 성장 배경 · 모친 인연 (relationships / early)
+    family_notes: list[str] = []
+    if inseong_cnt == 0:
+        family_notes.append(
+            "어머니의 세심한 보살핌이나 주변의 든든한 뒷받침을 온전히 누리기보다, 어린 나이부터 스스로 판단하고 "
+            "앞길을 헤쳐 와야 했던 흐름이 강합니다. 학업이나 자격 과정에서도 남들보다 한 번 더 돌아가거나 현장에서 몸으로 부딪히며 실력을 다진 경우가 많습니다."
+        )
+    elif inseong_cnt >= 3:
+        family_notes.append(
+            "어머니나 집안의 기대와 간섭이 커서 스스로 결정을 내리기까지 오랜 고민을 거쳤을 가능성이 큽니다. "
+            "머릿속 생각과 걱정이 많아 정작 중요한 실행 타이밍을 놓치거나 독립이 다소 늦어지는 흐름을 겪기 쉽습니다."
+        )
+    if siksang_cnt == 0:
+        family_notes.append(
+            "속마음을 밖으로 잘 드러내지 못해 가까운 사람에게 오해를 사거나, 해야 할 말을 삼키다 뒤늦게 답답함이 터지는 일이 잦았을 수 있습니다."
+        )
+    if family_notes:
+        out["relationships"] = " ".join(family_notes)
+
+    # 3) 직업 · 외부 압박 (career)
+    career_notes: list[str] = []
+    if gwanseong_cnt == 0:
+        career_notes.append(
+            "틀에 박힌 조직 생활이나 누군가의 지시를 받는 환경에서는 답답함을 크게 느껴, "
+            "일찍 직장을 옮기거나 스스로 일하는 독립·전문 분야로 방향을 틀었을 가능성이 높습니다."
+        )
+    elif gwanseong_cnt >= 3:
+        career_notes.append(
+            "삶의 굵직한 시기마다 혼자 감당하기 벅찬 책임이나 외부 압박이 한꺼번에 몰려오는 경험을 했을 가능성이 큽니다. "
+            "지나친 스트레스와 과로가 누적되면 갑작스러운 건강 저하나 직장·가정의 급변으로 이어지기 쉬우니 모든 짐을 혼자 떠안지 않는 것이 중요합니다."
+        )
+    if career_notes:
+        out["career"] = " ".join(career_notes)
+
+    # 4) 연애 · 배우자 굴곡 (love)
+    love_notes: list[str] = []
+    if day_hcp.get("충") or day_hcp.get("형") or ({"귀문관살", "원진살", "음착양차"} & sal_keys):
+        love_notes.append(
+            "가까운 연인이나 배우자와 깊은 정이 들어도 사소한 계기로 감정이 크게 어긋나거나, "
+            "한동안 떨어져 지내는 주말부부·장거리·이별과 재회 같은 굴곡을 겪기 쉬운 구조입니다."
+        )
+    if is_male and jaeseong_cnt == 0:
+        love_notes.append(
+            "이성 인연이 쉽게 이어지지 않거나, 만남이 시작되어도 생활 방식과 현실 감각 차이로 오래 유지하는 데 남다른 노력이 필요했을 수 있습니다."
+        )
+    elif is_female and gwanseong_cnt == 0:
+        love_notes.append(
+            "마음에 드는 든든한 상대를 만나기까지 시간이 걸리거나, 연애를 하더라도 상대에게 기대기보다 본인이 관계를 이끌고 책임지는 역할을 맡아 지치기 쉬운 흐름이 있습니다."
+        )
+    if love_notes:
+        out["love"] = " ".join(love_notes)
+
+    # 5) 건강 · 급변 · 사고 · 큰 고비 시기 (health + summary)
+    crisis_notes: list[str] = []
+    if ({"백호대살", "양인살", "괴강살", "탕화살"} & sal_keys) or has_any_chung or has_any_hyung:
+        crisis_notes.append(
+            "타고난 기운의 부딪힘이 강한 편이어서, 평온하게 흘러가다가도 특정 시기에 갑작스러운 수술·낙상·교통사고·급성 질환이나 "
+            "가정·직장의 예기치 못한 급변처럼 굵직한 사건을 겪을 가능성이 일반보다 높습니다."
+        )
+    if extreme_oh:
+        crisis_notes.append(
+            "다섯 기운의 균형이 한쪽으로 크게 쏠려 있어, 겉으로는 강해 보여도 무리가 누적되는 특정 시기에 "
+            "체력과 건강이 한꺼번에 무너지기 쉬운 취약점이 있습니다."
+        )
+    if clash_daeun_note:
+        crisis_notes.append(clash_daeun_note)
+    if crisis_notes:
+        out["health"] = " ".join(crisis_notes)
+
+    # 총평(summary)에 가장 핵심적인 현실 단서 1개 요약 반영
+    summary_pick = ""
+    if jaeseong_cnt == 0:
+        summary_pick = (
+            "현실적인 흐름을 보면 어린 시절 아버지와의 인연이 다소 옅거나 재물을 스스로 일궈야 하는 자수성가형 굴곡이 보입니다."
+        )
+    elif gwanseong_cnt >= 3:
+        summary_pick = (
+            "현실적인 흐름을 보면 남보다 무거운 책임과 외부 압박을 홀로 감당해야 하는 시기가 잦았던 구조입니다."
+        )
+    elif inseong_cnt == 0:
+        summary_pick = (
+            "현실적인 흐름을 보면 주변의 보살핌에 기대기보다 일찍부터 스스로 판단하고 길을 개척해 온 자립형 구조입니다."
+        )
+    elif clash_daeun_note:
+        summary_pick = clash_daeun_note
+    if summary_pick:
+        out["summary"] = summary_pick
+
+    return out
+
+
 def _build_local_fallback_interpretation(
     saju_data: dict[str, Any],
     cards: list[dict[str, Any]],
@@ -2930,6 +3116,8 @@ def _build_local_fallback_interpretation(
         _build_stage_section("late", "late_life", "④"),
     ]
 
+    concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
+
     def _card_plain_body(card_list: list[dict[str, Any]], fallback: str) -> str:
         """쉬운 현대 모드 본문용: 카드 원문(core_meaning) 대신 strengths/cautions/modern_advice 중심 조립."""
         def _to_sentence(raw: str) -> str:
@@ -2981,6 +3169,7 @@ def _build_local_fallback_interpretation(
                     f"{name_subj} 타고난 오행(목·화·토·금·수 다섯 기운) 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족한 편입니다. "
                     f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 잘 드러납니다. "
                     + (f"특히 {_card_plain_body(cards_bias[:1], '')} " if cards_bias else "")
+                    + (f"{concrete_readings['summary']} " if concrete_readings.get("summary") else "")
                     + (f"비슷한 실제 상담 사례에 비추어 볼 때, {_clean_modern(matched_cases[0].get('ai_learning_rule', ''))}" if matched_cases else "")
                 ).strip()
                 if is_modern else
@@ -3041,9 +3230,12 @@ def _build_local_fallback_interpretation(
             "headline": "돈이 모이는 나만의 방식과 재정 관리 포인트" if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 기반 자산 형성 구조",
             "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
             "content": (
-                _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
-                if is_modern else
-                _clean_modern(" ".join(c["core_meaning"] for c in wealth[:2]))
+                (f"{concrete_readings['wealth']} " if concrete_readings.get("wealth") else "")
+                + (
+                    _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
+                    if is_modern else
+                    _clean_modern(" ".join(c["core_meaning"] for c in wealth[:2]))
+                )
             ) + (
                 (" 결정적인 순간에 예상치 못한 재정적 도움이나 실속 있는 수익 흐름이 열리는 복이 뒷받침되어 있습니다." if is_modern else " 원국에 암록·금여·천주귀인 등 재복 길신이 있어 위기 시 숨은 조력이나 실속형 현금흐름을 만들기 유리합니다.")
                 if any(k in "".join(gilsin_labels) for k in ("암록", "금여", "천주")) else ""
@@ -3067,9 +3259,12 @@ def _build_local_fallback_interpretation(
             "headline": "실력이 가장 빛나는 분야와 커리어 성장 전략" if is_modern else f"{gk.get('gyeok_name') or (dom_ss[0] if dom_ss else '일간')} 중심 커리어 확장 전략",
             "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
             "content": (
-                _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
-                if is_modern else
-                _clean_modern(" ".join(c["core_meaning"] for c in career[:2]))
+                (f"{concrete_readings['career']} " if concrete_readings.get("career") else "")
+                + (
+                    _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
+                    if is_modern else
+                    _clean_modern(" ".join(c["core_meaning"] for c in career[:2]))
+                )
             ) + (
                 (" 배움과 기획·자격 취득에 유리한 재능이 뒷받침되어 전문직·기획·교육·컨설팅 분야에서 두각을 나타내기 좋습니다." if is_modern else f" 학문·자격 길신({', '.join(g for g in gilsin_labels if any(k in g for k in ('문창', '학당', '문곡', '태극')))})이 뒷받침되어 전문 자격·기획·교육·연구 분야에서 강점을 발휘하기 좋습니다.")
                 if any(k in "".join(gilsin_labels) for k in ("문창", "학당", "문곡", "태극")) else ""
@@ -3094,6 +3289,7 @@ def _build_local_fallback_interpretation(
             "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
             "content": " ".join(
                 x for x in [
+                    concrete_readings.get("love", ""),
                     (
                         _card_plain_body(love, "상대의 마음을 세심히 살피면서도 솔직한 대화를 나눌수록 깊어지는 연애 흐름이에요.")
                         if is_modern else
@@ -3126,6 +3322,7 @@ def _build_local_fallback_interpretation(
             "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
             "content": " ".join(
                 x for x in [
+                    concrete_readings.get("relationships", ""),
                     (_card_plain_body(rel, "신뢰와 약속을 지키는 태도가 자연스럽게 좋은 인연으로 이어지는 대인 흐름이에요.") if is_modern else (_clean_modern(rel[0]["core_meaning"]) if rel else "")),
                     (_card_plain_body(cards_haeram, "") if is_modern else f"[17권 해람 지지 상호작용] {cards_haeram[0]['core_meaning']}") if cards_haeram else "",
                 ] if x
@@ -3186,7 +3383,7 @@ def _build_local_fallback_interpretation(
             "title": "건강 체질과 컨디션 관리",
             "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완 · 맞춤 식단과 회복 루틴" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
             "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
-            "content": " ".join(health_parts),
+            "content": " ".join(x for x in [concrete_readings.get("health", ""), *health_parts] if x),
             "highlights": [
                 f"체질 균형: 부족한 {oh_kor_word[weakest_oh]} 기운을 채우고 강한 {oh_kor_word[strongest_oh]} 기운의 과열을 식혀주는 것이 핵심" if is_modern else f"오행 분포: 목{oh_cnt['목']} · 화{oh_cnt['화']} · 토{oh_cnt['토']} · 금{oh_cnt['금']} · 수{oh_cnt['수']}",
                 f"추천 맞춤 식단: {l_diet}",
@@ -4282,22 +4479,33 @@ def _generate_gemini_interpretation(
             f"{TONE_SOFTENING_RULES_BLOCK}"
         )
 
+    concrete_readings = _build_concrete_life_readings(saju_data, timing, str(saju_data.get("input", {}).get("gender", "남")))
+    concrete_block = ""
+    if concrete_readings:
+        concrete_block = "\n[실전 현실 감명 핵심 단서 — 반드시 해당 섹션에 구체적 현실 사건·육친 인연으로 녹여낼 것]\n" + "\n".join(
+            f"- {k}: {v}" for k, v in concrete_readings.items()
+        )
+
     system_prompt = (
         "당신은 정통 자평명리학 기반의 프리미엄 사주 컨설턴트입니다. "
         "제공된 만세력 데이터(원국·오행·오행장기/한열체질·합충파형해·시기별_대운_구간·현재 대운·올해 세운)와 사주 지식 카드를 깊이 있게 종합하여, "
         "유료 프리미엄 리포트 수준의 입체적인 13개 섹션 풀이를 작성하세요. "
+        "추상적이고 두루뭉술한 덕담만 늘어놓지 말고, 원국에서 드러나는 부모(부친·모친) 인연의 강약, 재물 누수·동업·보증 주의, "
+        "배우자·연애 굴곡, 대운·세운 충극으로 인한 과거·현재·미래의 큰 고비(이별·환경 급변·수술·사고·건강 저하 등)처럼 "
+        "실제 사주 상담에서 짚어주는 구체적인 현실 사건과 과거사 패턴을 부드럽지만 분명한 어조로 담아내세요. "
         "② 초년운(0~30세)·③ 중년운(30~60세)·④ 말년운(60세 이후) 섹션은 반드시 제공된 `시기별_대운_구간`의 나이·간지·십성 데이터만 사용해 작성하고 임의로 나이·간지를 지어내지 마세요. "
         "현재_시기_여부가 true인 시기에는 '지금 이 시기'를 명시하고, 지난_시기_여부가 true인 시기에는 미래 조언 대신 '이 시기에 만들어진 패턴/자산' 관점으로 서술하세요. "
         "특히 대운(⑩)·세운(⑪)·건강 체질(⑫) 섹션에서는 오행-오장(간·심·위·폐·신) 과다/부족, 출생 계절·시간대 한열 체질, "
         "현재 대운의 상·하반기 7:3 배분 원리(앞 5년 천간 70%·지지 30% vs 뒤 5년 천간 30%·지지 70%, 현재 몇 년 차인지 명시), "
         "그리고 현재 대운·올해 세운 오행이 체질·장기 균형에 미치는 조후 영향을 반드시 종합 판단해 반영하세요. "
         f"{tone_instruction}\n"
-        "근거 없는 미신·공포 조장(말년 병 단정 등)은 배제하고 반드시 지정된 JSON 스키마로만 응답하세요."
+        "근거 없는 미신·공포 조장(단정 예언)은 피하되, 구조적 취약점과 고비 시기는 솔직하고 현실적으로 짚어주고 반드시 지정된 JSON 스키마로만 응답하세요."
     )
     user_prompt = f"""아래 만세력 데이터와 매칭된 지식 카드를 바탕으로 프리미엄 사주 리포트를 작성해 주세요.
 
 [만세력 데이터]
 {json.dumps(compact_saju, ensure_ascii=False, indent=2)}
+{concrete_block}
 
 {cards_text}
 
