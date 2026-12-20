@@ -782,6 +782,7 @@
     $("interpretNotice").classList.add("hidden");
     $("personaHero").classList.add("hidden");
     if ($("resolutionForecastCard")) $("resolutionForecastCard").classList.add("hidden");
+    if ($("lifeEventsCard")) $("lifeEventsCard").classList.add("hidden");
     $("powerModes").classList.add("hidden");
     $("scoreGrid").classList.add("hidden");
     $("luckyGrid").classList.add("hidden");
@@ -901,6 +902,29 @@
         };
         rfEl.classList.remove("hidden");
         renderRfTopic("overall");
+      }
+
+      // 내 사주 핵심 사건 · 경사 · 고비 연표 (과거 3년 ~ 향후 5년)
+      const le = data.life_events;
+      const leEl = $("lifeEventsCard");
+      if (le && leEl && Array.isArray(le.cards) && le.cards.length) {
+        leEl.classList.remove("hidden");
+        leEl.innerHTML = `
+          <div class="life-events-head">
+            <h3 class="life-events-title">📜 내 사주 핵심 사건 · 경사 · 고비 연표</h3>
+            <span class="badge">원국 × 최근 3년 · 향후 5년 세운 정밀 대조</span>
+          </div>
+          <div class="life-events-grid">
+            ${le.cards.map((c) => `
+              <div class="life-ev-card ev-${escapeHtml(c.kind || "past_hard")}">
+                <span class="life-ev-badge">${escapeHtml(c.badge)}</span>
+                <div class="life-ev-when">${escapeHtml(c.when)}</div>
+                <div class="life-ev-sub">${escapeHtml(c.title)}</div>
+                <div class="life-ev-detail">${escapeHtml(c.detail)}</div>
+              </div>
+            `).join("")}
+          </div>
+        `;
       }
 
       // 고사양 vs 저사양 모드 매뉴얼

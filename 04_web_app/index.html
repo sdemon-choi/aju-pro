@@ -290,6 +290,37 @@
       .resolution-qa-grid, .resolution-steps { grid-template-columns: 1fr; }
     }
 
+    /* 핵심 사건·경사·고비 연표 3카드 */
+    .life-events-wrap {
+      background: #fff; border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px 18px; margin-bottom: 18px;
+    }
+    .life-events-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
+    }
+    .life-events-title { font-size: 1rem; font-weight: 800; color: #0f172a; margin: 0; }
+    .life-events-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .life-ev-card {
+      border-radius: 11px; padding: 13px 14px; border: 1px solid #e2e8f0; background: #f8fafc;
+    }
+    .life-ev-card.ev-past_hard { background: #fffbeb; border-color: #fde68a; }
+    .life-ev-card.ev-future_best { background: #ecfdf5; border-color: #a7f3d0; }
+    .life-ev-card.ev-future_hard { background: #fef2f2; border-color: #fecaca; }
+    .life-ev-badge {
+      display: inline-block; font-size: 0.72rem; font-weight: 800; padding: 2px 8px;
+      border-radius: 999px; margin-bottom: 6px; background: rgba(15,23,42,0.08); color: #1e293b;
+    }
+    .life-ev-card.ev-past_hard .life-ev-badge { background: #fef3c7; color: #92400e; }
+    .life-ev-card.ev-future_best .life-ev-badge { background: #d1fae5; color: #065f46; }
+    .life-ev-card.ev-future_hard .life-ev-badge { background: #fee2e2; color: #991b1b; }
+    .life-ev-when { font-size: 1.02rem; font-weight: 800; color: #0f172a; margin-bottom: 3px; }
+    .life-ev-sub { font-size: 0.81rem; font-weight: 700; color: #475569; margin-bottom: 6px; }
+    .life-ev-detail { font-size: 0.83rem; line-height: 1.58; color: #1e293b; }
+    @media (max-width: 780px) {
+      .life-events-grid { grid-template-columns: 1fr; }
+    }
+
     /* 용어 해설 팝업 모달 */
     .term-modal-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
@@ -1237,6 +1268,7 @@
         <div id="interpretNotice" class="notice-banner hidden"></div>
         <div id="personaHero" class="hidden"></div>
         <div id="resolutionForecastCard" class="resolution-card hidden"></div>
+        <div id="lifeEventsCard" class="life-events-wrap hidden"></div>
         <div id="powerModes" class="power-grid hidden"></div>
         <div id="scoreGrid" class="score-grid hidden"></div>
         <div id="luckyGrid" class="lucky-grid hidden"></div>
@@ -1679,6 +1711,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220d"></script>
+  <script src="/app.js?v=20261220e"></script>
 </body>
 </html>

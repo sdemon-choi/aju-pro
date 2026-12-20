@@ -2226,6 +2226,164 @@ def _find_current_daeun_and_saeun(saju_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_life_events_facts(
+    saju_data: dict[str, Any],
+    timing: dict[str, Any],
+    gender: str,
+) -> dict[str, Any]:
+    """과거 3년 + 올해 + 향후 5년 세운과 원국 구조를 정밀 대조해
+    구체적 사건·경사(승진·합격·문서·목돈·결혼/집안 경사)·어려움(손재·관재·이별·수술/사고/우환) 팩트를 산출."""
+    today = datetime.date.today()
+    cur_year = today.year
+    birth_year = int((saju_data.get("input") or {}).get("solar", {}).get("year") or (cur_year - 30))
+    day_gan_idx = (saju_data.get("pillars") or {}).get("day", {}).get("gan_idx")
+    if day_gan_idx is None:
+        day_gan_idx = 0
+    is_male = gender in ("남", "M", "m", "male")
+    is_female = gender in ("여", "F", "f", "female")
+
+    # 9년치(과거 3년 ~ 향후 5년) 세운 간지 & 원국 상호작용 전수 스캔
+    years_eval: list[dict[str, Any]] = []
+    for yr in range(cur_year - 3, cur_year + 6):
+        g_idx = (yr - 4) % 10
+        j_idx = (yr - 4) % 12
+        age = yr - birth_year + 1
+        inter = analyze_luck_interaction(saju_data, g_idx, j_idx)
+        ss = _norm_sipsung(get_sipsung(day_gan_idx, g_idx))
+        sc = int(inter.get("score", 72))
+        has_hap = bool(inter.get("has_hap"))
+        has_chung = bool(inter.get("has_chung"))
+        has_hyung = bool(inter.get("has_hyung"))
+        has_pa_hae = bool(inter.get("has_pa") or inter.get("has_hae"))
+        years_eval.append({
+            "year": yr,
+            "age": age,
+            "label": f"{yr}년({age}세)",
+            "ganji": f"{GAN[g_idx]}{JI[j_idx]}",
+            "sipsung": ss,
+            "score": sc,
+            "has_hap": has_hap,
+            "has_chung": has_chung,
+            "has_hyung": has_hyung,
+            "has_pa_hae": has_pa_hae,
+        })
+
+    past_yrs = [y for y in years_eval if y["year"] < cur_year]
+    future_yrs = [y for y in years_eval if y["year"] >= cur_year]
+    next_yrs = [y for y in years_eval if y["year"] > cur_year]
+
+    def _event_meaning_good(ss: str) -> str:
+        m = {
+            "정재": "안정적인 목돈 유입, 내 집·부동산·정기 수입 기반 마련 같은 재물 경사",
+            "편재": "예상 밖의 큰 매출·투자 수익·사업 확장이나 귀한 인연이 들어오는 경사",
+            "정관": "승진·합격·좋은 직장 이직·사회적 명예가 올라가는 뚜렷한 경사",
+            "편관": "중요한 직책을 맡거나 난관을 뚫고 큰 성과·입지를 거머쥐는 전환",
+            "정인": "집·땅·매매 계약서 도장을 찍거나 시험 합격·자격 취득·윗사람 후원 같은 문서 경사",
+            "편인": "특수 자격·전문 계약 성사나 숨어 있던 해법이 열리는 반전 경사",
+            "식신": "새로운 사업·프로젝트가 결실을 맺고 집안에 기쁜 소식과 풍요가 따르는 경사",
+            "상관": "막혔던 일이 시원하게 뚫리고 재능·기획이 큰 인정과 수익으로 이어지는 경사",
+            "비견": "뜻이 맞는 든든한 동업자·조력자를 만나 독립 기반을 세우는 좋은 흐름",
+            "겁재": "경쟁을 뚫고 주도권을 되찾으며 큰 판을 새로 여는 도약의 흐름",
+        }
+        return m.get(ss, "문서·재물·인간관계에서 손에 잡히는 좋은 경사")
+
+    def _event_meaning_hard(y: dict[str, Any]) -> str:
+        ss = y["sipsung"]
+        if y["has_chung"] or y["has_hyung"]:
+            if ss in ("비견", "겁재"):
+                return "지인·동업자·가족 문제로 목돈이 깨지거나 보증·투자 손실, 큰 다툼이 생기기 쉬운 사건"
+            if ss in ("편관", "정관"):
+                return "직장 내 마찰·퇴사 압박, 관재·구설(계약 시비·법적 분쟁), 혹은 과로로 인한 급성 건강 저하"
+            if ss in ("정재", "편재"):
+                return "무리한 투자·지출로 재정이 흔들리거나 아버지·배우자와의 갈등, 집안 우환이 겹치기 쉬운 고비"
+            return "거주지·직장 급변, 가까운 사람과의 이별·갈등, 혹은 갑작스러운 수술·낙상·교통사고 같은 큰 변수"
+        if ss in ("비견", "겁재"):
+            return "경쟁 과열과 예상치 못한 지출로 돈이 모이지 않고 마음이 크게 소모되는 시기"
+        if ss in ("편관", "상관"):
+            return "말실수·오해로 인한 구설이나 직장·관계에서 참고 있던 갈등이 터지기 쉬운 시기"
+        return "계획한 일이 뜻대로 풀리지 않아 자금·진로·심리적 압박이 겹치는 고비"
+
+    # 1) 과거 3년 중 가장 큰 어려움/사건이 있었을 해
+    past_hard = min(past_yrs, key=lambda x: (x["score"] - (12 if x["has_chung"] else 0) - (8 if x["has_hyung"] else 0))) if past_yrs else None
+    # 2) 향후(올해~5년) 중 가장 큰 경사·좋은 일이 들어오는 해
+    future_best = max(future_yrs, key=lambda x: (x["score"] + (10 if x["has_hap"] else 0) - (10 if x["has_chung"] else 0))) if future_yrs else None
+    # 3) 향후(내년~5년) 중 가장 조심해야 할 사건·어려움의 해
+    future_hard = min(next_yrs, key=lambda x: (x["score"] - (12 if x["has_chung"] else 0) - (8 if x["has_hyung"] else 0))) if next_yrs else None
+
+    # 4) 분야별 핵심 경사/주의 연도
+    wealth_best = max(future_yrs, key=lambda x: x["score"] + (14 if x["sipsung"] in ("정재", "편재", "식신") else 0) - (10 if x["has_chung"] else 0)) if future_yrs else future_best
+    wealth_hard = min(future_yrs, key=lambda x: x["score"] - (14 if x["sipsung"] in ("겁재", "비견") else 0) - (10 if x["has_chung"] else 0)) if future_yrs else future_hard
+    career_best = max(future_yrs, key=lambda x: x["score"] + (14 if x["sipsung"] in ("정관", "정인", "편관") else 0) - (10 if x["has_chung"] else 0)) if future_yrs else future_best
+    love_best = max(
+        future_yrs,
+        key=lambda x: x["score"]
+        + (14 if (is_male and x["sipsung"] in ("정재", "편재")) or (is_female and x["sipsung"] in ("정관", "편관")) else 0)
+        + (10 if x["has_hap"] else 0)
+        - (10 if x["has_chung"] else 0),
+    ) if future_yrs else future_best
+    health_hard = min(future_yrs, key=lambda x: x["score"] - (15 if x["has_chung"] else 0) - (12 if x["has_hyung"] else 0)) if future_yrs else future_hard
+
+    cards_list: list[dict[str, str]] = []
+    if past_hard:
+        cards_list.append({
+            "kind": "past_hard",
+            "badge": "지나온 고비 · 과거사",
+            "when": past_hard["label"],
+            "title": "마음고생·변동이 컸던 시기",
+            "detail": f"지나온 {past_hard['label']} 무렵에는 {_josa(_event_meaning_hard(past_hard), '을/를')} 겪으며 심적으로 크게 흔들렸을 가능성이 높습니다.",
+        })
+    if future_best:
+        cards_list.append({
+            "kind": "future_best",
+            "badge": "가장 큰 경사 · 좋은 일",
+            "when": future_best["label"],
+            "title": "문서·재물·기회가 열리는 해",
+            "detail": f"{future_best['label']}은 {_josa(_event_meaning_good(future_best['sipsung']), '이/가')} 들어오기 가장 좋은 해입니다. 중요한 계약·승부·결정은 이 시기에 맞추세요.",
+        })
+    if future_hard:
+        cards_list.append({
+            "kind": "future_hard",
+            "badge": "반드시 대비할 사건 · 고비",
+            "when": future_hard["label"],
+            "title": "손재·구설·건강 변수 주의",
+            "detail": f"{future_hard['label']}에는 {_josa(_event_meaning_hard(future_hard), '이/가')} 생기기 쉬우니, 보증·무리한 투자·감정적 다툼을 피하고 건강과 계약서를 철저히 챙겨야 합니다.",
+        })
+
+    # 섹션 본문 주입용 구체적 사건·경사 문장
+    section_facts = {
+        "summary": (
+            f"실제 연도별 사건 흐름을 짚어보면, 지나온 {past_hard['label']} 무렵에 적지 않은 변동과 마음고생을 겪었을 가능성이 높으며, "
+            f"앞으로는 {future_best['label']}에 {_josa(_event_meaning_good(future_best['sipsung']), '이/가')} 크게 열립니다."
+            if (past_hard and future_best) else ""
+        ),
+        "wealth": (
+            f"돈과 관련된 구체적 시기를 보면 {wealth_best['label']}에 {_josa(_event_meaning_good(wealth_best['sipsung']), '이/가')} 가장 강하게 들어오며, "
+            f"반대로 {wealth_hard['label']}에는 손재·지인 보증·무리한 투자로 목돈이 깨지기 쉬우니 반드시 현금을 지켜야 합니다."
+            if (wealth_best and wealth_hard) else ""
+        ),
+        "career": (
+            f"커리어에서는 {career_best['label']}에 승진·합격·유리한 이직이나 큰 거래 성사 같은 실질적인 경사가 따르기 좋습니다. "
+            f"반면 {future_hard['label']} 무렵에는 직장 내 마찰이나 관재·구설(계약 시비)을 특히 조심해야 자리를 지킬 수 있습니다."
+            if (career_best and future_hard) else ""
+        ),
+        "love": (
+            f"연애·가정 운에서는 {love_best['label']}에 좋은 인연이 깊어지거나 결혼·화합·집안의 기쁜 경사가 들어오기 가장 좋은 흐름입니다. "
+            f"다만 {future_hard['label']}에는 사소한 오해가 큰 다툼이나 거리감으로 번지기 쉬우니 미리 대화를 부드럽게 챙기세요."
+            if (love_best and future_hard) else ""
+        ),
+        "health": (
+            f"연도별 안전·건강 고비로는 {health_hard['label']}에 과로 누적이나 갑작스러운 수술·낙상·교통사고·집안 우환 같은 변수가 생기기 쉬우니 "
+            "그해에는 정기 검진과 운전·일상 안전을 평소보다 두 배로 챙겨야 합니다."
+            if health_hard else ""
+        ),
+    }
+
+    return {
+        "cards": cards_list,
+        "section_facts": section_facts,
+    }
+
+
 def _build_resolution_forecast(
     saju_data: dict[str, Any],
     timing: dict[str, Any],
@@ -3489,6 +3647,8 @@ def _build_local_fallback_interpretation(
     ]
 
     concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
+    life_events = _build_life_events_facts(saju_data, timing, gender)
+    ev_facts = life_events.get("section_facts") or {}
     resolution_forecast = _build_resolution_forecast(saju_data, timing)
     rf_ms = resolution_forecast.get("milestones") or {}
     saeun_resolve_tail = (
@@ -3557,6 +3717,7 @@ def _build_local_fallback_interpretation(
                     f"타고난 다섯 기운 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족해, "
                     f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 뚜렷하게 드러납니다. "
                     + (f"{concrete_readings['summary']} " if concrete_readings.get("summary") else "")
+                    + (f"{ev_facts['summary']} " if ev_facts.get("summary") else "")
                     + (f"타고난 복으로는 {_josa(gilsin_plain_list[0], '이/가')} 뒷받침되어 결정적인 순간에 길을 열어 주며, " if gilsin_plain_list else "")
                     + f"부족한 {oh_kor_word[weakest_oh]} 기운을 일상과 환경에서 꾸준히 채워줄 때 인생의 균형과 성과가 가장 크게 살아납니다."
                 ).strip()
@@ -3620,6 +3781,7 @@ def _build_local_fallback_interpretation(
             "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
             "content": (
                 (f"{concrete_readings['wealth']} " if concrete_readings.get("wealth") else "")
+                + (f"{ev_facts['wealth']} " if ev_facts.get("wealth") else "")
                 + (f"{ilgan_prof['wealth']} " if is_modern else "")
                 + (
                     _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
@@ -3650,6 +3812,7 @@ def _build_local_fallback_interpretation(
             "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
             "content": (
                 (f"{concrete_readings['career']} " if concrete_readings.get("career") else "")
+                + (f"{ev_facts['career']} " if ev_facts.get("career") else "")
                 + (f"{ilgan_prof['career']} " if is_modern else "")
                 + (
                     _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
@@ -3680,8 +3843,9 @@ def _build_local_fallback_interpretation(
             "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
             "content": " ".join(
                 x for x in [
-                    ilgan_prof["love"] if is_modern else "",
+                    ev_facts.get("love", ""),
                     concrete_readings.get("love", ""),
+                    ilgan_prof["love"] if is_modern else "",
                     (
                         _card_plain_body(love, "상대의 마음을 세심히 살피면서도 솔직한 대화를 나눌수록 깊어지는 연애 흐름이에요.")
                         if is_modern else
@@ -3784,7 +3948,7 @@ def _build_local_fallback_interpretation(
             "title": "건강 체질과 컨디션 관리",
             "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완 · 맞춤 식단과 회복 루틴" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
             "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
-            "content": " ".join(x for x in [concrete_readings.get("health", ""), *health_parts] if x),
+            "content": " ".join(x for x in [concrete_readings.get("health", ""), ev_facts.get("health", ""), *health_parts] if x),
             "highlights": [
                 f"체질 균형: 부족한 {oh_kor_word[weakest_oh]} 기운을 채우고 강한 {oh_kor_word[strongest_oh]} 기운의 과열을 식혀주는 것이 핵심" if is_modern else f"오행 분포: 목{oh_cnt['목']} · 화{oh_cnt['화']} · 토{oh_cnt['토']} · 금{oh_cnt['금']} · 수{oh_cnt['수']}",
                 f"추천 맞춤 식단: {l_diet}",
@@ -3932,6 +4096,7 @@ def _build_local_fallback_interpretation(
         },
         "closing_summary": closing_summary,
         "resolution_forecast": resolution_forecast,
+        "life_events": life_events,
         "timing": timing,
         "sections": sections,
     }
@@ -5024,6 +5189,7 @@ def _generate_gemini_interpretation(
         "scores": scores,
         "lucky_profile": lucky_profile,
         "resolution_forecast": _build_resolution_forecast(saju_data, timing),
+        "life_events": _build_life_events_facts(saju_data, timing, gender_val),
         "timing": timing,
         "sections": sections,
         "closing_summary": closing_summary,
