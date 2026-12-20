@@ -2773,6 +2773,240 @@ def _build_life_events_facts(
     }
 
 
+def _build_domain_event_timelines(
+    saju_data: dict[str, Any],
+    timing: dict[str, Any],
+    gender: str,
+) -> dict[str, dict[str, Any]]:
+    """평생(22~72세) 세운·대운을 전수 스캔하여 분야별 길·흉·화·복 구체 연도·나이 이벤트를 산출.
+
+    각 분야(wealth/career/love/relationships/health/advice)별로:
+    - good_years: 길운·경사·도약이 강하게 들어오는 구체적 나이(연도) TOP 2~3
+    - bad_years: 손재·이별·관재·건강 고비 등 주의해야 할 구체적 나이(연도) TOP 2
+    - good_text / bad_text: 바로 섹션 본문에 자연스럽게 녹일 수 있는 문단형 서술
+    """
+    today = datetime.date.today()
+    cur_year = today.year
+    birth_year = int((saju_data.get("input") or {}).get("solar", {}).get("year") or (cur_year - 30))
+    cur_age = max(1, cur_year - birth_year + 1)
+    day_gan_idx = (saju_data.get("pillars") or {}).get("day", {}).get("gan_idx")
+    if day_gan_idx is None:
+        day_gan_idx = 0
+    is_male = gender in ("남", "M", "m", "male")
+    is_female = gender in ("여", "F", "f", "female")
+
+    # 부족/과다 오행 파악
+    oh_raw = (saju_data.get("oh_summary") or {}).get("counts") or {}
+    oh_cnt = {
+        "목": int(oh_raw.get("목", oh_raw.get("木", 0))),
+        "화": int(oh_raw.get("화", oh_raw.get("火", 0))),
+        "토": int(oh_raw.get("토", oh_raw.get("土", 0))),
+        "금": int(oh_raw.get("금", oh_raw.get("金", oh_raw.get("金", 0)))),
+        "수": int(oh_raw.get("수", oh_raw.get("水", 0))),
+    }
+    min_oh_val = min(oh_cnt.values()) if oh_cnt else 0
+    def_ohs = {k for k, v in oh_cnt.items() if v == min_oh_val or v == 0}
+    exc_ohs = {k for k, v in oh_cnt.items() if v >= 3}
+    oh_map_kr = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+
+    # 22세~72세 (또는 현재 나이 - 10 ~ + 25세 포함) 세운 전수 스캔
+    min_age = max(20, min(22, cur_age - 6))
+    max_age = min(76, max(68, cur_age + 18))
+    rows: list[dict[str, Any]] = []
+    for age in range(min_age, max_age + 1):
+        yr = birth_year + age - 1
+        g_idx = (yr - 4) % 10
+        j_idx = (yr - 4) % 12
+        inter = analyze_luck_interaction(saju_data, g_idx, j_idx)
+        ss = _norm_sipsung(get_sipsung(day_gan_idx, g_idx))
+        jjg = get_jijanggan(j_idx, 15)
+        main_st = (jjg.get("stems") or [""])[-1]
+        bss = _norm_sipsung(get_sipsung(day_gan_idx, GAN.index(main_st))) if main_st in GAN else ss
+
+        tags = inter.get("all_tags") or []
+        hcp = inter.get("hcp") or []
+        shinsal = inter.get("shinsal") or []
+        has_hap = bool(inter.get("cheongan_hap") or inter.get("samhap") or inter.get("banghap") or any("육합" in x for x in hcp))
+        has_day_hap = any(("일지 육합" in x or "일지" in x and "합" in x) for x in tags)
+        has_day_chung = any(("일지 충" in x or "일주 천극지충" in x) for x in hcp)
+        has_month_chung = any(("월지 충" in x or "월주 천극지충" in x) for x in hcp)
+        has_cgc = any("천극지충" in x for x in hcp)
+        has_chung = any("충(" in x or "천극지충" in x for x in hcp)
+        has_hyung = any("형(" in x for x in hcp)
+        has_pa_hae = any("파(" in x or "해(" in x for x in hcp)
+        has_gongmang = any(x.startswith("공망") for x in shinsal)
+        has_wonjin = any(("원진" in x or "귀문관" in x) for x in shinsal)
+
+        g_oh = oh_map_kr.get(GAN_OH[g_idx][0], "")
+        j_oh = oh_map_kr.get(JI_OH[j_idx][0], "")
+        def_hit = (1 if g_oh in def_ohs else 0) + (1 if j_oh in def_ohs else 0)
+        exc_hit = (1 if g_oh in exc_ohs else 0) + (1 if j_oh in exc_ohs else 0)
+
+        # 분야별 길·흉 점수 산출
+        w_good = (18 if ss in ("정재", "편재") else (12 if ss == "식신" else 0)) + (12 if bss in ("정재", "편재", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_chung else 0) - (10 if has_gongmang else 0)
+        w_bad = (18 if ss in ("겁재", "비견") else 0) + (10 if bss in ("겁재", "비견") else 0) + (16 if has_cgc else (12 if has_chung else 0)) + (10 if has_gongmang else 0) + (6 if has_pa_hae else 0) + exc_hit * 5
+
+        c_good = (18 if ss in ("정관", "정인") else (14 if ss in ("편관", "식신") else 0)) + (12 if bss in ("정관", "정인", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_month_chung else (10 if has_chung else 0))
+        c_bad = (16 if ss in ("편관", "상관") else (10 if ss == "겁재" else 0)) + (16 if has_month_chung else (12 if has_chung else 0)) + (12 if has_hyung else 0) + (10 if has_gongmang else 0) + (8 if has_cgc else 0)
+
+        spouse_ss = ("정재", "편재") if is_male else (("정관", "편관") if is_female else ("정재", "정관"))
+        rival_ss = ("겁재", "비견") if is_male else (("상관", "겁재") if is_female else ("겁재", "상관"))
+        l_good = (20 if ss in spouse_ss else 0) + (14 if bss in spouse_ss else 0) + (16 if has_day_hap else (8 if has_hap else 0)) + def_hit * 5 - (18 if has_day_chung else (10 if has_chung else 0))
+        l_bad = (22 if has_day_chung else (10 if has_chung else 0)) + (14 if ss in rival_ss else 0) + (10 if has_wonjin else 0) + (8 if has_hyung or has_pa_hae else 0) + (10 if has_cgc else 0)
+
+        r_good = (18 if ss == "정인" else (12 if ss in ("정관", "식신", "비견") else 0)) + (14 if has_hap else 0) + def_hit * 7 - (12 if has_wonjin else 0) - (10 if has_chung else 0)
+        r_bad = (18 if has_wonjin else 0) + (14 if has_hyung or has_pa_hae else 0) + (12 if ss in ("겁재", "상관") else 0) + (12 if has_chung else 0)
+
+        h_bad = (22 if has_cgc else 0) + (16 if has_day_chung or has_month_chung else (10 if has_chung else 0)) + (14 if has_hyung else 0) + (10 if ss == "편관" else 0) + exc_hit * 8
+
+        rows.append({
+            "year": yr,
+            "age": age,
+            "label": f"{age}세({yr}년)",
+            "ganji": f"{GAN[g_idx]}{JI[j_idx]}",
+            "sipsung": ss,
+            "is_future": yr >= cur_year,
+            "w_good": w_good, "w_bad": w_bad,
+            "c_good": c_good, "c_bad": c_bad,
+            "l_good": l_good, "l_bad": l_bad,
+            "r_good": r_good, "r_bad": r_bad,
+            "h_bad": h_bad,
+        })
+
+    def _pick_distinct(score_key: str, count: int = 3, prefer_future_first: bool = True, age_min: int | None = None, age_max: int | None = None) -> list[dict[str, Any]]:
+        pool = [r for r in rows if (age_min is None or r["age"] >= age_min) and (age_max is None or r["age"] <= age_max)]
+        if not pool:
+            pool = rows
+        picked: list[dict[str, Any]] = []
+        # 미래(올해~향후 18년)에서 최소 1~2개, 전체 생애에서 대표 피크를 3년 이상 간격으로 선정
+        if prefer_future_first:
+            fut_pool = sorted([r for r in pool if r["is_future"] and r["year"] <= cur_year + 18], key=lambda x: (-x[score_key], x["age"]))
+            for cand in fut_pool:
+                if len(picked) >= min(2, count):
+                    break
+                if all(abs(cand["age"] - p["age"]) >= 3 for p in picked):
+                    picked.append(cand)
+        all_sorted = sorted(pool, key=lambda x: (-x[score_key], x["age"]))
+        for cand in all_sorted:
+            if len(picked) >= count:
+                break
+            if all(abs(cand["age"] - p["age"]) >= 3 for p in picked):
+                picked.append(cand)
+        return sorted(picked, key=lambda x: x["age"])
+
+    def _fmt_labels(items: list[dict[str, Any]]) -> str:
+        return ", ".join(x["label"] for x in items)
+
+    # 10년 대운 중 재물·성취 황금 대운
+    daeun_pillars = (saju_data.get("daeun") or {}).get("pillars") or []
+    best_daeun_lbl = ""
+    for dp in daeun_pillars:
+        st_age = int(dp.get("start_age") or dp.get("age") or 0)
+        if 20 <= st_age <= 65:
+            d_oh_g = oh_map_kr.get((dp.get("oh") or {}).get("gan", {}).get("element", ""), "")
+            d_oh_j = oh_map_kr.get((dp.get("oh") or {}).get("ji", {}).get("element", ""), "")
+            if d_oh_g in def_ohs or d_oh_j in def_ohs or dp.get("sipsung") in ("정재", "편재", "정관", "정인"):
+                best_daeun_lbl = f"{dp.get('age_range', f'{st_age}~{st_age + 9}')}세 대운"
+                break
+
+    w_good_yrs = _pick_distinct("w_good", 3, prefer_future_first=True)
+    w_bad_yrs = _pick_distinct("w_bad", 2, prefer_future_first=True)
+    c_good_yrs = _pick_distinct("c_good", 3, prefer_future_first=True)
+    c_bad_yrs = _pick_distinct("c_bad", 2, prefer_future_first=True)
+    # 결혼/연애 길운은 24~55세 구간 우선(현재 나이가 55세 초과면 현재~+15세)
+    love_min = 24 if cur_age <= 52 else max(24, cur_age - 8)
+    love_max = 56 if cur_age <= 52 else cur_age + 15
+    l_good_yrs = _pick_distinct("l_good", 3, prefer_future_first=True, age_min=love_min, age_max=love_max)
+    l_bad_yrs = _pick_distinct("l_bad", 2, prefer_future_first=True, age_min=love_min, age_max=love_max)
+    r_good_yrs = _pick_distinct("r_good", 2, prefer_future_first=True)
+    r_bad_yrs = _pick_distinct("r_bad", 2, prefer_future_first=True)
+    h_bad_yrs = _pick_distinct("h_bad", 3, prefer_future_first=True)
+
+    def _first_future_label(items: list[dict[str, Any]], fallback: str) -> str:
+        fut = [x for x in items if x["is_future"]]
+        return fut[0]["label"] if fut else (items[-1]["label"] if items else fallback)
+
+    next_good_lbl = _first_future_label(w_good_yrs, "다가오는 상승기")
+    next_bad_lbl = _first_future_label(w_bad_yrs, "다가오는 변동 시기")
+    next_health_lbl = _first_future_label(h_bad_yrs, "다가오는 환절기")
+    next_love_lbl = _first_future_label(l_good_yrs, "다가오는 인연 상승기")
+    if next_bad_lbl == next_health_lbl:
+        bad_pair_phrase = f"재물 손재와 건강 변수가 함께 겹치는 {next_bad_lbl}"
+    else:
+        bad_pair_phrase = f"손재·변동이 예고된 {next_bad_lbl}과 건강 고비인 {next_health_lbl}"
+    if next_good_lbl == next_love_lbl:
+        good_pair_phrase = f"재물과 인연의 복이 동시에 열리는 {next_good_lbl}"
+    else:
+        good_pair_phrase = f"재물 기회가 열리는 {next_good_lbl}과 인연·경사가 따르는 {next_love_lbl}"
+
+    return {
+        "wealth": {
+            "good_years": w_good_yrs,
+            "bad_years": w_bad_yrs,
+            "good_text": (
+                f"금전 흐름에서 목돈과 수익이 크게 들어오는 재물 전성기는 {_fmt_labels(w_good_yrs)} 무렵입니다. "
+                + (f"큰 대운에서는 {best_daeun_lbl}이 자산 규모가 한 단계 커지는 황금기가 되며, " if best_daeun_lbl else "")
+                + "이 해들에는 매출 급증·부동산이나 장기 자산 마련 같은 눈에 띄는 금전 경사가 따르기 좋습니다."
+            ),
+            "bad_text": (
+                f"반대로 {_fmt_labels(w_bad_yrs)} 무렵에는 지인 보증·동업 갈등·무리한 투자나 예상치 못한 큰 지출로 손재가 생기기 쉬운 고비입니다. "
+                "이 시기에는 수익을 욕심내기보다 현금 비중을 높이고 계약서와 보증 요청을 단호히 거절해야 모은 돈을 지킬 수 있습니다."
+            ),
+        },
+        "career": {
+            "good_years": c_good_yrs,
+            "bad_years": c_bad_yrs,
+            "good_text": (
+                f"직장·사업에서 승진·합격·독립 창업의 문이 활짝 열리는 시기는 {_fmt_labels(c_good_yrs)} 무렵입니다. "
+                "이 해들에는 조건 좋은 이직·대형 계약 성사·직책 상승처럼 사회적 지위와 실적이 한 단계 뛰어오르는 이벤트가 따르기 좋습니다."
+            ),
+            "bad_text": (
+                f"반면 {_fmt_labels(c_bad_yrs)} 무렵에는 상사·동료와의 마찰, 업무 과부하, 계약 시비나 관재·구설로 퇴사·이직 충동이 커지기 쉬운 고비입니다. "
+                "감정적으로 자리를 박차고 나오기보다 증빙과 실적을 문서로 챙기며 다음 대안을 확보한 뒤 움직이는 편이 안전합니다."
+            ),
+        },
+        "love": {
+            "good_years": l_good_yrs,
+            "bad_years": l_bad_yrs,
+            "good_text": (
+                f"배우자 인연과 결혼운이 뚜렷하게 찾아오는 시기는 {_fmt_labels(l_good_yrs)} 무렵입니다. "
+                "미혼이라면 평생 함께할 진중한 인연이나 결혼·약혼으로 이어질 확률이 높고, 기혼이라면 부부 화합이나 집안에 기쁜 경사가 찾아오기 좋은 흐름입니다."
+            ),
+            "bad_text": (
+                f"애정 관계에서 주의해야 할 시기는 {_fmt_labels(l_bad_yrs)} 무렵으로, 사소한 오해나 환경 변화가 겹치며 권태·배우자 갈등·이별 위기로 번지기 쉬운 고비입니다. "
+                "이 시기에는 감정이 올라온 상태에서 결론을 내리지 말고 대화 간격을 조절하며 서로의 입장 차이를 먼저 확인해 주세요."
+            ),
+        },
+        "relationships": {
+            "good_years": r_good_yrs,
+            "bad_years": r_bad_yrs,
+            "good_text": (
+                f"결정적인 귀인과 후원자 인맥이 연결되는 시기는 {_fmt_labels(r_good_yrs)} 무렵입니다. "
+                "막혔던 일의 해결책을 쥐고 있는 멘토·윗사람·든든한 동업자를 만나 협업 시너지와 소개 기회가 활발하게 이어집니다."
+            ),
+            "bad_text": (
+                f"인간관계에서 조심할 시기는 {_fmt_labels(r_bad_yrs)} 무렵으로, 가까운 지인과의 금전·말실수 갈등이나 오해로 인한 구설·단절이 생기기 쉽습니다. "
+                "돈거래와 비밀 이야기는 아무리 친한 사이여도 선을 긋고, 중요한 약속은 반드시 문자나 메모로 남겨 두세요."
+            ),
+        },
+        "health": {
+            "bad_years": h_bad_yrs,
+            "bad_text": (
+                f"연도별 건강·안전 고비로는 {_fmt_labels(h_bad_yrs)} 무렵에 체력 급감·과로 누적·갑작스러운 수술·낙상·교통사고나 집안 우환 같은 변수가 겹치기 쉽습니다. "
+                "해당 연도에는 무리한 야근과 과음을 줄이고 상반기 안에 종합 건강검진과 운전·일상 안전 점검을 미리 챙겨 두어야 큰 탈을 막을 수 있습니다."
+            ),
+        },
+        "advice": {
+            "next_good": next_good_lbl,
+            "next_bad": next_bad_lbl,
+            "next_health_bad": next_health_lbl,
+            "next_love_good": next_love_lbl,
+            "bad_pair_phrase": bad_pair_phrase,
+            "good_pair_phrase": good_pair_phrase,
+        },
+    }
+
+
 def _build_resolution_forecast(
     saju_data: dict[str, Any],
     timing: dict[str, Any],
@@ -4037,6 +4271,7 @@ def _build_local_fallback_interpretation(
 
     concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
     life_events = _build_life_events_facts(saju_data, timing, gender)
+    domain_events = _build_domain_event_timelines(saju_data, timing, gender)
     basic_reading = _build_traditional_basic_reading(saju_data, cards, timing, gender)
     ev_facts = life_events.get("section_facts") or {}
     resolution_forecast = _build_resolution_forecast(saju_data, timing)
@@ -4205,26 +4440,29 @@ def _build_local_fallback_interpretation(
             "group": "career",
             "number": "⑥",
             "title": "재물운과 자산 관리 전략",
-            "headline": "돈이 모이는 나만의 방식과 재정 관리 포인트" if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 기반 자산 형성 구조",
+            "headline": "돈이 모이는 나만의 방식과 연도별 재물·손재 시기" if is_modern else f"재성 {grp_cnts.get('재성', 0)}자 · 식상 {grp_cnts.get('식상', 0)}자 기반 자산 형성 구조",
             "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
-            "content": (
-                (f"{concrete_readings['wealth']} " if concrete_readings.get("wealth") else "")
-                + (f"{ev_facts['wealth']} " if ev_facts.get("wealth") else "")
-                + (f"{ilgan_prof['wealth']} " if is_modern else "")
-                + (
-                    _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
-                    if is_modern else
-                    _clean_modern(" ".join(c["core_meaning"] for c in wealth[:2]))
-                )
-            ) + (
-                (" 결정적인 순간에 예상치 못한 재정적 도움이나 실속 있는 수익 흐름이 열리는 복이 뒷받침되어 있습니다." if is_modern else " 원국에 암록·금여·천주귀인 등 재복 길신이 있어 위기 시 숨은 조력이나 실속형 현금흐름을 만들기 유리합니다.")
-                if any(k in "".join(gilsin_labels) for k in ("암록", "금여", "천주")) else ""
+            "content": " ".join(
+                x for x in [
+                    concrete_readings.get("wealth", ""),
+                    ilgan_prof["wealth"] if is_modern else "",
+                    (
+                        _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
+                        if is_modern else
+                        _clean_modern(" ".join(c["core_meaning"] for c in wealth[:2]))
+                    ),
+                    (
+                        "결정적인 순간에 예상치 못한 재정적 도움이나 실속 있는 수익 흐름이 열리는 복이 뒷받침되어 있습니다." if is_modern else "원국에 암록·금여·천주귀인 등 재복 길신이 있어 위기 시 숨은 조력이나 실속형 현금흐름을 만들기 유리합니다."
+                    ) if any(k in "".join(gilsin_labels) for k in ("암록", "금여", "천주")) else "",
+                    domain_events["wealth"]["good_text"],
+                    domain_events["wealth"]["bad_text"],
+                ] if x
             ),
             "highlights": (
                 [
-                    f"수입 구조: {_clean_modern(wealth[0]['strengths'][0])}" if (wealth and wealth[0].get("strengths")) else "꾸준한 실력과 신용을 쌓을수록 수입이 안정되는 구조입니다.",
-                    f"관리 주의: {_clean_modern(wealth[0]['cautions'][0])}" if (wealth and wealth[0].get("cautions")) else "충동 지출이나 보증·공동 투자에는 명확한 기준이 필요합니다.",
-                    f"자산 포인트: {_clean_modern(wealth[1]['modern_advice'])}" if len(wealth) > 1 else "현금흐름과 비상자금을 먼저 확보한 뒤 투자 비중을 늘리는 편이 안전합니다.",
+                    f"재물 상승기: {', '.join(x['label'] for x in domain_events['wealth']['good_years'])} — 목돈·수익·자산 확대 기회",
+                    f"손재 주의기: {', '.join(x['label'] for x in domain_events['wealth']['bad_years'])} — 보증·동업·무리한 투자 경계",
+                    f"자산 포인트: {_clean_modern(wealth[0]['modern_advice'])}" if wealth else "현금흐름과 비상자금을 먼저 확보한 뒤 투자 비중을 늘리는 편이 안전합니다.",
                 ]
                 if is_modern else
                 [f"[{c['target_key']}] {c['modern_advice']}" for c in wealth[:3]]
@@ -4236,26 +4474,29 @@ def _build_local_fallback_interpretation(
             "group": "career",
             "number": "⑦",
             "title": "직업 적성과 사회적 성공 공식",
-            "headline": "실력이 가장 빛나는 분야와 커리어 성장 전략" if is_modern else f"{gk.get('gyeok_name') or (dom_ss[0] if dom_ss else '일간')} 중심 커리어 확장 전략",
+            "headline": "실력이 빛나는 분야와 승진·이직·고비 시기" if is_modern else f"{gk.get('gyeok_name') or (dom_ss[0] if dom_ss else '일간')} 중심 커리어 확장 전략",
             "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
-            "content": (
-                (f"{concrete_readings['career']} " if concrete_readings.get("career") else "")
-                + (f"{ev_facts['career']} " if ev_facts.get("career") else "")
-                + (f"{ilgan_prof['career']} " if is_modern else "")
-                + (
-                    _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
-                    if is_modern else
-                    _clean_modern(" ".join(c["core_meaning"] for c in career[:2]))
-                )
-            ) + (
-                (" 배움과 기획·자격 취득에 유리한 재능이 뒷받침되어 전문직·기획·교육·컨설팅 분야에서 두각을 나타내기 좋습니다." if is_modern else f" 학문·자격 길신({', '.join(g for g in gilsin_labels if any(k in g for k in ('문창', '학당', '문곡', '태극')))})이 뒷받침되어 전문 자격·기획·교육·연구 분야에서 강점을 발휘하기 좋습니다.")
-                if any(k in "".join(gilsin_labels) for k in ("문창", "학당", "문곡", "태극")) else ""
+            "content": " ".join(
+                x for x in [
+                    concrete_readings.get("career", ""),
+                    ilgan_prof["career"] if is_modern else "",
+                    (
+                        _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
+                        if is_modern else
+                        _clean_modern(" ".join(c["core_meaning"] for c in career[:2]))
+                    ),
+                    (
+                        "배움과 기획·자격 취득에 유리한 재능이 뒷받침되어 전문직·기획·교육·컨설팅 분야에서 두각을 나타내기 좋습니다." if is_modern else f"학문·자격 길신({', '.join(g for g in gilsin_labels if any(k in g for k in ('문창', '학당', '문곡', '태극')))})이 뒷받침되어 전문 자격·기획·교육·연구 분야에서 강점을 발휘하기 좋습니다."
+                    ) if any(k in "".join(gilsin_labels) for k in ("문창", "학당", "문곡", "태극")) else "",
+                    domain_events["career"]["good_text"],
+                    domain_events["career"]["bad_text"],
+                ] if x
             ),
             "highlights": (
                 [
-                    f"핵심 강점: {_clean_modern(career[0]['strengths'][0])}" if (career and career[0].get("strengths")) else "전문성을 깊게 파고들수록 인정받는 커리어 구조입니다.",
-                    f"주의할 점: {_clean_modern(career[0]['cautions'][0])}" if (career and career[0].get("cautions")) else "역할과 성과 기준을 분명히 해두면 불필요한 소모를 줄일 수 있습니다.",
-                    f"성장 전략: {_clean_modern(career[1]['modern_advice'])}" if len(career) > 1 else "대표 포트폴리오나 자격 1가지를 중심축으로 삼아 확장해 보세요.",
+                    f"승진·도약기: {', '.join(x['label'] for x in domain_events['career']['good_years'])} — 승진·합격·이직·창업 호기",
+                    f"직장·구설 주의기: {', '.join(x['label'] for x in domain_events['career']['bad_years'])} — 마찰·관재·충동 퇴사 주의",
+                    f"성장 전략: {_clean_modern(career[0]['modern_advice'])}" if career else "대표 포트폴리오나 자격 1가지를 중심축으로 삼아 확장해 보세요.",
                 ]
                 if is_modern else
                 [f"[{c['target_key']}] {c['modern_advice']}" for c in career[:3]]
@@ -4267,11 +4508,10 @@ def _build_local_fallback_interpretation(
             "group": "relation",
             "number": "⑧",
             "title": "연애 스타일과 배우자·결혼운",
-            "headline": "사랑을 표현하는 방식과 오래가는 파트너십의 비결" if is_modern else f"일지({day_ji}) 배우자궁 · {gender}성 핵심 육친 분석",
+            "headline": "사랑의 방식과 결혼운·이별수 구체 시기" if is_modern else f"일지({day_ji}) 배우자궁 · {gender}성 핵심 육친 분석",
             "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
             "content": " ".join(
                 x for x in [
-                    ev_facts.get("love", ""),
                     concrete_readings.get("love", ""),
                     ilgan_prof["love"] if is_modern else "",
                     (
@@ -4279,13 +4519,14 @@ def _build_local_fallback_interpretation(
                         if is_modern else
                         _clean_modern(" ".join(c["core_meaning"] for c in love[:2]))
                     ),
-                    (_clean_modern(card_ilju["modern_advice"]) if is_modern else f"[{day_gj} 일주 궁합 포인트] {card_ilju['modern_advice']}") if card_ilju else "",
+                    domain_events["love"]["good_text"],
+                    domain_events["love"]["bad_text"],
                 ] if x
             ),
             "highlights": (
                 [
-                    f"관계 강점: {_clean_modern(love[0]['strengths'][0])}" if (love and love[0].get("strengths")) else "서로의 리듬을 존중하는 솔직한 대화가 핵심입니다.",
-                    "관계 안정도: " + ("서로 마음이 잘 통하는 바탕이 강해 신뢰를 쌓기 좋습니다." if has_hap and not has_chung else "감정이 격해질 때 한 박자 쉬어가는 대화 규칙이 도움이 됩니다."),
+                    f"결혼·인연 상승기: {', '.join(x['label'] for x in domain_events['love']['good_years'])} — 좋은 인연·결혼·가정 경사",
+                    f"이별·갈등 주의기: {', '.join(x['label'] for x in domain_events['love']['bad_years'])} — 오해·권태·관계 흔들림 대비",
                     f"유지 포인트: {_clean_modern(card_ilju['cautions'][0])}" if (card_ilju and card_ilju.get("cautions")) else "사소한 오해는 미루지 말고 바로 풀어내는 것이 좋습니다.",
                 ]
                 if is_modern else
@@ -4302,7 +4543,7 @@ def _build_local_fallback_interpretation(
             "group": "relation",
             "number": "⑨",
             "title": "대인관계·귀인운과 갈등 포인트",
-            "headline": "나를 돕는 귀인 유형과 인간관계 조율법" if is_modern else f"귀인 {len(gilsin_labels)}종 · 일지({day_ji})/월지({mon_ji}) 지지 상호작용",
+            "headline": "나를 돕는 귀인 시기와 구설·갈등 주의 시기" if is_modern else f"귀인 {len(gilsin_labels)}종 · 일지({day_ji})/월지({mon_ji}) 지지 상호작용",
             "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
             "content": " ".join(
                 x for x in [
@@ -4313,17 +4554,14 @@ def _build_local_fallback_interpretation(
                         if is_modern else
                         (_clean_modern(rel[0]["core_meaning"]) if rel else "")
                     ),
-                    (
-                        ("주변과 마음이 잘 맞아 협업 시너지가 살아나는 구조이므로, 역할과 책임만 미리 분명히 나누어 두면 오랜 파트너십으로 발전하기 좋습니다." if has_hap else "각자의 개성과 주관이 뚜렷하게 부딪히기 쉬운 구조이므로, 가까운 사이일수록 감정보다 사실과 약속을 기준으로 조율하는 편이 안전합니다.")
-                        if is_modern else
-                        (f"[17권 해람 지지 상호작용] {cards_haeram[0]['core_meaning']}" if cards_haeram else "")
-                    ),
+                    domain_events["relationships"]["good_text"],
+                    domain_events["relationships"]["bad_text"],
                 ] if x
             ),
             "highlights": (
                 [
-                    f"주변 귀인 복: {', '.join(gilsin_plain_list[:2]) or '스스로 신뢰를 쌓아 인맥을 넓히는 스타일'}",
-                    f"협업 강점: {'신뢰와 의리를 바탕으로 오래가는 인연을 만드는 힘' if has_hap else '분명한 기준과 역할 분담으로 실속 있는 협업을 이끄는 힘'}",
+                    f"귀인·협업 호기: {', '.join(x['label'] for x in domain_events['relationships']['good_years'])} — 멘토·동업자·후원자 인연",
+                    f"구설·마찰 주의기: {', '.join(x['label'] for x in domain_events['relationships']['bad_years'])} — 금전거래·말실수·단절 주의",
                     "갈등 예방: 중요한 약속이나 금전·업무 분담은 구두보다 짧은 메모로 확인해 오해를 줄이세요.",
                 ]
                 if is_modern else
@@ -4374,13 +4612,13 @@ def _build_local_fallback_interpretation(
             "group": "health",
             "number": "⑫",
             "title": "건강 체질과 컨디션 관리",
-            "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완 · 맞춤 식단과 회복 루틴" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
+            "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완과 연도별 건강 고비 대비" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
             "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
-            "content": " ".join(x for x in [concrete_readings.get("health", ""), ev_facts.get("health", ""), *health_parts] if x),
+            "content": " ".join(x for x in [concrete_readings.get("health", ""), *health_parts, domain_events["health"]["bad_text"]] if x),
             "highlights": [
+                f"건강·안전 고비 시기: {', '.join(x['label'] for x in domain_events['health']['bad_years'])} — 정기 검진·과로 방지 필수",
                 f"체질 균형: 부족한 {oh_kor_word[weakest_oh]} 기운을 채우고 강한 {oh_kor_word[strongest_oh]} 기운의 과열을 식혀주는 것이 핵심" if is_modern else f"오행 분포: 목{oh_cnt['목']} · 화{oh_cnt['화']} · 토{oh_cnt['토']} · 금{oh_cnt['금']} · 수{oh_cnt['수']}",
                 f"추천 맞춤 식단: {l_diet}",
-                f"올해 컨디션 주의: {_clean_modern((const.get('luck_health_notes') or ['계절 변화에 맞춘 수면·체온 관리 권장'])[0])}",
             ],
             "action_tip": "오늘 밤 취침 시간을 30분 앞당기고, 따뜻한 물 한 잔과 가벼운 스트레칭으로 하루의 피로를 부드럽게 풀어 보세요.",
         },
@@ -4389,25 +4627,27 @@ def _build_local_fallback_interpretation(
             "group": "health",
             "number": "⑬",
             "title": "맞춤형 개운 액션 플랜",
-            "headline": "일상에서 바로 실천해 운의 흐름을 높이는 3가지" if is_modern else f"부족 오행({weakest_oh}) 보완 + 18권 지식 DB 핵심 실행 3선",
+            "headline": "길운을 키우고 흉운을 미리 피하는 실전 개운 로드맵" if is_modern else f"부족 오행({weakest_oh}) 보완 + 18권 지식 DB 핵심 실행 3선",
             "basis": [f"{weakest_oh} 보완", *(c["target_key"] for c in advice[:2])],
             "content": (
-                f"타고난 균형을 살리려면 부족한 {oh_kor_word[weakest_oh]} 기운은 일상에 자주 들이고, 지나치게 강한 {oh_kor_word[strongest_oh]} 기운은 한 템포 식혀주는 습관이 가장 효과적입니다. "
-                f"거창한 변화보다 매일 반복하는 공간·색상·수면 리듬 세 가지만 바꿔도 컨디션과 판단력이 눈에 띄게 안정됩니다. "
-                f"아래 세 가지 영역 중 오늘 바로 실행할 수 있는 한 가지부터 가볍게 시작해 보세요."
+                f"타고난 사주의 길흉화복을 내 편으로 바꾸려면 부족한 {oh_kor_word[weakest_oh]} 기운은 일상에 자주 들이고, 지나치게 강한 {oh_kor_word[strongest_oh]} 기운은 한 템포 식혀주는 환경 개운부터 시작해야 합니다. "
+                f"생활 공간과 패션에는 {l_color} 계열 포인트를 가까이 두고, {l_space} 습관을 꾸준히 이어가면 흔들리던 판단력과 체력이 눈에 띄게 안정됩니다. "
+                f"시기별 선제 방어 전략으로는 {domain_events['advice']['bad_pair_phrase']}을 앞두고 무리한 보증·투자·과로를 미리 차단하고 현금과 건강검진을 먼저 챙겨 두세요. "
+                f"반대로 {domain_events['advice']['good_pair_phrase']}에는 망설이지 말고 자격·계약·사업·인연의 승부수를 과감히 던져 복을 두 배로 키워 보세요. "
+                "매일 같은 시간 20분 산책과 주 1회 지출·일정 점검만 습관화해도 다가올 흉운의 충격은 절반 이하로 줄어들고 길운의 성과는 크게 살아납니다."
                 if is_modern else
                 _clean_modern(" ".join(c["modern_advice"] for c in advice[:3]))
             ),
             "highlights": (
                 [
-                    f"환경·컬러 보완: {l_color} 소품과 {l_space} 활용으로 부족한 기운 채우기",
-                    "일상 리듬 습관: 매일 같은 시간대 20분 걷기와 충분한 수분 섭취 유지하기",
-                    f"피해야 할 패턴: {_clean_modern(all_cautions[0]) if all_cautions else '과로와 조급한 즉흥 결정 줄이기'}",
+                    f"1단계 환경 개운: {l_color} 소품과 {l_space} 루틴으로 부족한 {oh_kor_word[weakest_oh]} 기운 채우기",
+                    f"2단계 흉운 방어: {domain_events['advice']['next_bad']}·{domain_events['advice']['next_health_bad']} 전후 보증·과로 차단 및 비상자금·건강검진 선점",
+                    f"3단계 길운 극대화: {domain_events['advice']['next_good']}·{domain_events['advice']['next_love_good']}에 계약·이직·자산·인연 핵심 승부수 배치",
                 ]
                 if is_modern else
                 [f"[{c['target_key']}] {c['modern_advice']}" for c in advice[:3]]
             ),
-            "action_tip": f"오늘 바로 책상이나 자주 쓰는 물건에 {l_color} 포인트를 더하고, {l_space}에서 15분만 생각을 정리해 보세요.",
+            "action_tip": f"오늘 바로 책상이나 자주 쓰는 물건에 {l_color} 포인트를 더하고, {domain_events['advice']['next_good']}에 이룰 핵심 목표 1가지를 메모장에 적어 보세요.",
         },
     ]
 
@@ -5365,24 +5605,32 @@ def _postprocess_sections(
                     seen_texts.append(fb)
                     dedup_sents.append(fb)
 
-            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평(summary)은 통합 서술이므로 최대 14문장 허용
+            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평·6대 핵심 분야는 유료급 다문단 심층 서술 허용
+            deep_domain_ids = {"wealth", "career", "love", "relationships", "advice"}
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
-                dedup_sents = dedup_sents[:5]
+                dedup_sents = dedup_sents[:8]
                 dedup_sents.append(HEALTH_DISCLAIMER_LINE)
             elif sec_id == "summary":
                 dedup_sents = dedup_sents[:14]
-            else:
-                dedup_sents = dedup_sents[:6]
-                # 4번: 겁주는 문장으로 끝나면 대처법 부착 (최대 6문장 유지)
+            elif sec_id in deep_domain_ids:
+                dedup_sents = dedup_sents[:15]
                 if dedup_sents:
                     last = dedup_sents[-1]
                     if any(k in last for k in _NEGATIVE_END_KEYWORDS) and not any(c in last for c in _COPING_CUES):
-                        if len(dedup_sents) >= 6:
-                            dedup_sents = dedup_sents[:5]
+                        if len(dedup_sents) >= 15:
+                            dedup_sents = dedup_sents[:14]
                         dedup_sents = _ensure_coping_ending(dedup_sents)
-        if sec_id == "summary" and len(dedup_sents) >= 6:
-            # 총평은 3~4문장씩 자연스럽게 문단을 나눠 가독성 확보
+            else:
+                dedup_sents = dedup_sents[:7]
+                if dedup_sents:
+                    last = dedup_sents[-1]
+                    if any(k in last for k in _NEGATIVE_END_KEYWORDS) and not any(c in last for c in _COPING_CUES):
+                        if len(dedup_sents) >= 7:
+                            dedup_sents = dedup_sents[:6]
+                        dedup_sents = _ensure_coping_ending(dedup_sents)
+        if sec_id in ("summary", "wealth", "career", "love", "relationships", "health", "advice") and len(dedup_sents) >= 5:
+            # 총평 및 6대 심층 분야는 3문장씩 자연스럽게 문단을 나눠 유료 감정서 가독성 확보
             grouped_p = [
                 " ".join(dedup_sents[i : i + 3])
                 for i in range(0, len(dedup_sents), 3)
