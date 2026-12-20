@@ -814,7 +814,7 @@
         <div class="section-head"><span>${escapeHtml(sec.number || "")}</span><span>${escapeHtml(sec.title)}</span>${curStageBadge}</div>
         ${sec.headline ? `<div class="section-headline">${escapeHtml(sec.headline)}</div>` : ""}
         ${showBasis.length ? `<div class="badge-list">${showBasis.map((b) => `<span class="badge badge-citation">${escapeHtml(b)}</span>`).join("")}</div>` : ""}
-        <p class="section-content">${escapeHtml(sec.content || "")}</p>
+        ${String(sec.content || "").split(/\n\n+/).filter(Boolean).map((para) => `<p class="section-content">${escapeHtml(para)}</p>`).join("")}
         ${sec.highlights && sec.highlights.length ? `<ul class="section-highlights">${sec.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
         ${sec.action_tip ? `<div class="action-tip-box"><strong>${sec.is_past_stage ? "이 시기의 패턴:" : "실천 팁:"}</strong> ${escapeHtml(sec.action_tip)}</div>` : ""}
         ${healthDisclaimer}
@@ -835,7 +835,6 @@
     $("personaHero").classList.add("hidden");
     if ($("resolutionForecastCard")) $("resolutionForecastCard").classList.add("hidden");
     if ($("lifeEventsCard")) $("lifeEventsCard").classList.add("hidden");
-    if ($("basicReadingCard")) $("basicReadingCard").classList.add("hidden");
     $("powerModes").classList.add("hidden");
     $("scoreGrid").classList.add("hidden");
     $("luckyGrid").classList.add("hidden");
@@ -976,79 +975,6 @@
                 <div class="life-ev-detail">${escapeHtml(c.detail)}</div>
               </div>
             `).join("")}
-          </div>
-        `;
-      }
-
-      // 풀어서 보는 정통 기본 사주 (6단계: 일간·일주·부족오행/신상·격국·대운수·재물위치)
-      const br = data.basic_reading;
-      const brEl = $("basicReadingCard");
-      if (br && brEl) {
-        const s1 = br.step1_ilgan || {};
-        const s2 = br.step2_ilju || {};
-        const s3 = br.step3_lacking || {};
-        const s4 = br.step4_gyeokguk || {};
-        const s5 = br.step5_daeun || {};
-        const s6 = br.step6_wealth_where || {};
-
-        const lackHtml = s3.is_complete
-          ? `<div class="basic-step-text">${escapeHtml(s3.complete_note || "")}</div>`
-          : `
-            <div class="basic-step-text">당신에게 부족한 오행은 <strong>[ ${(s3.lacking_labels || []).map(escapeHtml).join(" , ")} ]</strong>입니다. 부족한 오행은 선천적으로 관련된 신체 부위와 삶의 영역에서 빈틈으로 나타나기 쉽습니다.</div>
-            ${(s3.items || []).map((it) => `
-              <div class="basic-lack-box">
-                <div class="basic-lack-head">${escapeHtml(it.oh_label)} 부족 → ${escapeHtml(it.group_name)} 영향</div>
-                <div class="basic-step-text" style="margin-bottom:4px;"><strong>관련 신체·건강 주의:</strong> ${escapeHtml(it.body)} (${escapeHtml(it.issue)})</div>
-                <ul class="basic-step-ul">
-                  ${(it.roles || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
-                </ul>
-                <div class="basic-step-text" style="margin-top:6px; margin-bottom:0;">${escapeHtml(it.impact)}</div>
-              </div>
-            `).join("")}
-          `;
-
-        brEl.classList.remove("hidden");
-        brEl.innerHTML = `
-          <div class="basic-reading-head">
-            <h3 class="basic-reading-title">📖 풀어서 보는 정통 기본 사주 (핵심 6단계)</h3>
-            <span class="badge">일간 · 일주 · 부족 오행 · 격국 · 대운수 · 재물 위치</span>
-          </div>
-          <div class="basic-step-list">
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s1.title || "① 일간으로 본 당신의 운명")}</div>
-              <div class="basic-step-text">${escapeHtml(s1.symbol || "")}</div>
-              <div class="basic-step-text">${escapeHtml(s1.personality || "")}</div>
-              <div class="basic-step-meta">
-                <div><strong>상징 신체부위:</strong> ${escapeHtml(s1.body || "-")}</div>
-                <div><strong>주의해야 할 질환·컨디션:</strong> ${escapeHtml(s1.disease || "-")}</div>
-              </div>
-            </div>
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s2.title || "② 일주로 본 당신의 운명")}</div>
-              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s2.summary || "")}</div>
-            </div>
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s3.title || "③ 내 사주에 부족한 오행과 신상 영향")}</div>
-              ${lackHtml}
-            </div>
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s4.title || "④ 내 사주는 어떤 격일까?")}</div>
-              <div class="basic-step-text">${escapeHtml(s4.intro || "")}</div>
-              <ul class="basic-step-ul">
-                ${(s4.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}
-              </ul>
-            </div>
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s5.title || "⑤ 나의 대운과 대운수")}</div>
-              <div class="basic-step-text"><strong>대운 변화 나이:</strong> ${escapeHtml(s5.age_sequence || "-")}</div>
-              <div class="basic-step-text" style="color:#b91c1c; font-weight:700;">${escapeHtml(s5.current_daeun_text || "")}</div>
-              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s5.metaphor || "")}</div>
-            </div>
-            <div class="basic-step">
-              <div class="basic-step-title">${escapeHtml(s6.title || "⑥ 내 돈, 재물은 어디에 있나?")}</div>
-              <div class="basic-step-text" style="font-weight:700; color:#0f172a;">${escapeHtml(s6.status || "")}</div>
-              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s6.explain || "")}</div>
-            </div>
           </div>
         `;
       }

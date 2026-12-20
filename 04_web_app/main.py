@@ -4089,6 +4089,52 @@ def _build_local_fallback_interpretation(
         kept = [s.strip() for s in re.split(r"(?<=[.!?])\s+", str(text or "")) if s.strip() and not any(k in s for k in diet_kws)]
         return " ".join(kept)
 
+    # 사주 총평 통합 서술 (별도 1~6 번호 박스 없이, 일간·일주·부족오행·격국·대운수·재물위치·핵심사건을 하나의 자연스러운 글로 통합)
+    br_s1 = basic_reading.get("step1_ilgan") or {}
+    br_s2 = basic_reading.get("step2_ilju") or {}
+    br_s3 = basic_reading.get("step3_lacking") or {}
+    br_s4 = basic_reading.get("step4_gyeokguk") or {}
+    br_s5 = basic_reading.get("step5_daeun") or {}
+    br_s6 = basic_reading.get("step6_wealth_where") or {}
+
+    summary_paras: list[str] = []
+    # 문단 1: 일간·일주 본질과 선천 체질
+    p1_parts = [
+        f"{name_subj} {br_s1.get('symbol', '')}".strip(),
+        ilgan_prof["core"],
+        f"선천적으로 {br_s1.get('body', '체력 바탕')} 쪽에 기운이 연결되어 있어 피로가 쌓일 때 이 부위를 먼저 살피는 것이 좋습니다." if br_s1.get("body") else "",
+    ]
+    summary_paras.append(" ".join(x for x in p1_parts if x))
+
+    # 문단 2: 부족한 오행과 신상 영향 (또는 오행구족)
+    if br_s3.get("is_complete"):
+        summary_paras.append(br_s3.get("complete_note", ""))
+    else:
+        lack_lbls = ", ".join(br_s3.get("lacking_labels") or [])
+        lack_items = br_s3.get("items") or []
+        p2_parts = [f"타고난 여덟 글자 가운데 {lack_lbls} 기운이 비어 있는 구조입니다."]
+        for it in lack_items[:2]:
+            p2_parts.append(it.get("impact", ""))
+        summary_paras.append(" ".join(x for x in p2_parts if x))
+
+    # 문단 3: 격국 고유의 현실적 특징 (번호 없이 자연스럽게 3가지 핵심만 연결)
+    gk_bullets = br_s4.get("bullets") or []
+    p3_parts = [
+        f"삶의 큰 틀을 보면 {br_s4.get('gyeok_name', '타고난 구조')}의 색깔이 뚜렷하게 나타납니다.",
+        *gk_bullets[:3],
+    ]
+    summary_paras.append(" ".join(x for x in p3_parts if x))
+
+    # 문단 4: 대운수·현재 대운 + 사주 속 재물 위치 + 최근/향후 핵심 사건
+    p4_parts = [
+        f"대운 흐름은 {br_s5.get('age_sequence', '')} 순으로 바뀌며, {br_s5.get('current_daeun_text', '')}".strip(),
+        br_s6.get("status", ""),
+        br_s6.get("explain", ""),
+        ev_facts.get("summary", ""),
+    ]
+    summary_paras.append(" ".join(x for x in p4_parts if x))
+    unified_summary_modern = "\n\n".join(p for p in summary_paras if p.strip())
+
     sections = [
         {
             "id": "summary",
@@ -4102,15 +4148,7 @@ def _build_local_fallback_interpretation(
             ),
             "basis": [x for x in [f"원국 {pillars_str}", tg.get("label", "")[:28], gk.get("gyeok_name", ""), f"주도십성 {','.join(dom_ss[:2])}" if dom_ss else ""] if x][:4],
             "content": (
-                (
-                    f"{name_subj} {ilgan_prof['core']} "
-                    f"타고난 다섯 기운 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족해, "
-                    f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 뚜렷하게 드러납니다. "
-                    + (f"{concrete_readings['summary']} " if concrete_readings.get("summary") else "")
-                    + (f"{ev_facts['summary']} " if ev_facts.get("summary") else "")
-                    + (f"타고난 복으로는 {_josa(gilsin_plain_list[0], '이/가')} 뒷받침되어 결정적인 순간에 길을 열어 주며, " if gilsin_plain_list else "")
-                    + f"부족한 {oh_kor_word[weakest_oh]} 기운을 일상과 환경에서 꾸준히 채워줄 때 인생의 균형과 성과가 가장 크게 살아납니다."
-                ).strip()
+                unified_summary_modern
                 if is_modern else
                 (
                     f"{name_poss} 원국은 {pillars_str}이며 오행 분포는 목({oh_cnt['목']})·화({oh_cnt['화']})·토({oh_cnt['토']})·금({oh_cnt['금']})·수({oh_cnt['수']})입니다. "
@@ -5327,11 +5365,13 @@ def _postprocess_sections(
                     seen_texts.append(fb)
                     dedup_sents.append(fb)
 
-            # 5번: 건강 섹션 마지막 고지 문장 확보 (충분한 분량 최대 5문장 + 고지 1문장)
+            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평(summary)은 통합 서술이므로 최대 14문장 허용
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
                 dedup_sents = dedup_sents[:5]
                 dedup_sents.append(HEALTH_DISCLAIMER_LINE)
+            elif sec_id == "summary":
+                dedup_sents = dedup_sents[:14]
             else:
                 dedup_sents = dedup_sents[:6]
                 # 4번: 겁주는 문장으로 끝나면 대처법 부착 (최대 6문장 유지)
@@ -5341,7 +5381,15 @@ def _postprocess_sections(
                         if len(dedup_sents) >= 6:
                             dedup_sents = dedup_sents[:5]
                         dedup_sents = _ensure_coping_ending(dedup_sents)
-        sec["content"] = " ".join(dedup_sents)
+        if sec_id == "summary" and len(dedup_sents) >= 6:
+            # 총평은 3~4문장씩 자연스럽게 문단을 나눠 가독성 확보
+            grouped_p = [
+                " ".join(dedup_sents[i : i + 3])
+                for i in range(0, len(dedup_sents), 3)
+            ]
+            sec["content"] = "\n\n".join(grouped_p)
+        else:
+            sec["content"] = " ".join(dedup_sents)
 
         # 7번: bullet은 본문 복사 금지 + 성별 필터 + 쉬운 말 변환 + 짧고 중복 없는 핵심만
         new_hl: list[str] = []
