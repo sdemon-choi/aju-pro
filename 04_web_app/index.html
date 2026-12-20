@@ -321,6 +321,61 @@
       .life-events-grid { grid-template-columns: 1fr; }
     }
 
+    /* 두 가지 만세력(전통 vs 컴퓨터/자연시) 자동 비교·전환 배너 */
+    .dual-manseryeok-bar {
+      background: #fffbeb; border: 1px solid #fcd34d; border-radius: 12px;
+      padding: 13px 15px; margin-bottom: 12px;
+    }
+    .dual-ms-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+    }
+    .dual-ms-title { font-size: 0.92rem; font-weight: 800; color: #92400e; }
+    .dual-ms-tabs { display: flex; gap: 6px; }
+    .dual-ms-btn {
+      border: 1px solid #d97706; background: #fff; color: #92400e;
+      border-radius: 999px; padding: 5px 12px; font-size: 0.79rem; font-weight: 700;
+      cursor: pointer; transition: all .12s ease;
+    }
+    .dual-ms-btn.active { background: #d97706; color: #fff; }
+    .dual-ms-desc { font-size: 0.82rem; color: #78350f; line-height: 1.5; margin-bottom: 8px; }
+    .dual-ms-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .dual-ms-box {
+      background: #fff; border: 1px solid #fde68a; border-radius: 9px; padding: 8px 11px; font-size: 0.82rem;
+    }
+    .dual-ms-box.is-current { border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+    .dual-ms-box-lbl { font-size: 0.74rem; font-weight: 700; color: #475569; margin-bottom: 4px; }
+    .dual-ms-pillars { display: flex; gap: 6px; flex-wrap: wrap; font-weight: 800; color: #0f172a; }
+    .dual-ms-diff { color: #dc2626; background: #fef2f2; padding: 1px 6px; border-radius: 6px; }
+    @media (max-width: 720px) { .dual-ms-compare { grid-template-columns: 1fr; } }
+
+    /* 풀어서 보는 정통 기본 사주 (6단계) */
+    .basic-reading-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; margin-bottom: 18px;
+    }
+    .basic-reading-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; margin-bottom: 14px;
+    }
+    .basic-reading-title { font-size: 1.05rem; font-weight: 800; color: #0f172a; margin: 0; }
+    .basic-step-list { display: flex; flex-direction: column; gap: 14px; }
+    .basic-step {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; padding: 14px 16px;
+    }
+    .basic-step-title { font-size: 0.94rem; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .basic-step-text { font-size: 0.87rem; line-height: 1.66; color: #1e293b; margin-bottom: 6px; }
+    .basic-step-meta {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 12px;
+      font-size: 0.83rem; color: #334155; line-height: 1.55; margin-top: 6px;
+    }
+    .basic-step-ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.85rem; line-height: 1.62; color: #1e293b; }
+    .basic-step-ul li { margin-bottom: 4px; }
+    .basic-lack-box {
+      background: #fff; border: 1px solid #fed7aa; border-radius: 9px; padding: 11px 13px; margin-top: 8px;
+    }
+    .basic-lack-head { font-size: 0.86rem; font-weight: 800; color: #9a3412; margin-bottom: 5px; }
+
     /* 용어 해설 팝업 모달 */
     .term-modal-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
@@ -1178,6 +1233,7 @@
           <span class="badge">용어를 클릭하면 쉬운 설명이 열립니다</span>
         </div>
         <span id="elapsedBadge" class="hidden"></span>
+        <div id="dualManseryeokBar" class="dual-manseryeok-bar hidden"></div>
         <div class="pillars-table-wrap">
           <table class="pillars-table">
             <thead>
@@ -1269,6 +1325,7 @@
         <div id="personaHero" class="hidden"></div>
         <div id="resolutionForecastCard" class="resolution-card hidden"></div>
         <div id="lifeEventsCard" class="life-events-wrap hidden"></div>
+        <div id="basicReadingCard" class="basic-reading-card hidden"></div>
         <div id="powerModes" class="power-grid hidden"></div>
         <div id="scoreGrid" class="score-grid hidden"></div>
         <div id="luckyGrid" class="lucky-grid hidden"></div>
@@ -1711,6 +1768,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220e"></script>
+  <script src="/app.js?v=20261220f"></script>
 </body>
 </html>

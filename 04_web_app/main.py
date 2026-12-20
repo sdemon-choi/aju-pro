@@ -104,6 +104,9 @@ class SajuRequest(BaseModel):
     apply_dst: bool = Field(default=True, description="서머타임 자동 보정(-1시간) 적용 여부")
     birth_city: str = Field(default="", max_length=30, description="출생 지역(시/군, 진태양시 경도 보정)")
     apply_eot: bool = Field(default=False, description="균시차(Equation of Time) 정밀 보정 적용 여부")
+    calendar_mode: Literal["computer", "traditional"] = Field(
+        default="computer", description="만세력 기준: computer(자연시/진태양시 보정) vs traditional(전통 정시 경계)"
+    )
 
 
 class InterpretRequest(BaseModel):
@@ -2226,6 +2229,392 @@ def _find_current_daeun_and_saeun(saju_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_ILGAN_BODY_MAP: dict[str, dict[str, str]] = {
+    "甲": {"title": "갑목(甲木 · 곧게 뻗는 큰 나무)", "symbol": "땅을 뚫고 하늘로 곧게 뻗어 오르는 큰 나무의 기운입니다. 시작하는 힘과 자존심, 독립심, 개척정신이 강합니다.", "body": "머리, 두뇌, 간(肝), 담(膽), 신경계, 모발", "disease": "두통, 간 피로, 신경성 스트레스, 근육 경직"},
+    "乙": {"title": "을목(乙木 · 유연한 화초·덩굴)", "symbol": "바람에 흔들려도 꺾이지 않고 어디서든 뿌리를 내리는 화초와 덩굴의 기운입니다. 유연한 적응력과 끈기, 섬세한 감각이 돋보입니다.", "body": "간, 목, 어깨, 손발가락, 말초신경", "disease": "어깨 결림, 신경 피로, 간 기능 저하, 알레르기"},
+    "丙": {"title": "병화(丙火 · 세상을 비추는 태양)", "symbol": "모든 것을 환하게 비추는 태양의 기운입니다. 열정과 공정함, 시원한 표현력이 크고 뒤끝 없이 주변을 밝힙니다.", "body": "심장, 소장, 눈, 어깨, 혈액순환", "disease": "심혈관 피로, 혈압 상승, 시력 저하, 불면"},
+    "丁": {"title": "정화(丁火 · 어둠을 밝히는 촛불과 용광로)", "symbol": "강해지면 쇠를 녹이는 용광로 같고, 약해지면 밤하늘의 별과 촛불 같은 불의 기운입니다. 인자함과 잔정이 많지만 변화를 맞으면 불같이 일어나는 잠자는 사자의 기상이 있습니다.", "body": "피, 눈(시력), 심장, 혀, 정신·신경", "disease": "심장 부담, 고혈압, 시력 저하, 신경성 피로"},
+    "戊": {"title": "무토(戊土 · 듬직한 큰 산)", "symbol": "흔들리지 않고 중심을 잡는 큰 산과 대지의 기운입니다. 포용력과 신용이 깊고 한 번 결심하면 끝까지 버텨냅니다.", "body": "위장, 비장, 복부, 피부, 근육", "disease": "소화불량, 위염, 복부 팽만, 체중·대사 변동"},
+    "己": {"title": "기토(己土 · 만물을 기르는 비옥한 밭)", "symbol": "씨앗을 품어 키워내는 비옥한 대지의 기운입니다. 실속 있고 꼼꼼하며 사람과 일을 차분히 길러내는 현실 감각이 뛰어납니다.", "body": "비장, 위장, 소화기, 피부, 복부", "disease": "위장 장애, 식체, 피부 트러블, 만성 피로"},
+    "庚": {"title": "경금(庚金 · 단단한 원석과 강철)", "symbol": "단단하게 제련된 강철과 바위의 기운입니다. 옳고 그름이 분명하고 의리와 결단력, 위기 돌파력이 뛰어납니다.", "body": "대장, 폐, 뼈, 치아, 관절, 호흡기", "disease": "호흡기·기관지 약화, 대장 민감, 관절·골절 주의"},
+    "辛": {"title": "신금(辛金 · 정교하게 세공된 보석)", "symbol": "날카롭고 맑게 빛나는 보석과 칼날의 기운입니다. 섬세한 안목과 자존심, 깔끔한 완성도를 중시합니다.", "body": "폐, 기관지, 피부, 호흡기, 치아", "disease": "호흡기 알레르기, 피부 건조·예민, 신경 과민"},
+    "壬": {"title": "임수(壬水 · 넓게 흐르는 큰 바다)", "symbol": "모든 강물을 받아들이는 큰 바다와 강물의 기운입니다. 스케일이 크고 지혜로우며 변화에 유연하게 대처합니다.", "body": "방광, 신장, 혈액, 순환기, 하체", "disease": "신장·방광 피로, 부종, 하체 냉증, 혈액순환 저하"},
+    "癸": {"title": "계수(癸水 · 대지에 스며드는 단비)", "symbol": "조용히 스며들어 생명을 깨우는 단비와 샘물의 기운입니다. 맑은 직관력과 섬세한 공감 능력, 깊은 지혜를 지녔습니다.", "body": "신장, 비뇨기, 생식기, 귀(청각), 체액", "disease": "신장 피로, 수족냉증, 이명·청각 피로, 수면 장애"},
+}
+
+_OH_LACK_DETAIL: dict[str, dict[str, str]] = {
+    "목": {"label": "목(木)", "body": "간, 담낭, 눈, 근육, 신경, 사지", "issue": "피로 누적, 눈 침침함, 근육 뭉침, 스트레스성 긴장"},
+    "화": {"label": "화(火)", "body": "심장, 소장, 혈압, 시력, 혈액순환", "issue": "혈액순환 저하, 가슴 답답함, 수면 불규칙, 기력 저하"},
+    "토": {"label": "토(土)", "body": "위장, 비장, 소화기, 피부, 복부", "issue": "소화불량, 위염, 식습관 불균형, 피부 민감"},
+    "금": {"label": "금(金)", "body": "폐, 대장, 기관지, 피부, 치아", "issue": "기관지·호흡기 약화, 장 트러블, 피부 건조·알레르기"},
+    "수": {"label": "수(水)", "body": "신장, 방광, 비뇨기, 귀(청각), 하체", "issue": "신장·방광 피로, 하체 냉증, 부종, 귀·청각 피로"},
+}
+
+_GROUP_LACK_EXPLAIN: dict[str, dict[str, Any]] = {
+    "관성": {
+        "name": "관성(官星)",
+        "roles": [
+            "남녀 공히 직업과 직장, 사회적 규율·명예를 관장하는 기운입니다.",
+            "여성에게는 남자 혹은 배우자를 의미하기도 합니다.",
+            "남성에게는 자식(자녀)을 의미하기도 합니다.",
+            "남녀 공히 시험이나 진학, 승진 문제를 의미합니다.",
+        ],
+        "impact": (
+            "사주 여덟 글자 안에 관성이 없거나 매우 약하면 틀에 박힌 직장 생활에서 답답함을 크게 느껴 이직이나 독립을 자주 고민하기 쉽고, "
+            "여성은 배우자 인연이 늦거나 까다롭게 자리 잡는 경향이 있습니다. 다만 대운이나 세운에서 관성 기운이 들어오거나 "
+            "관성을 돕는 재성 운이 오면 자연스럽게 자리가 잡히고 결혼·취업·승진의 문이 열립니다."
+        ),
+    },
+    "재성": {
+        "name": "재성(財星)",
+        "roles": [
+            "남녀 공히 재물과 현실적인 돈 관리 능력을 관장하는 기운입니다.",
+            "남녀 공히 부친(아버지)을 의미합니다.",
+            "남녀 공히 현실 생활력과 건강·체력 바탕을 의미합니다.",
+            "남성에게는 여자 혹은 배우자를 의미합니다.",
+        ],
+        "impact": (
+            "사주에 재성이 없거나 매우 약하면 부친과의 인연이 박하게 나타나기 쉽습니다. 어려서 아버지와 떨어져 살거나 함께 살더라도 정서적 거리감이 크고, "
+            "경우에 따라 아버지의 건강·사업 부침이나 이른 이별을 겪는 경우도 있습니다. 재성 자체가 없다고 부자가 될 수 없는 것은 아니지만, "
+            "재물에 대한 악착같은 추구심이 덜해 돈이 모여도 쉽게 빠져나가기 쉬우므로 대운·세운에서 재성 운이 들어올 때 철저히 자산을 묶어두는 전략이 중요합니다."
+        ),
+    },
+    "인성": {
+        "name": "인성(印星)",
+        "roles": [
+            "남녀 공히 모친(어머니)과 윗사람의 보살핌·후원을 의미합니다.",
+            "학업, 자격증, 문서·부동산 계약 운을 관장합니다.",
+            "어려울 때 마음을 쉬고 회복하는 내면의 보호막 역할을 합니다.",
+            "깊은 사색과 지식 축적, 지혜를 의미합니다.",
+        ],
+        "impact": (
+            "사주에 인성이 없거나 약하면 어머니의 세심한 돌봄이나 주변의 든든한 뒷받침에 기대기보다, 어린 나이부터 스스로 판단하고 "
+            "현장에서 부딪히며 자립해 온 경우가 많습니다. 문서·계약이나 자격 취득은 대운·세운에서 인성 기운이 들어오는 해에 맞춰 추진하면 결실이 큽니다."
+        ),
+    },
+    "식상": {
+        "name": "식상(食傷)",
+        "roles": [
+            "남녀 공히 말솜씨, 표현력, 재능과 아이디어 발산을 의미합니다.",
+            "재물을 만들어내는 생산 능력과 의식주 복을 관장합니다.",
+            "여성에게는 자식(자녀)과의 인연을 의미합니다.",
+            "새로운 일에 도전하고 판을 여는 추진력을 뜻합니다.",
+        ],
+        "impact": (
+            "사주에 식상이 없거나 약하면 속마음을 겉으로 잘 표현하지 못해 가까운 사람에게 오해를 사거나, 좋은 생각이 있어도 "
+            "실행으로 옮기기까지 시간이 오래 걸리기 쉽습니다. 대운·세운에서 식상 운이 들어오는 시기에 표현력과 수익 창출 기회가 크게 트입니다."
+        ),
+    },
+    "비겁": {
+        "name": "비겁(比劫)",
+        "roles": [
+            "남녀 공히 형제·자매·친구·동료와의 인연을 의미합니다.",
+            "스스로 버티는 독립심, 자존감, 주체적인 추진력을 뜻합니다.",
+            "경쟁 구도에서 밀리지 않고 내 몫을 지켜내는 힘입니다.",
+            "동업이나 협업 파트너와의 호흡을 관장합니다.",
+        ],
+        "impact": (
+            "사주에 비겁이 없거나 약하면 주변 환경이나 타인의 시선에 쉽게 흔들리고, 혼자 모든 부담을 떠안아 기력이 빨리 소진되기 쉽습니다. "
+            "대운·세운에서 비겁 기운이 들어올 때 자신감과 든든한 동료·협력자가 붙으며 추진력이 살아납니다."
+        ),
+    },
+}
+
+_GYEOKGUK_BASIC_BULLETS: dict[str, list[str]] = {
+    "겁재격": [
+        "일간과 같은 기운이 태어난 달에 자리해 자기중심이 강하고 주변에 쉽게 휘둘리지 않는 심지가 굳은 유형이 많습니다.",
+        "친화력이 뛰어나 주변에 사람을 모으는 재주가 있지만, 나와 다른 생각을 가진 사람에게는 강압적으로 비칠 수 있어 완급 조절이 필요합니다.",
+        "사람을 한 번 믿으면 끝까지 믿으려는 성향이 있어 배신에 취약하며, 금전 대여나 보증·문서 문제를 명확히 하지 않아 궁지에 몰리는 일을 각별히 경계해야 합니다.",
+        "재물을 앞에 두고 형제·동료와 다투는 구도(군겁쟁재)가 생기기 쉬우니, 가까운 사이일수록 돈과 이해관계는 철저히 분리해야 합니다.",
+        "사주에 재성이 매우 약하면 부친과의 인연이 박하거나 어려서 떨어져 지내는 경우가 많고, 비겁만 강하면 지나친 자의식으로 이성 교제에 굴곡이 생기기 쉽습니다.",
+        "이 격이 크게 성공하고 자산을 쌓으려면 감정이 아닌 현실적 재물·직업 기준을 단단히 세울 때 큰 성취로 이어집니다.",
+    ],
+    "건록격": [
+        "스스로 자립해 자기 힘으로 인생을 개척하는 자수성가 기운이 매우 강합니다.",
+        "주관이 뚜렷하고 책임감이 높아 어떤 일을 맡아도 끝까지 밀고 나가는 추진력이 돋보입니다.",
+        "누군가에게 기대기보다 독립적인 무대나 전문 분야에서 실력을 쌓을수록 빠른 성장을 이룹니다.",
+        "자존심이 강해 타협이 쉽지 않으므로, 가까운 가족·동료와의 관계에서는 한 걸음 양보하는 여유가 큰 복이 됩니다.",
+        "돈이 들어와도 의리나 지인 부탁으로 빠져나가기 쉬우니 보증·공동 투자는 반드시 피해야 합니다.",
+        "재물과 명예 기운이 대운·세운에서 함께 뒷받침되는 시기에 가장 큰 사회적 도약이 이루어집니다.",
+    ],
+    "양인격": [
+        "위기 상황에서 남들보다 몇 배 강한 결단력과 돌파력을 발휘하는 카리스마형 구조입니다.",
+        "승부욕과 독립심이 매우 강해 조직의 핵심 리더, 전문직, 사업가, 현장 총괄 분야에서 두각을 나타냅니다.",
+        "감정과 기세가 한 번에 달아오르기 쉬워 중요한 계약이나 관계에서는 한 박자 쉬어가는 절제가 필수입니다.",
+        "지인·형제와 금전이 얽히면 큰 손실이나 갈등으로 번지기 쉬우니 재정 관리는 본인 명의로 철저히 지켜야 합니다.",
+        "평소 강해 보여도 무리가 쌓이는 해에는 갑작스러운 수술·낙상·사고 같은 변수를 특히 경계해야 합니다.",
+        "강한 에너지를 규율과 전문성으로 다듬을수록 남들이 쉽게 오르지 못하는 큰 지위에 도달합니다.",
+    ],
+    "정관격": [
+        "원칙과 신용, 책임감을 중시해 조직과 사회에서 두터운 신뢰를 쌓는 바른 품격의 구조입니다.",
+        "무리한 도박이나 편법보다 정공법으로 단계를 밟아 올라갈 때 승진·합격·명예 운이 안정적으로 열립니다.",
+        "주변의 기대를 저버리지 않으려 애쓰다 보니 스스로에게 지나치게 엄격해지고 스트레스를 안으로 쌓기 쉽습니다.",
+        "문서·자격·공적 조직·대기업·전문 관리 분야에서 가장 안정적이고 오래가는 성과를 냅니다.",
+        "대인관계에서 체면과 예의를 중시하며, 믿음을 준 사람과는 평생 가는 인연을 이어갑니다.",
+        "불필요한 구설이나 원칙에 어긋나는 제안만 피하면 중년 이후 확고한 사회적 기반을 다지게 됩니다.",
+    ],
+    "편관격": [
+        "어려운 난관을 정면으로 돌파하는 강한 책임감과 위기 관리 능력, 카리스마를 지닌 구조입니다.",
+        "평범하고 느슨한 환경보다 도전 과제가 분명한 현장·리더십·전문 기술·경영 분야에서 진가가 드러납니다.",
+        "혼자 너무 무거운 짐을 떠안으려는 성향이 강해 과로와 스트레스성 건강 저하를 항상 경계해야 합니다.",
+        "사람을 다루는 눈치가 빠르고 결단이 빠르지만, 지나치게 날카로운 표현이 주변의 반발을 부르지 않도록 부드러운 소통이 중요합니다.",
+        "배움·자격이나 든든한 조력자(멘토)가 뒷받침될 때 강한 압박이 오히려 큰 권위와 성공으로 전환됩니다.",
+        "인생의 큰 고비를 넘길 때마다 한 단계 더 단단해지며 대기만성형 성취를 이루기 좋습니다.",
+    ],
+    "재격": [
+        "현실 감각이 뛰어나고 돈의 흐름과 실속을 정확히 꿰뚫어 보는 실용적인 구조입니다.",
+        "말보다 결과를 중시하며, 성실한 관리와 신용을 바탕으로 자산을 차곡차곡 키워내는 힘이 강합니다.",
+        "사업·유통·금융·부동산·영업·재무 관리처럼 성과가 숫자로 드러나는 분야에서 재능이 빛납니다.",
+        "일과 재물에 집중하다 보면 체력이 먼저 소진되거나 가까운 가족·배우자와의 정서적 대화가 부족해지기 쉽습니다.",
+        "본인의 체력과 기반이 튼튼할수록 큰 재물을 무리 없이 품을 수 있으므로, 욕심을 내기 전에 건강과 안전망부터 챙겨야 합니다.",
+        "문서와 계약 조건을 꼼꼼히 따지는 습관이 평생의 자산을 지켜주는 가장 강력한 무기가 됩니다.",
+    ],
+    "식신격": [
+        "온화한 성품과 꾸준한 연구·제작 능력, 타고난 의식주 복록을 지닌 여유로운 구조입니다.",
+        "한 분야를 깊고 성실하게 파고들어 남들이 인정하는 전문 기술이나 독보적인 실력을 쌓아갑니다.",
+        "급하게 서두르기보다 자기만의 리듬으로 꾸준히 결과를 만들어내며, 실력이 곧 안정적인 재물로 이어집니다.",
+        "먹을 복과 생활 복이 따르지만, 지나치게 안주하거나 체중·소화기 관리를 소홀히 하지 않도록 주의해야 합니다.",
+        "사람들에게 편안한 신뢰감을 주어 교육·연구·요식·콘텐츠·전문직·서비스 분야에서 오래 사랑받습니다.",
+        "생각만 키우기보다 작은 실행을 꾸준히 이어갈 때 중년 이후 풍요롭고 평안한 기반이 완성됩니다.",
+    ],
+    "상관격": [
+        "번뜩이는 아이디어, 뛰어난 언변, 기존 틀을 깨는 혁신적인 감각을 지닌 재능형 구조입니다.",
+        "남들과 똑같은 방식을 답답해하며 기획·예술·방송·IT·컨설팅·창업처럼 자유로운 무대에서 두각을 나타냅니다.",
+        "솔직하고 예리한 말솜씨가 큰 매력인 동시에, 윗사람이나 가까운 사람에게 직설적으로 비쳐 구설이나 오해를 부를 수 있으니 말의 완급 조절이 핵심입니다.",
+        "재능이 곧바로 수익과 명예로 이어지는 폭발력이 있어, 전문 분야를 하나 확실히 잡으면 빠르게 정상권에 오릅니다.",
+        "감정 기복이 커질 때 충동적인 이직이나 관계 정리를 피하고 한 템포 쉬어가는 습관이 큰 손실을 막아줍니다.",
+        "뛰어난 표현력에 성실한 마무리와 배움(자격·문서)을 더하면 누구도 대체할 수 없는 전문가로 자리 잡습니다.",
+    ],
+    "인수격": [
+        "깊은 사고력, 뛰어난 이해력, 배움과 자격·문서 운이 탄탄하게 받쳐주는 지혜형 구조입니다.",
+        "윗사람이나 주변의 도움과 후원을 받기 좋으며, 학문·교육·연구·기획·전문 자격·부동산 문서 분야에서 강점을 발휘합니다.",
+        "생각이 깊고 신중한 만큼, 머릿속 고민이 길어져 정작 중요한 실행 타이밍을 놓치지 않도록 주의해야 합니다.",
+        "가족·어머니와의 인연이 깊거나 집안의 영향력이 크게 작용하는 편이므로, 성인 이후에는 주체적인 독립 기준을 세우는 것이 중요합니다.",
+        "어려운 고비가 와도 지혜와 주변의 조력으로 크게 다치지 않고 넘어가는 든든한 보호막이 있습니다.",
+        "쌓아둔 지식과 자격을 현실적인 실행과 수익 구조로 연결할 때 평생 흔들리지 않는 안정된 기반을 얻습니다.",
+    ],
+}
+
+
+def _build_traditional_basic_reading(
+    saju_data: dict[str, Any],
+    cards: list[dict[str, Any]],
+    timing: dict[str, Any],
+    gender: str,
+) -> dict[str, Any]:
+    """8za.me '풀어서 보는 사주' 스타일의 정통 6단계 기본 풀이 생성:
+    ① 일간(성격·신체·질병) ② 일주(60갑자) ③ 부족한 오행·십성 신상 영향
+    ④ 격국 심층 특징 6선 ⑤ 대운수·현재 대운 ⑥ 내 사주 속 재물(재성) 위치와 조건."""
+    pillars = saju_data.get("pillars") or {}
+    day_p = pillars.get("day") or {}
+    mon_p = pillars.get("month") or {}
+    day_gan = day_p.get("gan", "甲")
+    day_gj = day_p.get("ganji", "")
+    day_gj_kr = day_p.get("ganji_kr", "")
+    mon_ji = mon_p.get("ji", "")
+    day_oh_raw = (day_p.get("oh") or {}).get("gan", {}).get("element", "木")
+
+    # 1) 일간(日干)으로 본 본질 + 신체·질병
+    ig = _ILGAN_BODY_MAP.get(day_gan, _ILGAN_BODY_MAP["甲"])
+    ig_prof = _ILGAN_MASTER_PROFILE.get(day_gan, _ILGAN_MASTER_PROFILE["甲"])
+    step1_ilgan = {
+        "title": f"① 일간(日干)으로 본 당신의 운명 — {ig['title']}",
+        "symbol": ig["symbol"],
+        "personality": ig_prof["core"] + " " + ig_prof["personality"],
+        "body": ig["body"],
+        "disease": ig["disease"],
+    }
+
+    # 2) 일주(日柱)로 본 운명 (60갑자 일주 카드 활용)
+    card_ilju = next((c for c in cards if c.get("target_key") == f"{day_gj}_체질"), None)
+    ilju_lines: list[str] = []
+    if card_ilju:
+        if card_ilju.get("core_meaning"):
+            ilju_lines.append(_polish_tone_text(str(card_ilju["core_meaning"])))
+        for st in (card_ilju.get("strengths") or [])[:1]:
+            ilju_lines.append(_polish_tone_text(str(st)))
+        for ca in (card_ilju.get("cautions") or [])[:1]:
+            ilju_lines.append(_polish_tone_text(str(ca)))
+    if not ilju_lines:
+        ilju_lines = [
+            f"{day_gj}({day_gj_kr}) 일주는 {ig_prof['core']}",
+            ig_prof["love"],
+        ]
+    ilju_lines = [_filter_gender_sentences(x, gender) for x in ilju_lines if _filter_gender_sentences(x, gender)]
+    step2_ilju = {
+        "title": f"② 일주(日柱)로 본 당신의 운명 — {day_gj}({day_gj_kr}) 일주",
+        "summary": " ".join(ilju_lines),
+    }
+
+    # 3) 부족한 오행과 신상 영향 (오행 0개 항목별 건강 + 해당 십성 4가지 역할 + 현실 영향)
+    oh_raw = saju_data.get("oh_summary") or {}
+    oh_cnt = {
+        "목": int(oh_raw.get("木", 0)),
+        "화": int(oh_raw.get("火", 0)),
+        "토": int(oh_raw.get("土", 0)),
+        "금": int(oh_raw.get("金", oh_raw.get("金", 0))),
+        "수": int(oh_raw.get("水", 0)),
+    }
+    oh_order = ["목", "화", "토", "금", "수"]
+    day_oh_kr = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}.get(day_oh_raw, "목")
+    day_oh_idx = oh_order.index(day_oh_kr)
+    group_by_offset = ["비겁", "식상", "재성", "관성", "인성"]
+
+    lacking_list = [k for k in oh_order if oh_cnt[k] == 0]
+    lacking_items: list[dict[str, Any]] = []
+    for lk in lacking_list:
+        lk_idx = oh_order.index(lk)
+        grp_name = group_by_offset[(lk_idx - day_oh_idx + 5) % 5]
+        oh_d = _OH_LACK_DETAIL[lk]
+        grp_d = _GROUP_LACK_EXPLAIN[grp_name]
+        lacking_items.append({
+            "oh_label": oh_d["label"],
+            "body": oh_d["body"],
+            "issue": oh_d["issue"],
+            "group_name": grp_d["name"],
+            "roles": grp_d["roles"],
+            "impact": grp_d["impact"],
+        })
+
+    step3_lacking = {
+        "title": "③ 내 사주에 부족한 오행과 신상 영향",
+        "is_complete": len(lacking_list) == 0,
+        "lacking_labels": [_OH_LACK_DETAIL[k]["label"] for k in lacking_list],
+        "items": lacking_items,
+        "complete_note": (
+            "사주 여덟 글자에 목·화·토·금·수 다섯 오행이 빠짐없이 모두 자리한 오행구족(五行具足) 구조입니다. "
+            "타고난 균형감이 좋은 편이며, 다만 가장 숫자가 적은 오행과 가장 강한 오행의 세력 차이를 대운·세운에서 조율해 주면 더욱 안정됩니다."
+        ) if not lacking_list else "",
+    }
+
+    # 4) 내 사주는 어떤 격(格)일까?
+    gk = saju_data.get("gyeokguk_summary") or {}
+    gk_name = str(gk.get("gyeok_name") or "").strip()
+    mon_ji_ss = _norm_sipsung((mon_p.get("sipsung") or {}).get("ji"))
+    if not gk_name:
+        if mon_ji_ss == "겁재":
+            gk_name = "겁재격"
+        elif mon_ji_ss == "비견":
+            gk_name = "건록격"
+        elif mon_ji_ss in ("정재", "편재"):
+            gk_name = "재격"
+        elif mon_ji_ss in ("정인", "편인"):
+            gk_name = "인수격"
+        elif mon_ji_ss:
+            gk_name = f"{mon_ji_ss}격"
+        else:
+            gk_name = "건록격"
+    if "월겁" in gk_name or "겁재" in gk_name:
+        bullet_key = "겁재격"
+    elif "양인" in gk_name:
+        bullet_key = "양인격"
+    elif "건록" in gk_name:
+        bullet_key = "건록격"
+    elif "정관" in gk_name:
+        bullet_key = "정관격"
+    elif "편관" in gk_name or "칠살" in gk_name:
+        bullet_key = "편관격"
+    elif "재" in gk_name:
+        bullet_key = "재격"
+    elif "식신" in gk_name:
+        bullet_key = "식신격"
+    elif "상관" in gk_name:
+        bullet_key = "상관격"
+    else:
+        bullet_key = "인수격"
+
+    step4_gyeokguk = {
+        "title": f"④ 내 사주는 어떤 격(格)일까? — [{day_gan}]일간 [{mon_ji}]월생 · {gk_name}",
+        "gyeok_name": gk_name,
+        "intro": f"일간 [{day_gan}]이 태어난 달 [{mon_ji}]의 기운을 만나 형성된 [{gk_name}]은 당신 사주의 큰 뼈대이자 인생을 살아가는 대표 방식입니다.",
+        "bullets": _GYEOKGUK_BASIC_BULLETS.get(bullet_key, _GYEOKGUK_BASIC_BULLETS["건록격"]),
+    }
+
+    # 5) 나의 대운(大運)과 대운수
+    daeun = saju_data.get("daeun") or {}
+    d_start = daeun.get("start_age", "-")
+    d_pillars = daeun.get("pillars") or []
+    age_seq = [f"{p.get('start_age')}세" for p in d_pillars[:8] if p.get("start_age") is not None]
+    cd = timing.get("current_daeun") or {}
+    cur_d_start = cd.get("start_age", "-")
+    step5_daeun = {
+        "title": f"⑤ 나의 대운(大運)과 대운수 — 대운수 {d_start}",
+        "start_age": d_start,
+        "age_sequence": " · ".join(age_seq),
+        "current_daeun_text": (
+            f"현재 당신은 [{cur_d_start}]대운({cd.get('age_range', '')}세 · {cd.get('ganji', '')} {cd.get('ganji_kr', '')}) 시기를 지나고 있습니다."
+            if cd else f"대운수 {d_start} 기준으로 10년마다 운의 큰 도로가 바뀝니다."
+        ),
+        "metaphor": (
+            "사주팔자와 대운의 관계는 흔히 자동차(사주 원국)와 도로(대운)에 비유합니다. "
+            "자동차가 아무리 좋아도 비포장 자갈길(불리한 대운)을 만나면 흔들리고, 사주가 다소 약해도 고속도로(좋은 대운)를 만나면 시원하게 뻗어 나갑니다. "
+            "다만 대운이 아무리 좋아도 사주 본명의 바탕이 중요하므로, 좋은 대운일 때 실력을 쌓고 자산을 단단히 묶어두어야 운이 바뀔 때도 흔들리지 않습니다."
+        ),
+    }
+
+    # 6) 내 돈, 재물(財物)은 어디에 있나?
+    jaeseong_positions: list[str] = []
+    pos_names = {"year": "년", "month": "월", "day": "일", "hour": "시"}
+    for pk in ("year", "month", "day", "hour"):
+        p_obj = pillars.get(pk) or {}
+        if p_obj.get("unknown"):
+            continue
+        ss_g = _norm_sipsung((p_obj.get("sipsung") or {}).get("gan"))
+        ss_j = _norm_sipsung((p_obj.get("sipsung") or {}).get("ji"))
+        if pk != "day" and ss_g in ("정재", "편재"):
+            jaeseong_positions.append(f"{pos_names[pk]}간 {p_obj.get('gan', '')}({ss_g})")
+        if ss_j in ("정재", "편재"):
+            jaeseong_positions.append(f"{pos_names[pk]}지 {p_obj.get('ji', '')}({ss_j})")
+
+    grp_cnts = (saju_data.get("sipsung_profile") or {}).get("group_counts") or {}
+    tg_lbl = str((saju_data.get("tonggeun_summary") or {}).get("label", ""))
+    is_strong = "신강" in tg_lbl
+    has_siksang = int(grp_cnts.get("식상", 0)) >= 1
+
+    if not jaeseong_positions:
+        wealth_status = "사주 여덟 글자 표면에서 재성(정재·편재)이 뚜렷하게 드러나지 않는 구조(무재 사주)입니다."
+        wealth_explain = (
+            "재성이 없다고 해서 결코 부자가 될 수 없는 것은 아닙니다. 다만 재성이 약하거나 없는 사주는 "
+            "돈에 대한 악착같은 집착이 덜하고, 부친과의 인연이 박하거나 스스로 발로 뛰어 자수성가해야 하는 흐름이 강합니다. "
+            "이 경우 재물 그 자체를 쫓기보다 본인의 전문 기술·자격·명예·아이디어를 키우고, 대운과 세운에서 재성 기운이 들어오는 해에 "
+            "집중적으로 자산을 묶어두는 방식이 가장 확실한 부의 공식이 됩니다."
+        )
+    else:
+        pos_txt = ", ".join(jaeseong_positions)
+        wealth_status = f"당신의 사주에서는 [{pos_txt}] 자리에 재물 기운(재성)이 분명하게 자리하고 있습니다."
+        if is_strong and has_siksang:
+            wealth_explain = (
+                "일간도 튼튼하고 재물을 만들어내는 재능(식상)과 재성까지 함께 갖추어(신강재강·식신생재), "
+                "아이디어와 실력을 곧바로 큰 자산으로 연결할 수 있는 매우 유리한 재물 구조입니다."
+            )
+        elif is_strong:
+            wealth_explain = (
+                "일간이 튼튼해 들어온 재물을 스스로 감당하고 지킬 수 있는 힘(신강재강)이 있습니다. "
+                "계획적인 투자와 사업·직업 확장을 통해 중년 이후 큰 자산을 축적하기 좋은 바탕입니다."
+            )
+        else:
+            wealth_explain = (
+                "재물 기회 자체는 분명히 들어오지만 일간의 체력과 기반을 먼저 단단히 다져야 큰 돈을 온전히 내 것으로 지킬 수 있습니다. "
+                "무리한 레버리지나 과욕을 줄이고, 현금흐름과 신뢰할 수 있는 조력자·시스템을 함께 구축할 때 자산이 안정적으로 불어납니다."
+            )
+
+    step6_wealth_where = {
+        "title": "⑥ 내 돈, 재물(財物)은 어디에 있나?",
+        "positions": jaeseong_positions,
+        "status": wealth_status,
+        "explain": wealth_explain,
+    }
+
+    return {
+        "step1_ilgan": step1_ilgan,
+        "step2_ilju": step2_ilju,
+        "step3_lacking": step3_lacking,
+        "step4_gyeokguk": step4_gyeokguk,
+        "step5_daeun": step5_daeun,
+        "step6_wealth_where": step6_wealth_where,
+    }
+
+
 def _build_life_events_facts(
     saju_data: dict[str, Any],
     timing: dict[str, Any],
@@ -3648,6 +4037,7 @@ def _build_local_fallback_interpretation(
 
     concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
     life_events = _build_life_events_facts(saju_data, timing, gender)
+    basic_reading = _build_traditional_basic_reading(saju_data, cards, timing, gender)
     ev_facts = life_events.get("section_facts") or {}
     resolution_forecast = _build_resolution_forecast(saju_data, timing)
     rf_ms = resolution_forecast.get("milestones") or {}
@@ -4097,6 +4487,7 @@ def _build_local_fallback_interpretation(
         "closing_summary": closing_summary,
         "resolution_forecast": resolution_forecast,
         "life_events": life_events,
+        "basic_reading": basic_reading,
         "timing": timing,
         "sections": sections,
     }
@@ -5190,6 +5581,7 @@ def _generate_gemini_interpretation(
         "lucky_profile": lucky_profile,
         "resolution_forecast": _build_resolution_forecast(saju_data, timing),
         "life_events": _build_life_events_facts(saju_data, timing, gender_val),
+        "basic_reading": _build_traditional_basic_reading(saju_data, cards, timing, gender_val),
         "timing": timing,
         "sections": sections,
         "closing_summary": closing_summary,
@@ -5275,6 +5667,7 @@ async def api_calculate_manseryeok(req: SajuRequest) -> dict[str, Any]:
             apply_dst=req.apply_dst,
             birth_city=calc_city,
             apply_eot=calc_eot,
+            calendar_mode=req.calendar_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5346,6 +5739,50 @@ async def api_calculate_manseryeok(req: SajuRequest) -> dict[str, Any]:
     result["extended_shinsal"] = _compute_extended_shinsal(result, req.unknown_time)
     result["gyeokguk_summary"] = _compute_gyeokguk_profile(result, req.unknown_time)
     _enrich_pillars_for_table(result, req.unknown_time)
+
+    # 두 가지 만세력(전통만세력 vs 컴퓨터/자연시 만세력) 자동 비교 감지 (8za.me 방식)
+    dual_info: dict[str, Any] = {"has_diff": False, "current_mode": req.calendar_mode}
+    if not req.unknown_time:
+        alt_mode = "traditional" if req.calendar_mode == "computer" else "computer"
+        try:
+            alt_res = calculate_saju(
+                year=req.year,
+                month=req.month,
+                day=req.day,
+                hour=calc_hour,
+                minute=calc_minute,
+                gender=req.gender,
+                is_lunar=is_lunar,
+                is_leap_month=is_leap_month,
+                daeun_count=req.daeun_count,
+                use_yajasi=req.use_yajasi,
+                apply_dst=req.apply_dst,
+                birth_city=calc_city,
+                apply_eot=calc_eot,
+                calendar_mode=alt_mode,
+            )
+            cur_p = {k: result["pillars"][k]["ganji"] for k in ("year", "month", "day", "hour")}
+            alt_p = {k: alt_res["pillars"][k]["ganji"] for k in ("year", "month", "day", "hour")}
+            diff_keys = [k for k in ("hour", "day", "month", "year") if cur_p[k] != alt_p[k]]
+            if diff_keys:
+                trad_p = cur_p if req.calendar_mode == "traditional" else alt_p
+                comp_p = cur_p if req.calendar_mode == "computer" else alt_p
+                pos_map = {"hour": "시주", "day": "일주", "month": "월주", "year": "년주"}
+                diff_kr = ", ".join(pos_map[k] for k in diff_keys)
+                dual_info = {
+                    "has_diff": True,
+                    "current_mode": req.calendar_mode,
+                    "diff_pillars": diff_keys,
+                    "traditional": trad_p,
+                    "computer": comp_p,
+                    "reason": (
+                        f"입력하신 생년월일시는 시간대 경계(정시 경계 vs 한국 자연시 -30분 보정)에 해당하여 "
+                        f"전통만세력과 컴퓨터(자연시)만세력의 [{diff_kr}]가 다르게 나옵니다. 두 가지 사주풀이를 모두 확인해 보세요."
+                    ),
+                }
+        except Exception:
+            pass
+    result["dual_manseryeok"] = dual_info
     return result
 
 

@@ -17,6 +17,7 @@
   let currentSections = [];
   let currentTone = "modern";
   let currentEngineMode = "local";
+  let currentCalendarMode = "computer";
   let currentCompatRel = "romance";
   let currentRequestSeq = 0;
   let chatHistory = [];
@@ -265,6 +266,7 @@
       birth_city: unk ? "" : ($("birthCity")?.value.trim() || ""),
       use_yajasi: $("useYajasi") ? $("useYajasi").checked : true,
       apply_eot: $("applyEot") ? $("applyEot").checked : false,
+      calendar_mode: currentCalendarMode,
     };
   }
 
@@ -365,6 +367,56 @@
   function renderManseryeok(data, elapsedMs) {
     $("manseryeokSection").classList.remove("hidden");
     $("elapsedBadge").textContent = `계산 ${elapsedMs}ms`;
+
+    // 두 가지 만세력(전통 vs 컴퓨터/자연시) 자동 감지 배너
+    const dm = data.dual_manseryeok || {};
+    const dmEl = $("dualManseryeokBar");
+    if (dmEl) {
+      if (dm.has_diff) {
+        const curM = dm.current_mode || currentCalendarMode;
+        const diffSet = new Set(dm.diff_pillars || []);
+        const fmtP4 = (obj) => ["hour", "day", "month", "year"].map((k) => {
+          const nm = { hour: "시", day: "일", month: "월", year: "년" }[k];
+          const val = obj?.[k] || "-";
+          return diffSet.has(k)
+            ? `<span class="dual-ms-diff">${nm}:${escapeHtml(val)}</span>`
+            : `<span>${nm}:${escapeHtml(val)}</span>`;
+        }).join(" ");
+        dmEl.classList.remove("hidden");
+        dmEl.innerHTML = `
+          <div class="dual-ms-head">
+            <div class="dual-ms-title">⚠ 두 가지 만세력, 모두 확인하세요!</div>
+            <div class="dual-ms-tabs">
+              <button type="button" class="dual-ms-btn ${curM === "traditional" ? "active" : ""}" data-cal-mode="traditional">전통만세력 보기</button>
+              <button type="button" class="dual-ms-btn ${curM === "computer" ? "active" : ""}" data-cal-mode="computer">컴퓨터(자연시)만세력 보기</button>
+            </div>
+          </div>
+          <div class="dual-ms-desc">${escapeHtml(dm.reason || "")}</div>
+          <div class="dual-ms-compare">
+            <div class="dual-ms-box ${curM === "traditional" ? "is-current" : ""}">
+              <div class="dual-ms-box-lbl">전통만세력 (표준시 정시 경계) ${curM === "traditional" ? "· 현재 표시중" : ""}</div>
+              <div class="dual-ms-pillars">${fmtP4(dm.traditional)}</div>
+            </div>
+            <div class="dual-ms-box ${curM === "computer" ? "is-current" : ""}">
+              <div class="dual-ms-box-lbl">컴퓨터만세력 (한국 자연시 -30분 보정) ${curM === "computer" ? "· 현재 표시중" : ""}</div>
+              <div class="dual-ms-pillars">${fmtP4(dm.computer)}</div>
+            </div>
+          </div>
+        `;
+        dmEl.querySelectorAll("[data-cal-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextMode = btn.getAttribute("data-cal-mode");
+            if (nextMode && nextMode !== currentCalendarMode) {
+              currentCalendarMode = nextMode;
+              $("sajuForm").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+            }
+          });
+        });
+      } else {
+        dmEl.classList.add("hidden");
+        dmEl.innerHTML = "";
+      }
+    }
 
     const inp = data.input;
     const sol = inp.solar;
@@ -783,6 +835,7 @@
     $("personaHero").classList.add("hidden");
     if ($("resolutionForecastCard")) $("resolutionForecastCard").classList.add("hidden");
     if ($("lifeEventsCard")) $("lifeEventsCard").classList.add("hidden");
+    if ($("basicReadingCard")) $("basicReadingCard").classList.add("hidden");
     $("powerModes").classList.add("hidden");
     $("scoreGrid").classList.add("hidden");
     $("luckyGrid").classList.add("hidden");
@@ -923,6 +976,79 @@
                 <div class="life-ev-detail">${escapeHtml(c.detail)}</div>
               </div>
             `).join("")}
+          </div>
+        `;
+      }
+
+      // 풀어서 보는 정통 기본 사주 (6단계: 일간·일주·부족오행/신상·격국·대운수·재물위치)
+      const br = data.basic_reading;
+      const brEl = $("basicReadingCard");
+      if (br && brEl) {
+        const s1 = br.step1_ilgan || {};
+        const s2 = br.step2_ilju || {};
+        const s3 = br.step3_lacking || {};
+        const s4 = br.step4_gyeokguk || {};
+        const s5 = br.step5_daeun || {};
+        const s6 = br.step6_wealth_where || {};
+
+        const lackHtml = s3.is_complete
+          ? `<div class="basic-step-text">${escapeHtml(s3.complete_note || "")}</div>`
+          : `
+            <div class="basic-step-text">당신에게 부족한 오행은 <strong>[ ${(s3.lacking_labels || []).map(escapeHtml).join(" , ")} ]</strong>입니다. 부족한 오행은 선천적으로 관련된 신체 부위와 삶의 영역에서 빈틈으로 나타나기 쉽습니다.</div>
+            ${(s3.items || []).map((it) => `
+              <div class="basic-lack-box">
+                <div class="basic-lack-head">${escapeHtml(it.oh_label)} 부족 → ${escapeHtml(it.group_name)} 영향</div>
+                <div class="basic-step-text" style="margin-bottom:4px;"><strong>관련 신체·건강 주의:</strong> ${escapeHtml(it.body)} (${escapeHtml(it.issue)})</div>
+                <ul class="basic-step-ul">
+                  ${(it.roles || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
+                </ul>
+                <div class="basic-step-text" style="margin-top:6px; margin-bottom:0;">${escapeHtml(it.impact)}</div>
+              </div>
+            `).join("")}
+          `;
+
+        brEl.classList.remove("hidden");
+        brEl.innerHTML = `
+          <div class="basic-reading-head">
+            <h3 class="basic-reading-title">📖 풀어서 보는 정통 기본 사주 (핵심 6단계)</h3>
+            <span class="badge">일간 · 일주 · 부족 오행 · 격국 · 대운수 · 재물 위치</span>
+          </div>
+          <div class="basic-step-list">
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s1.title || "① 일간으로 본 당신의 운명")}</div>
+              <div class="basic-step-text">${escapeHtml(s1.symbol || "")}</div>
+              <div class="basic-step-text">${escapeHtml(s1.personality || "")}</div>
+              <div class="basic-step-meta">
+                <div><strong>상징 신체부위:</strong> ${escapeHtml(s1.body || "-")}</div>
+                <div><strong>주의해야 할 질환·컨디션:</strong> ${escapeHtml(s1.disease || "-")}</div>
+              </div>
+            </div>
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s2.title || "② 일주로 본 당신의 운명")}</div>
+              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s2.summary || "")}</div>
+            </div>
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s3.title || "③ 내 사주에 부족한 오행과 신상 영향")}</div>
+              ${lackHtml}
+            </div>
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s4.title || "④ 내 사주는 어떤 격일까?")}</div>
+              <div class="basic-step-text">${escapeHtml(s4.intro || "")}</div>
+              <ul class="basic-step-ul">
+                ${(s4.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}
+              </ul>
+            </div>
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s5.title || "⑤ 나의 대운과 대운수")}</div>
+              <div class="basic-step-text"><strong>대운 변화 나이:</strong> ${escapeHtml(s5.age_sequence || "-")}</div>
+              <div class="basic-step-text" style="color:#b91c1c; font-weight:700;">${escapeHtml(s5.current_daeun_text || "")}</div>
+              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s5.metaphor || "")}</div>
+            </div>
+            <div class="basic-step">
+              <div class="basic-step-title">${escapeHtml(s6.title || "⑥ 내 돈, 재물은 어디에 있나?")}</div>
+              <div class="basic-step-text" style="font-weight:700; color:#0f172a;">${escapeHtml(s6.status || "")}</div>
+              <div class="basic-step-text" style="margin-bottom:0;">${escapeHtml(s6.explain || "")}</div>
+            </div>
           </div>
         `;
       }

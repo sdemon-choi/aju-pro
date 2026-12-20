@@ -362,6 +362,7 @@ def calculate_saju(
     apply_dst: bool = True,
     birth_city: str | None = None,
     apply_eot: bool = False,
+    calendar_mode: str = "computer",
 ) -> dict[str, Any]:
     """생년월일시와 성별을 입력받아 연·월·일·시주, 오행, 십성, 대운 등을 JSON(dict)로 반환.
 
@@ -391,8 +392,8 @@ def calculate_saju(
     )
     adj = tc["adjusted_solar"]
     ay, am, ad, ah, amin = adj["year"], adj["month"], adj["day"], adj["hour"], adj["minute"]
-    use_30min_offset: bool = tc["use_30min_offset"]
-    has_city_solar: bool = tc.get("has_city_solar", False)
+    use_30min_offset: bool = False if calendar_mode == "traditional" else tc["use_30min_offset"]
+    has_city_solar: bool = False if calendar_mode == "traditional" else tc.get("has_city_solar", False)
 
     # 일주·시주 기준 시각: 지역 진태양시 지정 시 apparent_solar(정시 경계), 미지정 시 기존 adjusted_solar
     if has_city_solar:
