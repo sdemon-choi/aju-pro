@@ -126,11 +126,28 @@
 
     /* Info & Astro */
     .info-strip {
-      display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 12px 15px;
-      background: #f7f9fc; border: 1px solid var(--border); border-radius: 10px;
-      font-size: 0.87rem; margin-bottom: 14px;
+      display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+      font-size: 0.85rem; margin-bottom: 14px;
     }
     .info-strip strong { color: var(--primary); }
+    .info-meta-row {
+      display: flex; flex-wrap: wrap; gap: 6px 18px;
+      padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;
+      color: #334155; font-size: 0.84rem;
+    }
+    .info-summary-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px;
+    }
+    .info-kv {
+      background: #fff; border: 1px solid #e6ebf2; border-radius: 9px;
+      padding: 8px 11px; line-height: 1.45;
+    }
+    .info-kv-label { font-size: 0.75rem; font-weight: 700; color: #64748b; margin-bottom: 2px; }
+    .info-kv-val { font-size: 0.84rem; font-weight: 600; color: #1e293b; }
+    @media (max-width: 720px) {
+      .info-summary-grid { grid-template-columns: 1fr; }
+    }
     .astro-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .astro-box { background: #fafbfd; border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; }
     .astro-box-title { font-weight: 700; color: var(--primary); margin-bottom: 6px; font-size: 0.84rem; }
@@ -1112,7 +1129,7 @@
 
         <details id="expertManseryeokDetails" class="expert-details" style="margin-top:14px;">
           <summary>
-            <span>상세 보기 (기본 정보 · 오행 분포 · 신살 · 10년 대운 · 80년 세운표)</span>
+            <span>상세 보기 (기본 정보 · 오행 분포 · 10년 대운 · 80년 세운표)</span>
             <span style="font-size:0.78rem; color:#475569; font-weight:600;">눌러서 펼치기 ▾</span>
           </summary>
           <div class="expert-details-body">
@@ -1617,6 +1634,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220b"></script>
+  <script src="/app.js?v=20261220c"></script>
 </body>
 </html>

@@ -373,60 +373,52 @@
       ? "시간 모름"
       : `${String(sol.hour).padStart(2, "0")}:${String(sol.minute).padStart(2, "0")}`;
     const tgLabel = data.tonggeun_summary?.label || "";
-    const tcLabel = data.tuchul_summary?.label || "";
     const gkLabel = data.gyeokguk_summary?.label || "";
-    const ssLabel = data.sipsung_profile?.label || "";
+    const tcLabel = data.tuchul_summary?.label || "";
     const constLabel = data.constitution_summary?.label || "";
-    const luckHealthNotes = data.constitution_summary?.luck_health_notes || [];
-    const extGilsin = data.extended_shinsal?.gilsin_labels || [];
-    const extSpecial = data.extended_shinsal?.special_labels || [];
-    const genderYukchin = (data.sipsung_profile?.gender_yukchin || []).map(
-      (g) => `${g.role}: ${g.sipsung}${g.present ? "" : "(무)"}`
-    );
     const cgMatches = (data.cheongan_hap_summary?.matches || []).map((m) => m.label);
     const shMatches = (data.samhap_summary?.matches || []).map((m) => m.label);
     const amMatches = (data.amhap_summary?.matches || []).map((m) => m.label);
-    const spMatches = (data.special_adjacency_summary?.matches || []).map((m) => m.label);
     const hcpMatches = (data.hap_chung_pa_hyung_hae_summary?.matches || []).map((m) => m.label);
+    const allRelMatches = [...cgMatches, ...shMatches, ...hcpMatches, ...amMatches];
     const tc = data.time_correction || {};
     const dstBanner = tc.is_dst
-      ? `<div style="width:100%; padding:9px 12px; border-radius:9px; background:#e8f5e9; border:1px solid #a5d6a7; color:#1b5e20; font-weight:700;">
+      ? `<div style="padding:8px 12px; border-radius:9px; background:#e8f5e9; border:1px solid #a5d6a7; color:#1b5e20; font-weight:700; font-size:0.82rem;">
           ⏱ 서머타임 자동 보정(-1시간) 적용됨 [${tc.dst_period || "서머타임"}] · 입력 ${fmtDt(tc.original_solar)} → 보정 표준시 ${fmtDt(tc.adjusted_solar)}
         </div>`
       : "";
     const utc830Banner = tc.is_utc830
-      ? `<div style="width:100%; padding:8px 12px; border-radius:9px; background:#e8f0fe; border:1px solid #aecbfa; color:#174ea6; font-weight:600;">
+      ? `<div style="padding:8px 12px; border-radius:9px; background:#e8f0fe; border:1px solid #aecbfa; color:#174ea6; font-weight:600; font-size:0.82rem;">
           🧭 동경 127.5도 표준시 기간(1954.3.21~1961.8.9) 자동 감지: 30분 시차 보정 미적용(정시 경계 적용)
         </div>`
       : "";
     const yajasiBanner = tc.is_yajasi
-      ? `<div style="width:100%; padding:8px 12px; border-radius:9px; background:#f4f1ff; border:1px solid #dcd3fa; color:#5236ab; font-weight:600;">
+      ? `<div style="padding:8px 12px; border-radius:9px; background:#f4f1ff; border:1px solid #dcd3fa; color:#5236ab; font-weight:600; font-size:0.82rem;">
           🌙 야자시(夜子時) 적용됨: 자정(00:00) 이전 자시로 금일 일진 유지
         </div>`
       : "";
 
+    const gyeokText = gkLabel || tcLabel || "보통격";
+    const constShort = constLabel ? constLabel.split("· 관리 장기")[0].trim() : "";
+    const kvCards = [
+      tgLabel ? { label: "일간 강약 · 통근", val: tgLabel } : null,
+      gyeokText ? { label: "격국 · 월령 기준", val: gyeokText } : null,
+      constShort ? { label: "계절 · 한열 체질", val: constShort } : null,
+      { label: "원국 주요 작용 (합·충·암합)", val: allRelMatches.length ? allRelMatches.join(" · ") : "특이 합·충 없이 안정적 구조" },
+    ].filter(Boolean);
+
     $("infoStrip").innerHTML = `
-      ${dstBanner}
-      ${utc830Banner}
-      ${yajasiBanner}
-      <div><strong>성명/성별:</strong> ${inp.name || "미입력"} (${inp.gender})</div>
-      <div><strong>양력:</strong> ${sol.year}-${String(sol.month).padStart(2, "0")}-${String(sol.day).padStart(2, "0")} ${timeText} (${inp.weekday})</div>
-      <div><strong>음력:</strong> ${lun.year}-${String(lun.month).padStart(2, "0")}-${String(lun.day).padStart(2, "0")}${lun.is_leap_month ? " (윤달)" : ""} · ${lun.is_large_month ? "대월(30일)" : "소월(29일)"}</div>
-      <div><strong>28수:</strong> ${inp.s28_day || "-"}</div>
-      <div><strong>표준시 기준:</strong> ${tc.meridian || "동경 135도 (UTC+9:00)"}${tc.solar_term_offset_minutes ? " · 절입시 +30분 자연시 보정" : ""}</div>
-      ${tgLabel ? `<div style="width:100%;"><strong>일간 통근·강약:</strong> <span class="badge" style="background:#e8f0fe;color:#174ea6;border-color:#aecbfa;">${tgLabel}</span></div>` : ""}
-      ${tcLabel ? `<div style="width:100%;"><strong>월령 투출(격국 단서):</strong> <span class="badge" style="background:#f3e8fd;color:#6b21a8;border-color:#d8b4fe;">${tcLabel}</span>${gkLabel ? ` <span class="badge" style="background:#eef2ff;color:#3730a3;border-color:#a5b4fc;">자평진전: ${gkLabel}</span>` : ""}</div>` : ""}
-      ${ssLabel ? `<div style="width:100%;"><strong>십성 분포·주도 십성:</strong> <span class="badge" style="background:#e0f2fe;color:#075985;border-color:#7dd3fc;">${ssLabel}</span></div>` : ""}
-      ${constLabel ? `<div style="width:100%;"><strong>오행 오장 · 한열 체질:</strong> <span class="badge" style="background:#ecfdf5;color:#065f46;border-color:#6ee7b7;">${constLabel}</span>${luckHealthNotes.length ? ` <span class="badge" style="background:#f0fdfa;color:#115e59;border-color:#99f6e4;">${luckHealthNotes[0]}</span>` : ""}</div>` : ""}
-      ${genderYukchin.length ? `<div style="width:100%;"><strong>성별 핵심 육친:</strong> ${genderYukchin.map((g) => `<span class="badge" style="background:#f8fafc;color:#334155;border-color:#cbd5e1;">${g}</span>`).join(" ")}</div>` : ""}
-      ${cgMatches.length ? `<div style="width:100%;"><strong>원국 천간합:</strong> ${cgMatches.map((l) => `<span class="badge badge-citation">${l}</span>`).join(" ")}</div>` : ""}
-      ${shMatches.length ? `<div style="width:100%;"><strong>원국 삼합·반합:</strong> ${shMatches.map((l) => `<span class="badge" style="background:#e8f5e9;color:#1b5e20;border-color:#a5d6a7;">${l}</span>`).join(" ")}</div>` : ""}
-      ${amMatches.length ? `<div style="width:100%;"><strong>원국 암합(숨은 결합):</strong> ${amMatches.map((l) => `<span class="badge" style="background:#fff3e0;color:#8a4b08;border-color:#f6c88f;">${l}</span>`).join(" ")}</div>` : ""}
-      ${spMatches.length ? `<div style="width:100%;"><strong>원국 특수배열(선전·상순·복음):</strong> ${spMatches.map((l) => `<span class="badge" style="background:#fce8e6;color:#b42318;border-color:#f5b7b1;">${l}</span>`).join(" ")}</div>` : ""}
-      ${hcpMatches.length ? `<div style="width:100%;"><strong>원국 지지 합충파형해:</strong> ${hcpMatches.map((l) => `<span class="badge">${l}</span>`).join(" ")}</div>` : ""}
-      ${extGilsin.length ? `<div style="width:100%;"><strong>길신(귀인·록):</strong> ${extGilsin.map((l) => `<span class="badge" style="background:#ecfdf5;color:#047857;border-color:#6ee7b7;">${l}</span>`).join(" ")}</div>` : ""}
-      ${extSpecial.length ? `<div style="width:100%;"><strong>주요 신살(특수살):</strong> ${extSpecial.map((l) => `<span class="badge" style="background:#fff7ed;color:#9a3412;border-color:#fdba74;">${l}</span>`).join(" ")}</div>` : ""}
-      ${inp.warning ? `<div style="width:100%; color:#b25900;"><strong>안내:</strong> ${inp.warning}</div>` : ""}
+      ${dstBanner}${utc830Banner}${yajasiBanner}
+      <div class="info-meta-row">
+        <div><strong>성명/성별:</strong> ${escapeHtml(inp.name || "미입력")} (${escapeHtml(inp.gender)})</div>
+        <div><strong>양력:</strong> ${sol.year}-${String(sol.month).padStart(2, "0")}-${String(sol.day).padStart(2, "0")} ${timeText} (${inp.weekday})</div>
+        <div><strong>음력:</strong> ${lun.year}-${String(lun.month).padStart(2, "0")}-${String(lun.day).padStart(2, "0")}${lun.is_leap_month ? " (윤달)" : ""} · ${lun.is_large_month ? "대월" : "소월"}</div>
+        <div><strong>표준시:</strong> ${escapeHtml(tc.meridian || "동경 135도 (UTC+9:00)")}${tc.solar_term_offset_minutes ? " · 절입시 +30분 보정" : ""}</div>
+      </div>
+      <div class="info-summary-grid">
+        ${kvCards.map((c) => `<div class="info-kv"><div class="info-kv-label">${escapeHtml(c.label)}</div><div class="info-kv-val">${escapeHtml(c.val)}</div></div>`).join("")}
+      </div>
+      ${inp.warning ? `<div style="color:#b25900; font-size:0.82rem;"><strong>안내:</strong> ${escapeHtml(inp.warning)}</div>` : ""}
     `;
 
     const st = data.solar_terms || {};
