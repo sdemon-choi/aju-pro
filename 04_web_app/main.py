@@ -2275,7 +2275,7 @@ _GROUP_LACK_EXPLAIN: dict[str, dict[str, Any]] = {
         ],
         "impact": (
             "사주에 재성이 없거나 매우 약하면 부친과의 인연이 박하게 나타나기 쉽습니다. 어려서 아버지와 떨어져 살거나 함께 살더라도 정서적 거리감이 크고, "
-            "경우에 따라 아버지의 건강·사업 부침이나 이른 이별을 겪는 경우도 있습니다. 재성 자체가 없다고 부자가 될 수 없는 것은 아니지만, "
+            "경우에 따라 아버지의 건강·사업 부진이나 이른 이별을 겪는 경우도 있습니다. 재성 자체가 없다고 부자가 될 수 없는 것은 아니지만, "
             "재물에 대한 악착같은 추구심이 덜해 돈이 모여도 쉽게 빠져나가기 쉬우므로 대운·세운에서 재성 운이 들어올 때 철저히 자산을 묶어두는 전략이 중요합니다."
         ),
     },
@@ -2787,7 +2787,11 @@ def _build_domain_event_timelines(
     """
     today = datetime.date.today()
     cur_year = today.year
-    birth_year = int((saju_data.get("input") or {}).get("solar", {}).get("year") or (cur_year - 30))
+    birth_year = int(
+        (saju_data.get("input") or {}).get("solar", {}).get("year")
+        or (saju_data.get("solar") or {}).get("year")
+        or (cur_year - 30)
+    )
     cur_age = max(1, cur_year - birth_year + 1)
     day_gan_idx = (saju_data.get("pillars") or {}).get("day", {}).get("gan_idx")
     if day_gan_idx is None:
@@ -2808,6 +2812,28 @@ def _build_domain_event_timelines(
     def_ohs = {k for k, v in oh_cnt.items() if v == min_oh_val or v == 0}
     exc_ohs = {k for k, v in oh_cnt.items() if v >= 3}
     oh_map_kr = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+
+    # 대운(10년) 구간별 길흉 보정 맵 구축 (정통 명리: 대운 70% + 세운 30% 연동)
+    daeun_pillars = (saju_data.get("daeun") or {}).get("pillars") or []
+    daeun_age_bonus: dict[int, tuple[int, int]] = {}  # age -> (good_bonus, bad_bonus)
+    for dp in daeun_pillars:
+        st_age = int(dp.get("start_age") or dp.get("age") or 0)
+        d_g = dp.get("gan_idx")
+        d_j = dp.get("ji_idx")
+        if d_g is None or d_j is None:
+            continue
+        d_inter = analyze_luck_interaction(saju_data, d_g, d_j)
+        d_hcp = d_inter.get("hcp") or []
+        d_has_hap = bool(d_inter.get("cheongan_hap") or d_inter.get("samhap") or d_inter.get("banghap") or any("육합" in x for x in d_hcp))
+        d_has_chung = any("충(" in x or "천극지충" in x for x in d_hcp)
+        d_g_oh = oh_map_kr.get(GAN_OH[d_g][0], "")
+        d_j_oh = oh_map_kr.get(JI_OH[d_j][0], "")
+        d_def = (1 if d_g_oh in def_ohs else 0) + (1 if d_j_oh in def_ohs else 0)
+        d_exc = (1 if d_g_oh in exc_ohs else 0) + (1 if d_j_oh in exc_ohs else 0)
+        gb = d_def * 8 + (8 if d_has_hap else 0) - (10 if d_has_chung else 0)
+        bb = (12 if d_has_chung else 0) + d_exc * 5 - (6 if d_def else 0)
+        for a in range(st_age, st_age + 10):
+            daeun_age_bonus[a] = (gb, bb)
 
     # 22세~72세 (또는 현재 나이 - 10 ~ + 25세 포함) 세운 전수 스캔
     min_age = max(20, min(22, cur_age - 6))
@@ -2842,22 +2868,23 @@ def _build_domain_event_timelines(
         def_hit = (1 if g_oh in def_ohs else 0) + (1 if j_oh in def_ohs else 0)
         exc_hit = (1 if g_oh in exc_ohs else 0) + (1 if j_oh in exc_ohs else 0)
 
-        # 분야별 길·흉 점수 산출
-        w_good = (18 if ss in ("정재", "편재") else (12 if ss == "식신" else 0)) + (12 if bss in ("정재", "편재", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_chung else 0) - (10 if has_gongmang else 0)
-        w_bad = (18 if ss in ("겁재", "비견") else 0) + (10 if bss in ("겁재", "비견") else 0) + (16 if has_cgc else (12 if has_chung else 0)) + (10 if has_gongmang else 0) + (6 if has_pa_hae else 0) + exc_hit * 5
+        # 분야별 길·흉 점수 산출 (해당 나이의 10년 대운 기운 + 세운 연동)
+        d_gb, d_bb = daeun_age_bonus.get(age, (0, 0))
+        w_good = d_gb + (18 if ss in ("정재", "편재") else (12 if ss == "식신" else 0)) + (12 if bss in ("정재", "편재", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_chung else 0) - (10 if has_gongmang else 0)
+        w_bad = d_bb + (18 if ss in ("겁재", "비견") else 0) + (10 if bss in ("겁재", "비견") else 0) + (16 if has_cgc else (12 if has_chung else 0)) + (10 if has_gongmang else 0) + (6 if has_pa_hae else 0) + exc_hit * 5
 
-        c_good = (18 if ss in ("정관", "정인") else (14 if ss in ("편관", "식신") else 0)) + (12 if bss in ("정관", "정인", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_month_chung else (10 if has_chung else 0))
-        c_bad = (16 if ss in ("편관", "상관") else (10 if ss == "겁재" else 0)) + (16 if has_month_chung else (12 if has_chung else 0)) + (12 if has_hyung else 0) + (10 if has_gongmang else 0) + (8 if has_cgc else 0)
+        c_good = d_gb + (18 if ss in ("정관", "정인") else (14 if ss in ("편관", "식신") else 0)) + (12 if bss in ("정관", "정인", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_month_chung else (10 if has_chung else 0))
+        c_bad = d_bb + (16 if ss in ("편관", "상관") else (10 if ss == "겁재" else 0)) + (16 if has_month_chung else (12 if has_chung else 0)) + (12 if has_hyung else 0) + (10 if has_gongmang else 0) + (8 if has_cgc else 0)
 
         spouse_ss = ("정재", "편재") if is_male else (("정관", "편관") if is_female else ("정재", "정관"))
         rival_ss = ("겁재", "비견") if is_male else (("상관", "겁재") if is_female else ("겁재", "상관"))
-        l_good = (20 if ss in spouse_ss else 0) + (14 if bss in spouse_ss else 0) + (16 if has_day_hap else (8 if has_hap else 0)) + def_hit * 5 - (18 if has_day_chung else (10 if has_chung else 0))
-        l_bad = (22 if has_day_chung else (10 if has_chung else 0)) + (14 if ss in rival_ss else 0) + (10 if has_wonjin else 0) + (8 if has_hyung or has_pa_hae else 0) + (10 if has_cgc else 0)
+        l_good = d_gb // 2 + (20 if ss in spouse_ss else 0) + (14 if bss in spouse_ss else 0) + (16 if has_day_hap else (8 if has_hap else 0)) + def_hit * 5 - (18 if has_day_chung else (10 if has_chung else 0))
+        l_bad = d_bb // 2 + (22 if has_day_chung else (10 if has_chung else 0)) + (14 if ss in rival_ss else 0) + (10 if has_wonjin else 0) + (8 if has_hyung or has_pa_hae else 0) + (10 if has_cgc else 0)
 
-        r_good = (18 if ss == "정인" else (12 if ss in ("정관", "식신", "비견") else 0)) + (14 if has_hap else 0) + def_hit * 7 - (12 if has_wonjin else 0) - (10 if has_chung else 0)
-        r_bad = (18 if has_wonjin else 0) + (14 if has_hyung or has_pa_hae else 0) + (12 if ss in ("겁재", "상관") else 0) + (12 if has_chung else 0)
+        r_good = d_gb // 2 + (18 if ss == "정인" else (12 if ss in ("정관", "식신", "비견") else 0)) + (14 if has_hap else 0) + def_hit * 7 - (12 if has_wonjin else 0) - (10 if has_chung else 0)
+        r_bad = d_bb // 2 + (18 if has_wonjin else 0) + (14 if has_hyung or has_pa_hae else 0) + (12 if ss in ("겁재", "상관") else 0) + (12 if has_chung else 0)
 
-        h_bad = (22 if has_cgc else 0) + (16 if has_day_chung or has_month_chung else (10 if has_chung else 0)) + (14 if has_hyung else 0) + (10 if ss == "편관" else 0) + exc_hit * 8
+        h_bad = d_bb + (22 if has_cgc else 0) + (16 if has_day_chung or has_month_chung else (10 if has_chung else 0)) + (14 if has_hyung else 0) + (10 if ss == "편관" else 0) + exc_hit * 8
 
         rows.append({
             "year": yr,
@@ -3308,7 +3335,7 @@ def _build_concrete_life_readings(
     if jaeseong_cnt == 0:
         wealth_notes.append(
             "타고난 구조에서 아버지와 재물의 자리가 매우 약하게 잡혀 있어, 어린 시절부터 아버지와 떨어져 지내거나 "
-            "함께 살더라도 정서적 거리감이 컸을 가능성이 높습니다. 경우에 따라 아버지의 건강이나 사업 부침, 혹은 이른 이별 등으로 "
+            "함께 살더라도 정서적 거리감이 컸을 가능성이 높습니다. 경우에 따라 아버지의 건강이나 사업 부진, 혹은 이른 이별 등으로 "
             "든든한 울타리 역할을 기대하기 어려웠을 수 있으며, 재물 역시 저절로 들어오기보다 본인이 발로 뛰어 직접 만들어야 "
             "손에 쥐는 흐름이어서 초반에는 돈이 모여도 쉽게 빠져나가는 시행착오를 겪기 쉽습니다."
         )

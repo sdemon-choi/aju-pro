@@ -923,7 +923,11 @@ def compute_yearly_fortune(
     love_score = min(98, max(40, score + (6 if any("합" in r for r in reasons) else (-4 if any("충" in r for r in reasons) else 0))))
     health_score = min(98, max(40, score + (-6 if any("충" in r or "형" in r for r in reasons) else 3)))
 
-    birth_year = int((saju_data.get("solar") or {}).get("year") or target_year)
+    birth_year = int(
+        (saju_data.get("input") or {}).get("solar", {}).get("year")
+        or (saju_data.get("solar") or {}).get("year")
+        or target_year
+    )
     k_age = max(1, target_year - birth_year + 1)
 
     # 1~12월 점수를 계산해 상반기(1~6월) vs 하반기(7~12월) 실제 흐름 산출
@@ -1053,7 +1057,11 @@ def compute_yearly_fortune(
 def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]:
     """인생 전체 10년 대운별 유료급 심층 풀이 목록 (앞 5년/뒤 5년 7:3 흐름 + 사건·경사·고비 + 6대 분야)."""
     timeline = compute_daeun_timeline(saju_data)
-    birth_year = int((saju_data.get("solar") or {}).get("year") or datetime.date.today().year)
+    birth_year = int(
+        (saju_data.get("input") or {}).get("solar", {}).get("year")
+        or (saju_data.get("solar") or {}).get("year")
+        or datetime.date.today().year
+    )
     cur_age = max(1, datetime.date.today().year - birth_year + 1)
 
     def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
@@ -1067,8 +1075,9 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
         sipsung = d["sipsung"]
         branch_sipsung = d.get("branch_sipsung") or sipsung
         reasons = d.get("reasons") or []
-        age_start = int(d.get("age", 1))
-        age_end = age_start + 9
+        age_nums = [int(x) for x in str(d.get("age_range", "")).replace("~", " ").split() if x.isdigit()]
+        age_start = age_nums[0] if age_nums else int(d.get("age", 1))
+        age_end = age_nums[1] if len(age_nums) > 1 else (age_start + 9)
         is_current = age_start <= cur_age <= age_end
 
         guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
