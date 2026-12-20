@@ -155,16 +155,21 @@
   }
 
   // -------------------------------------------------------------------------
-  // Main Nav Tabs
+  // Main Nav Tabs (홈 허브 포함 6탭)
   // -------------------------------------------------------------------------
+  const ALL_MAIN_PANELS = ["panelHome", "panelPersonal", "panelTimeline", "panelDivination", "panelPsych", "panelTools"];
+
   $("mainNav").addEventListener("click", (e) => {
     const btn = e.target.closest(".main-nav-btn");
     if (!btn) return;
     const panelId = btn.dataset.panel;
     $("mainNav").querySelectorAll(".main-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    ["panelPersonal", "panelTimeline", "panelDivination", "panelPsych", "panelTools"].forEach((id) => {
+    ALL_MAIN_PANELS.forEach((id) => {
       if ($(id)) $(id).classList.toggle("hidden", id !== panelId);
     });
+    if ($("resultActionsBar")) {
+      $("resultActionsBar").classList.toggle("hidden", !currentManseryeokData || panelId === "panelHome");
+    }
     if (panelId === "panelPsych" && !psychTestsCache) {
       loadPsychTests();
     }
@@ -1142,6 +1147,7 @@
     if (!item) return;
 
     const isDaily = currentActivePeriod === "daily";
+    const isYearly = currentActivePeriod === "yearly";
     const isDaeun = currentActivePeriod === "daeun";
     const cats = item.category_details || [];
     const luckyNums = (item.lucky_numbers || []).join(", ");
@@ -1152,6 +1158,59 @@
     const daeunHalfBadge = isDaeun
       ? `<div class="today-delta-pill">앞 5년(${escapeHtml(item.first_half_age_range || "")}세): ${Number(item.first_half_score || 0)}점 → 뒤 5년(${escapeHtml(item.second_half_age_range || "")}세): ${Number(item.second_half_score || 0)}점 · ${escapeHtml(item.trend_label || "")}</div>`
       : "";
+    const themeBadge = item.theme
+      ? `<div class="today-delta-pill">✦ 핵심 테마: ${escapeHtml(item.theme)}</div>`
+      : "";
+
+    // 상·하반기(년운) 또는 전반·후반 5년(대운) 심층 흐름 2단 카드
+    let halfFlowHtml = "";
+    if (isYearly && item.half_year_flow) {
+      const hf = item.half_year_flow;
+      halfFlowHtml = `
+        <div class="deep-flow-grid anim-fade-up">
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🌱 상반기 흐름 (1~6월)</span><span>평균 ${Number(hf.first_half_score)}점 · BEST ${Number(hf.first_half_best_month)}월</span></div>
+            <div class="deep-flow-body">${escapeHtml(hf.first_half_detail || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🍁 하반기 흐름 (7~12월)</span><span>평균 ${Number(hf.second_half_score)}점 · BEST ${Number(hf.second_half_best_month)}월</span></div>
+            <div class="deep-flow-body">${escapeHtml(hf.second_half_detail || "")}</div>
+          </div>
+        </div>
+      `;
+    } else if (isDaeun && (item.first_half_detail || item.second_half_detail)) {
+      halfFlowHtml = `
+        <div class="deep-flow-grid anim-fade-up">
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>☀ 전반 5년 (${escapeHtml(item.first_half_age_range || "")}세)</span><span>${Number(item.first_half_score || 0)}점 · 천간 주도</span></div>
+            <div class="deep-flow-body">${escapeHtml(item.first_half_detail || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🌙 후반 5년 (${escapeHtml(item.second_half_age_range || "")}세)</span><span>${Number(item.second_half_score || 0)}점 · 지지 주도</span></div>
+            <div class="deep-flow-body">${escapeHtml(item.second_half_detail || "")}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 경사·기회 vs 주의할 사건·고비 2단 카드
+    let keyEventsHtml = "";
+    if (item.key_events && ((item.key_events.opportunities || []).length || (item.key_events.risks || []).length)) {
+      const opps = item.key_events.opportunities || [];
+      const risks = item.key_events.risks || [];
+      keyEventsHtml = `
+        <div class="event-split-grid anim-fade-up">
+          <div class="event-box good">
+            <h4>✨ 찾아올 경사 · 핵심 기회</h4>
+            <ul>${opps.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul>
+          </div>
+          <div class="event-box risk">
+            <h4>⚠ 반드시 대비할 사건 · 고비</h4>
+            <ul>${risks.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+          </div>
+        </div>
+      `;
+    }
 
     const headerEyebrow = isDaily
       ? `${escapeHtml(item.date)} · 선택일 일운`
@@ -1184,11 +1243,15 @@
         </div>
         ${isDaily && diffBadgeText ? `<div class="today-delta-pill">${diff > 0 ? "▲" : diff < 0 ? "▼" : "•"} ${escapeHtml(diffBadgeText)}</div>` : ""}
         ${daeunHalfBadge}
-        <p class="persona-sub" style="margin-bottom:8px;">${escapeHtml(item.summary || "")}</p>
+        ${themeBadge}
+        <p class="persona-sub" style="margin-bottom:8px; line-height:1.68;">${escapeHtml(item.summary || "")}</p>
         ${auspTags.length ? `<div class="persona-keywords">${auspTags.map((t) => `<span class="persona-kw">📌 ${escapeHtml(t)}</span>`).join("")}</div>` : ""}
       </div>
 
-      <div style="font-size:0.86rem; font-weight:800; color:#0f172a; margin-bottom:6px;">분야별 운세 차트 &amp; 짧은 풀이 (100점 만점)</div>
+      ${halfFlowHtml}
+      ${keyEventsHtml}
+
+      <div style="font-size:0.88rem; font-weight:800; color:#0f172a; margin:12px 0 6px;">분야별 심층 풀이 (100점 만점)</div>
       <div class="period-cat-grid">
         ${cats.map((c, idx) => `
           <div class="period-cat-card anim-fade-up" style="animation-delay:${isReducedMotion() ? 0 : idx * 60}ms;">
@@ -1435,15 +1498,52 @@
     renderActivePeriodFortune();
     if (data.calendar) renderFortuneCalendar(data.calendar);
 
-    // Monthly 12-bar chart (순서대로 자라는 애니메이션)
+    // Monthly 12-bar chart (클릭 시 월별 유료급 상세 풀이 표시)
     const mo = data.monthly;
     $("monthlyYearInput").value = mo.year;
     const bestSet = new Set(mo.best_months.map((x) => x.month));
     const cautionSet = new Set(mo.caution_months.map((x) => x.month));
+    const renderMonthlyDetail = (mObj) => {
+      const panel = $("monthlyDetailPanel");
+      if (!panel || !mObj) return;
+      panel.classList.remove("hidden");
+      $("monthlyChart").querySelectorAll(".month-click").forEach((el) => {
+        el.classList.toggle("active", Number(el.dataset.month) === Number(mObj.month));
+      });
+      panel.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <div>
+            <strong style="font-size:0.98rem; color:#1e3a8a;">📅 ${Number(mo.year)}년 ${Number(mObj.month)}월 상세 월운 · ${escapeHtml(mObj.ganji)}(${escapeHtml(mObj.ganji_kr || "")}) · ${escapeHtml(mObj.sipsung)}</strong>
+            ${mObj.theme ? `<div style="font-size:0.78rem; color:#475569; margin-top:2px;">✦ ${escapeHtml(mObj.theme)}</div>` : ""}
+          </div>
+          <span class="badge" style="font-size:0.82rem; font-weight:800;">${Number(mObj.score)}점 / 100점</span>
+        </div>
+        <p style="margin:0 0 10px; font-size:0.85rem; color:#1e293b; line-height:1.68;">${escapeHtml(mObj.detail_reading || mObj.hint || "")}</p>
+        <div class="deep-flow-grid" style="margin:8px 0;">
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>💰 이달의 재물 · 소비</span></div>
+            <div class="deep-flow-body">${escapeHtml(mObj.wealth_tip || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>💼 이달의 일 · 사업</span></div>
+            <div class="deep-flow-body">${escapeHtml(mObj.career_tip || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>💞 이달의 관계 · 애정</span></div>
+            <div class="deep-flow-body">${escapeHtml(mObj.love_tip || "")}</div>
+          </div>
+          <div class="deep-flow-card" style="background:#fff7ed; border-color:#fed7aa;">
+            <div class="deep-flow-head" style="color:#9a3412;"><span>⚠ 이달 주의 및 전략</span></div>
+            <div class="deep-flow-body" style="color:#7c2d12;">${escapeHtml(mObj.caution || "")}</div>
+          </div>
+        </div>
+      `;
+    };
+
     $("monthlyChart").innerHTML = mo.months.map((m, idx) => {
       const cls = bestSet.has(m.month) ? "best" : (cautionSet.has(m.month) ? "caution" : "");
       return `
-        <div class="m-col" title="${escapeHtml(m.label)} ${escapeHtml(m.ganji)}(${escapeHtml(m.sipsung)}) ${Number(m.score)}점 - ${escapeHtml((m.reasons || []).join(", "))}">
+        <div class="m-col month-click" data-month="${Number(m.month)}" title="클릭해서 ${escapeHtml(m.label)} ${escapeHtml(m.ganji)} 상세 월운 보기 (${Number(m.score)}점)">
           <div class="m-score">${Number(m.score)}</div>
           <div class="m-bar-wrap"><div class="m-bar anim-col-grow ${cls}" style="height:${Number(m.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 45}ms;"></div></div>
           <div class="m-label">${escapeHtml(m.label)}</div>
@@ -1451,6 +1551,16 @@
         </div>
       `;
     }).join("");
+    $("monthlyChart").querySelectorAll(".month-click").forEach((col) => {
+      col.addEventListener("click", () => {
+        const mNum = Number(col.dataset.month);
+        const found = mo.months.find((x) => Number(x.month) === mNum);
+        if (found) renderMonthlyDetail(found);
+      });
+    });
+    const curMonthNum = new Date().getMonth() + 1;
+    const defaultMonthObj = mo.months.find((x) => Number(x.month) === curMonthNum) || mo.months[0];
+    if (defaultMonthObj) renderMonthlyDetail(defaultMonthObj);
 
     $("bestMonthsList").innerHTML = mo.best_months.map((x) => `
       <div class="list-item-card good">
@@ -1735,24 +1845,43 @@
       currentManseryeokData = sajuData;
       renderManseryeok(sajuData, elapsedMs);
 
-      // 결과가 나오면 상단 액션 바 표시 + 미리보기 목차 숨김 + 입력 폼 자동 접기(1줄 요약)
+      // 결과가 나오면 상단 프로필 칩 갱신 + 액션 바 표시 + 미리보기 목차 숨김 + 입력 폼 자동 접기(1줄 요약)
       if ($("resultActionsBar")) $("resultActionsBar").classList.remove("hidden");
       if ($("magazinePreviewShelf")) $("magazinePreviewShelf").classList.add("hidden");
+      if ($("selectedContentBanner")) $("selectedContentBanner").classList.add("hidden");
+      if ($("btnSubmit")) $("btnSubmit").textContent = "내 사주 바로 보기";
       const formDet = $("inputFormDetails");
+      const nm = payload.name ? `${payload.name} · ` : "";
+      const tmTxt = payload.unknown_time ? "시간 모름" : `${String(payload.hour).padStart(2, "0")}:${String(payload.minute).padStart(2, "0")}`;
+      const cityTxt = payload.birth_city ? ` · ${payload.birth_city}` : "";
+      const summaryLabel = `${nm}${payload.year}.${String(payload.month).padStart(2, "0")}.${String(payload.day).padStart(2, "0")} ${tmTxt} (${payload.gender}${cityTxt})`;
       if (formDet) {
-        const nm = payload.name ? `${payload.name} · ` : "";
-        const tmTxt = payload.unknown_time ? "시간 모름" : `${String(payload.hour).padStart(2, "0")}:${String(payload.minute).padStart(2, "0")}`;
-        const cityTxt = payload.birth_city ? ` · ${payload.birth_city}` : "";
-        if ($("inputSummaryTitle")) {
-          $("inputSummaryTitle").textContent = `${nm}${payload.year}.${String(payload.month).padStart(2, "0")}.${String(payload.day).padStart(2, "0")} ${tmTxt} (${payload.gender}${cityTxt})`;
-        }
+        if ($("inputSummaryTitle")) $("inputSummaryTitle").textContent = summaryLabel;
         if ($("inputToggleHint")) $("inputToggleHint").textContent = "다시 입력하기 ▾";
         formDet.open = false;
       }
+      if ($("topProfilePill")) {
+        const shortName = payload.name || `${payload.year}.${String(payload.month).padStart(2, "0")}.${String(payload.day).padStart(2, "0")}`;
+        $("topProfilePill").textContent = `👤 ${shortName} (${payload.gender}) · 변경`;
+        $("topProfilePill").classList.add("registered");
+      }
 
-      // 비동기 병렬 실행: (1) 오늘·월별·대운 운세 즉시 로드 + (2) AI 10대 심층 리포트 생성
-      loadTodayAndMonthly(sajuData);
+      // 비동기 병렬 실행: (1) 오늘·월별·대운 운세 즉시 로드 + (2) 13대 심층 리포트 생성
+      const tmPromise = loadTodayAndMonthly(sajuData);
       runInterpretation(sajuData, seq);
+
+      // 홈 허브에서 특정 콘텐츠(신년운세·10년 대운·운세 달력 등)를 골라 들어온 경우 즉시 해당 화면으로 안내
+      if (pendingHubTarget) {
+        const dest = pendingHubTarget;
+        pendingHubTarget = null;
+        if (dest === "yearly_fortune" || dest === "daeun_fortune" || dest === "today_calendar") {
+          await tmPromise;
+          routeToLoadedHubContent(dest);
+        } else if (dest === "manseryeok_only") {
+          if ($("expertManseryeokDetails")) $("expertManseryeokDetails").open = true;
+          $("manseryeokSection")?.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+        }
+      }
     } catch (err) {
       alert(err.message);
     }
@@ -1816,10 +1945,142 @@
   });
 
   let pendingThemeGroup = null;
+  let pendingHubTarget = null;
+
+  const HUB_CONTENT_META = {
+    saju_full: { title: "📜 정통 종합 사주 (13대 심층 감정)", sub: "생년월일을 입력하시면 사주 총평, 답답함 해소 시기, 고비·경사 연표와 13대 심층 리포트를 바로 보여드려요.", cta: "정통 종합 사주 바로 보기", needsSaju: true },
+    yearly_fortune: { title: "📆 2026 · 2027 신년운세 (년운)", sub: "생년월일을 입력하시면 상·하반기 승부처, 올해의 경사·주의 사건, 12개월 상세 월운으로 바로 이동해요.", cta: "신년운세(년운) 바로 보기", needsSaju: true },
+    daeun_fortune: { title: "⏳ 10년 대운별 평생 상세 풀이", sub: "생년월일을 입력하시면 앞 5년·뒤 5년 흐름과 10년 대운별 심층 풀이 화면으로 바로 이동해요.", cta: "10년 대운 풀이 바로 보기", needsSaju: true },
+    today_calendar: { title: "🗓 오늘의 운세 · 월운 · 운세 달력", sub: "생년월일을 입력하시면 오늘 일진과 날씨·이사·이발·미팅 무난일 달력으로 바로 이동해요.", cta: "오늘의 운세 · 달력 보기", needsSaju: true },
+    theme_career: { title: "💰 재물 · 사업 · 이직운 집중 풀이", sub: "생년월일을 입력하시면 돈이 모이는 공식과 직업·이직 타이밍 풀이로 바로 안내해 드려요.", cta: "재물·직업운 바로 보기", needsSaju: true, group: "career" },
+    theme_relation: { title: "💞 연애 · 배우자 · 대인관계 풀이", sub: "생년월일을 입력하시면 인연의 흐름과 배우자궁 심층 풀이로 바로 안내해 드려요.", cta: "연애·배우자운 바로 보기", needsSaju: true, group: "relation" },
+    theme_life_stage: { title: "🌱 초년 · 중년 · 말년 인생 3시기 풀이", sub: "생년월일을 입력하시면 0~30세 · 30~60세 · 60세 이후 큰 흐름으로 바로 안내해 드려요.", cta: "초·중·말년운 바로 보기", needsSaju: true, group: "life_stage" },
+    theme_health: { title: "🩺 건강 체질 · 개운 플랜", sub: "생년월일을 입력하시면 오행 한열 체질과 생활 속 개운 루틴 풀이로 바로 안내해 드려요.", cta: "건강·개운 플랜 보기", needsSaju: true, group: "health" },
+    manseryeok_only: { title: "🧭 정밀 만세력 조회 (전통·자연시 비교)", sub: "생년월일을 입력하시면 두 가지 만세력 자동 비교와 지장간·신살·오행 분포표를 바로 열어드려요.", cta: "정밀 만세력 바로 보기", needsSaju: true },
+  };
 
   function openMainPanel(panelId) {
     const navBtn = document.querySelector(`.main-nav-btn[data-panel="${panelId}"]`);
     if (navBtn) navBtn.click();
+  }
+
+  function routeToLoadedHubContent(contentKey) {
+    if (contentKey === "saju_full") {
+      openMainPanel("panelPersonal");
+      if (currentSections && currentSections.length) renderSectionsByGroup("all");
+      return;
+    }
+    if (contentKey === "manseryeok_only") {
+      openMainPanel("panelPersonal");
+      if ($("expertManseryeokDetails")) $("expertManseryeokDetails").open = true;
+      $("manseryeokSection")?.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+      return;
+    }
+    if (contentKey === "yearly_fortune") {
+      openMainPanel("panelTimeline");
+      const yrBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="yearly"]');
+      if (yrBtn) yrBtn.click();
+      return;
+    }
+    if (contentKey === "daeun_fortune") {
+      openMainPanel("panelTimeline");
+      const dBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="daeun"]');
+      if (dBtn) dBtn.click();
+      return;
+    }
+    if (contentKey === "today_calendar") {
+      openMainPanel("panelTimeline");
+      const dayBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="daily"]');
+      if (dayBtn) dayBtn.click();
+      return;
+    }
+    const meta = HUB_CONTENT_META[contentKey];
+    if (meta && meta.group) {
+      openMainPanel("panelPersonal");
+      if (currentSections && currentSections.length) {
+        renderSectionsByGroup(meta.group);
+        $("tabBar")?.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+      } else {
+        pendingThemeGroup = meta.group;
+      }
+    }
+  }
+
+  function enterHubContent(contentKey) {
+    // 1) 사주 입력 없이 바로 들어가는 독립 콘텐츠
+    if (contentKey === "compat") {
+      openMainPanel("panelTools");
+      const cBtn = document.querySelector('#toolsSubNav .sub-pill-btn[data-tool="panelCompat"]');
+      if (cBtn) cBtn.click();
+      if (currentManseryeokData && $("btnFillAFromPersonal")) $("btnFillAFromPersonal").click();
+      return;
+    }
+    if (contentKey === "auspicious") {
+      openMainPanel("panelTools");
+      const aBtn = document.querySelector('#toolsSubNav .sub-pill-btn[data-tool="panelAuspicious"]');
+      if (aBtn) aBtn.click();
+      return;
+    }
+    if (contentKey === "tarot" || contentKey === "iching" || contentKey === "qimen") {
+      openMainPanel("panelDivination");
+      const subMap = { tarot: "divTarot", iching: "divIching", qimen: "divQimen" };
+      const sBtn = document.querySelector(`#divSubNav .sub-pill-btn[data-sub="${subMap[contentKey]}"]`);
+      if (sBtn) sBtn.click();
+      return;
+    }
+    if (contentKey === "psych") {
+      openMainPanel("panelPsych");
+      return;
+    }
+    if (contentKey === "time_finder") {
+      openMainPanel("panelPersonal");
+      if ($("inputFormDetails")) $("inputFormDetails").open = true;
+      if ($("btnOpenTimeFinderLink")) $("btnOpenTimeFinderLink").click();
+      return;
+    }
+
+    // 2) 내 사주 기반 콘텐츠: 이미 등록되어 있으면 즉시 결과로 이동, 미등록이면 선택한 콘텐츠 전용 Step-1 입력 열기
+    if (currentManseryeokData) {
+      routeToLoadedHubContent(contentKey);
+      return;
+    }
+
+    const meta = HUB_CONTENT_META[contentKey] || HUB_CONTENT_META.saju_full;
+    pendingHubTarget = contentKey;
+    pendingThemeGroup = meta.group || null;
+    openMainPanel("panelPersonal");
+    if ($("magazinePreviewShelf")) $("magazinePreviewShelf").classList.add("hidden");
+    if ($("selectedContentBanner")) {
+      $("selectedContentBanner").classList.remove("hidden");
+      if ($("selectedContentTitle")) $("selectedContentTitle").textContent = meta.title;
+      if ($("selectedContentSub")) $("selectedContentSub").textContent = meta.sub;
+    }
+    if ($("btnSubmit")) $("btnSubmit").textContent = meta.cta;
+    if ($("inputFormDetails")) $("inputFormDetails").open = true;
+    if ($("name")) $("name").focus();
+  }
+
+  document.querySelectorAll("[data-hub-content]").forEach((btn) => {
+    btn.addEventListener("click", () => enterHubContent(btn.dataset.hubContent));
+  });
+
+  if ($("btnBrandHome")) $("btnBrandHome").addEventListener("click", () => openMainPanel("panelHome"));
+  if ($("btnGoHomeFromResult")) $("btnGoHomeFromResult").addEventListener("click", () => openMainPanel("panelHome"));
+  if ($("btnBackToHome")) $("btnBackToHome").addEventListener("click", () => openMainPanel("panelHome"));
+  if ($("btnTimelineGoInput")) {
+    $("btnTimelineGoInput").addEventListener("click", () => enterHubContent("yearly_fortune"));
+  }
+  if ($("topProfilePill")) {
+    $("topProfilePill").addEventListener("click", () => {
+      openMainPanel("panelPersonal");
+      if ($("inputFormDetails")) $("inputFormDetails").open = true;
+      if ($("selectedContentBanner")) {
+        $("selectedContentBanner").classList.remove("hidden");
+        if ($("selectedContentTitle")) $("selectedContentTitle").textContent = currentManseryeokData ? "👤 내 사주 정보 변경" : "👤 내 사주 등록하기";
+        if ($("selectedContentSub")) $("selectedContentSub").textContent = "한 번만 등록해 두면 정통사주·신년운세·10년 대운·월운·궁합·택일에서 자동으로 이어집니다.";
+      }
+      if ($("name")) $("name").focus();
+    });
   }
 
   // 테마별 사주관 퀵 입구 (3x2)

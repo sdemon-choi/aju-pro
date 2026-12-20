@@ -576,38 +576,42 @@ def compute_period_fortunes(
         "action_tip": f"주 초반에 이번 주 핵심 목표 2가지를 메모하고, 기운이 가장 좋은 {wk_best['weekday']}요일에 집중 실행해 보세요.",
     }
 
-    # 달운(이번 달): dt.year, dt.month 15일 기준 월건 풀이
+    # 달운(이번 달): dt.year, dt.month 15일 기준 월건 심층 풀이
     mc = calculate_saju(year=dt.year, month=dt.month, day=15, hour=12, minute=0, gender="남", daeun_count=5)
     mp = mc["pillars"]["month"]
     m_score, m_reasons, m_ss = _score_stem_branch_against_chart(saju_data, mp["gan_idx"], mp["ji_idx"])
+    m_guide = SIPSUNG_DEEP_GUIDE.get(m_ss, SIPSUNG_DEEP_GUIDE["정인"])
+    m_opps, m_risks, m_inter = _describe_luck_events(m_reasons, m_ss, f"{dt.month}월")
     m_work = min(98, max(40, m_score + (5 if m_ss in ("정관", "편관", "식신", "정인") else -1)))
     m_money = min(98, max(40, m_score + (6 if m_ss in ("정재", "편재") else -1)))
     m_cash = min(98, max(40, m_score + (4 if m_ss in ("정재", "식신") else -3)))
     m_love = min(98, max(40, m_score + (5 if any("합" in r for r in m_reasons) else -2)))
     m_health = min(98, max(40, m_score + (-5 if any("충" in r or "형" in r for r in m_reasons) else 2)))
     mo_cats = [
-        {"key": "overall", "label": "전체운", "score": m_score, "score_text": f"100점 만점에 {m_score}점",
-         "reading": f"{dt.month}월은 {SIPSUNG_TODAY_HINT.get(m_ss, '차분히 균형을 잡아가기 좋은 달이에요.')}"},
+        {"key": "overall", "label": "이달 총운", "score": m_score, "score_text": f"100점 만점에 {m_score}점",
+         "reading": f"{dt.month}월은 '{m_guide['theme']}'의 흐름이 들어오는 달입니다. {m_guide['overview']} {m_inter}"},
         {"key": "wealth", "label": "재물운", "score": m_money, "score_text": f"100점 만점에 {m_money}점",
-         "reading": "한 달 단위 수입·저축 목표를 세우고 꾸준히 지키면 실속이 차곡차곡 쌓이는 흐름이에요."},
+         "reading": m_guide["wealth_good"] if m_money >= 75 else m_guide["wealth_caution"]},
         {"key": "career", "label": "사업·일운", "score": m_work, "score_text": f"100점 만점에 {m_work}점",
-         "reading": "협업과 역할 분담을 명확히 해둘수록 이달 성과가 또렷하게 드러납니다."},
+         "reading": m_guide["career_good"] if m_work >= 75 else m_guide["career_caution"]},
         {"key": "cashflow", "label": "금전·소비운", "score": m_cash, "score_text": f"100점 만점에 {m_cash}점",
-         "reading": "월말 지출이 몰리지 않도록 고정비와 변동비를 나눠 관리해 보세요."},
+         "reading": m_guide["cashflow"]},
         {"key": "love", "label": "애정·관계운", "score": m_love, "score_text": f"100점 만점에 {m_love}점",
-         "reading": "진심을 담아 꾸준히 소통하면 오래가는 신뢰가 단단해지는 달이에요."},
+         "reading": m_guide["love_good"] if m_love >= 75 else m_guide["love_caution"]},
         {"key": "health", "label": "건강·컨디션운", "score": m_health, "score_text": f"100점 만점에 {m_health}점",
-         "reading": "계절 변화에 맞춰 수면과 식사 리듬을 일정하게 유지하는 것이 가장 좋은 보약이에요."},
+         "reading": m_guide["health"]},
     ]
     monthly_current = {
-        "period_label": f"{dt.year}년 {dt.month}월 (달운 · {mp['ganji']}({mp['ganji_kr']})월)",
+        "period_label": f"{dt.year}년 {dt.month}월 월운 ({mp['ganji']}({mp['ganji_kr']})월 · {m_ss})",
+        "theme": m_guide["theme"],
         "overall_score": m_score,
         "score_text": f"100점 만점에 {m_score}점",
-        "summary": f"{dt.year}년 {dt.month}월 전체 흐름은 100점 만점에 {m_score}점이에요. {SIPSUNG_TODAY_HINT.get(m_ss, '')}",
+        "summary": f"{dt.year}년 {dt.month}월({mp['ganji']}월)은 100점 만점에 {m_score}점이며 '{m_guide['theme']}'가 핵심입니다. {m_guide['overview']} {m_inter}".strip(),
+        "key_events": {"opportunities": m_opps, "risks": m_risks},
         "category_details": mo_cats,
         "lucky_numbers": daily["lucky_numbers"],
-        "caution_tip": "이달 중 큰 계약이나 이동은 아래 운세 달력에서 점수가 높고 비교적 무난한 날을 골라 진행해 보세요.",
-        "action_tip": f"{dt.month}월 말까지 꼭 끝내고 싶은 핵심 과제 1가지를 달력에 표시해 두고 차근차근 진행해 보세요.",
+        "caution_tip": f"이달 주의 포인트: {m_risks[0]}. 큰 계약이나 이동은 아래 운세 달력에서 ☀️ 표시(82점 이상) 날을 골라 진행해 보세요.",
+        "action_tip": f"{m_guide['strategy']} {dt.month}월 말까지 꼭 끝내고 싶은 핵심 과제 1가지를 달력에 표시해 두고 집중해 보세요.",
     }
 
     return {
@@ -617,15 +621,239 @@ def compute_period_fortunes(
     }
 
 
+SIPSUNG_DEEP_GUIDE: dict[str, dict[str, str]] = {
+    "비견": {
+        "theme": "주체성 강화 · 독립과 자립 · 내 기준을 세우는 시기",
+        "overview": "스스로 중심을 잡고 주도권을 쥐려는 기운이 뚜렷해집니다. 남의 의견에 휘둘리기보다 내가 옳다고 믿는 방향으로 밀고 나갈 때 성과가 커집니다.",
+        "wealth_good": "내 실력과 직접적인 노력이 그대로 수입으로 연결되는 흐름입니다. 동업이나 남의 손에 맡기기보다 단독 명의나 내가 직접 통제할 수 있는 자산·사업 구조에서 실속이 쌓입니다.",
+        "wealth_caution": "주변 지인과의 공동 투자, 보증, 무리한 자존심 지출로 돈이 새기 쉬운 구간입니다. 수입이 들어와도 분배나 경쟁 비용이 커질 수 있으니 지갑과 계약 명의를 철저히 분리하세요.",
+        "career_good": "독립적인 프로젝트, 1인 책임 직무, 프리랜서·전문직 영역에서 존재감이 크게 살아납니다. 내 이름을 걸고 추진하는 일일수록 평가와 권한이 함께 따라옵니다.",
+        "career_caution": "동료나 경쟁자와 주도권 다툼이 생기기 쉬워 협업 피로가 커질 수 있습니다. 고집으로 밀어붙이기보다 역할과 권한의 경계를 문서로 명확히 해두는 편이 안전합니다.",
+        "cashflow": "고정비 외에 모임·경조사·체면 지출이 늘기 쉬우므로 월별 지출 상한선을 미리 정해두세요. 남과 비교하는 소비만 줄여도 현금 여력이 눈에 띄게 달라집니다.",
+        "love_good": "서로의 개성과 생활 리듬을 존중하는 대등한 파트너십이 잘 맞습니다. 취미나 목표를 함께 나누는 관계에서는 친구처럼 편안한 신뢰가 깊어집니다.",
+        "love_caution": "내 방식대로만 이끌려다 배우자나 연인과 사소한 주도권 갈등이 생기기 쉽습니다. 옳고 그름을 따지기 전에 상대의 입장을 먼저 한 번 들어주는 여유가 필요합니다.",
+        "health": "체력과 버티는 힘은 좋은 편이지만 스스로 무리하는 경향이 있어 근육 긴장·피로 누적이 찾아오기 쉽습니다. 주 2~3회 땀을 빼는 유산소 운동으로 에너지를 순환시키세요.",
+        "opportunity_event": "독립·분가·단독 프로젝트 수주, 내 브랜드나 전문 영역을 확립할 기회",
+        "risk_event": "동료·형제·지인과의 금전 마찰, 자존심 대립으로 인한 기회 손실",
+        "strategy": "혼자서도 완결할 수 있는 핵심 무기를 하나 만들고, 돈과 계약만큼은 지인이라도 명확한 기준을 지키세요.",
+    },
+    "겁재": {
+        "theme": "강한 승부욕 · 경쟁 돌파 · 재물 변동과 판 바꾸기",
+        "overview": "주변과의 경쟁 구도가 뚜렷해지고 판을 크게 뒤집고 싶은 승부욕이 강하게 올라옵니다. 에너지를 잘 쓰면 단기간에 큰 돌파구를 열지만, 과열되면 손실도 커질 수 있는 양날의 시기입니다.",
+        "wealth_good": "경쟁 입찰, 영업 확장, 과감한 구조 개편을 통해 큰 매출이나 목돈을 움직일 기회가 열립니다. 다만 들어온 돈이 머물도록 안전 자산으로 바로 묶어두는 장치가 필수입니다.",
+        "wealth_caution": "예상치 못한 지출, 투자 손실, 지인의 금전 부탁이나 동업 트러블로 재물이 흩어지기 쉬운 구간입니다. '확실한 대박'처럼 보이는 제안일수록 한 발 물러서서 검증하세요.",
+        "career_good": "위기 돌파, 신규 시장 개척, 치열한 경쟁 현장에서 남들보다 한 발 앞서는 추진력이 빛납니다. 어려운 과제를 맡아 해결하면 단번에 입지가 달라집니다.",
+        "career_caution": "팀 내 알력이나 공적 가로채기, 성급한 이직 충동이 찾아올 수 있습니다. 감정적으로 판을 깨기보다 실적을 기록으로 남겨 내 몫을 단단히 지키세요.",
+        "cashflow": "현금이 통장에 오래 머물지 않고 빠르게 빠져나가기 쉬운 흐름입니다. 급여나 매출이 들어오는 날 자동이체로 비상금·저축을 먼저 떼어두는 선저축 전략이 가장 효과적입니다.",
+        "love_good": "강렬한 끌림과 활력이 살아나 관계에 새로운 자극이 생깁니다. 함께 활동적인 여행이나 공동 목표에 도전하면 열정이 긍정적으로 풀립니다.",
+        "love_caution": "질투심이나 경쟁심, 제3자의 개입으로 관계가 예민해지기 쉽습니다. 배우자·연인에게 지기 싫어하는 말투만 줄여도 큰 다툼을 미리 막을 수 있습니다.",
+        "health": "신경이 예민해지고 과로·수면 부족으로 열이 오르거나 혈압·심박 피로가 쌓이기 쉽습니다. 승부욕을 내려놓고 하루 20분이라도 완전히 쉬는 이완 루틴을 만드세요.",
+        "opportunity_event": "경쟁을 뚫고 따내는 대형 성과, 위기를 기회로 바꾸는 과감한 전환",
+        "risk_event": "갑작스러운 손재(지출·투자 손실), 동업·보증 분쟁, 주변인과의 갈등",
+        "strategy": "돈을 지키기 위한 안전장치(분산·선저축)를 먼저 깔아두고, 강한 승부욕은 투자 도박이 아니라 내 실력과 영업력 확장에 쓰세요.",
+    },
+    "식신": {
+        "theme": "꾸준한 생산력 · 전문성 숙성 · 실속과 복록이 쌓이는 시기",
+        "overview": "억지로 애쓰지 않아도 아이디어가 자연스럽게 흐르고, 내가 만든 결과물이 차곡차곡 실속으로 돌아오는 안정적인 생산기입니다. 조급함을 버리고 꾸준히 쌓을수록 큰 복록이 열립니다.",
+        "wealth_good": "내 기술·콘텐츠·서비스가 꾸준한 현금흐름을 만들어내는 알짜 재물운입니다. 한 방의 투기보다 정기 수익, 반복 매출, 장기 적립식 자산에서 탄탄한 성과가 납니다.",
+        "wealth_caution": "편안함에 안주해 지출 관리가 느슨해지거나 취미·미식·여가 소비가 야금야금 커질 수 있습니다. 소소한 정기 구독과 생활비만 점검해도 저축률이 크게 올라갑니다.",
+        "career_good": "기획·연구·개발·교육·창작·상담 등 내 전문성을 깊게 파고드는 일에서 높은 평가를 받습니다. 묵묵히 쌓은 포트폴리오가 자연스럽게 다음 기회로 이어집니다.",
+        "career_caution": "속도가 다소 느려지거나 변화에 소극적일 수 있는 시기입니다. 완성도에만 매달려 마감이나 홍보 타이밍을 놓치지 않도록 중간 점검 일정을 잡아두세요.",
+        "cashflow": "수입과 지출의 균형이 비교적 부드럽게 유지되는 시기입니다. 생활의 질을 높이면서도 전체 수입의 20~30%는 자동으로 쌓이도록 구조를 만들어두기 좋습니다.",
+        "love_good": "따뜻하고 다정한 분위기가 살아나 연애·가정 모두 편안한 온기가 돕니다. 함께 맛있는 식사를 나누고 소소한 일상을 공유할수록 애정이 단단해집니다.",
+        "love_caution": "표현을 아끼거나 너무 익숙해져 상대에게 무심하게 비칠 수 있습니다. 고마운 마음은 속으로만 두지 말고 짧은 말과 행동으로 자주 건네세요.",
+        "health": "전반적으로 회복력이 좋은 편이나, 식복이 늘어 과식·체중 증가·소화기 부담이 생기기 쉽습니다. 규칙적인 식사량 조절과 가벼운 산책이 최고의 컨디션 관리법입니다.",
+        "opportunity_event": "전문 자격·작품·서비스 출시, 꾸준한 수익원 확보, 가정 내 기쁜 경사",
+        "risk_event": "안일함으로 인한 기회 지연, 과식·생활 리듬 느슨해짐",
+        "strategy": "내가 가장 잘하는 한 우물을 깊게 파서 '잠자는 동안에도 가치를 만드는 결과물'을 남기는 데 집중하세요.",
+    },
+    "상관": {
+        "theme": "탁월한 표현력 · 혁신과 반전 · 기존 틀을 깨는 변화의 시기",
+        "overview": "감각이 예리해지고 기존의 답답한 틀을 바꾸고 싶은 혁신 에너지가 강하게 분출됩니다. 말·글·기획·트렌드 감각이 크게 빛나지만, 직설적인 언행과 권위 충돌을 다스리는 지혜가 관건입니다.",
+        "wealth_good": "남들이 못 보는 틈새를 포착해 아이디어·마케팅·브랜딩·특수 기술로 빠른 수익을 올리기 좋습니다. 새로운 수익 모델이나 부업·창업 아이디어가 빛을 발합니다.",
+        "wealth_caution": "기분이나 충동에 따라 일을 벌였다가 유지 비용이 커지거나, 구설·계약 분쟁으로 예상치 못한 비용이 나갈 수 있습니다. 새 시도는 작은 규모로 검증한 뒤 키우세요.",
+        "career_good": "프레젠테이션, 영업, 디자인, 방송·미디어, 문제 해결 분야에서 독보적인 두각을 나타냅니다. 답답하던 조직이나 업무 방식을 새롭게 바꿀 전기가 마련됩니다.",
+        "career_caution": "상사·조직·규정과 부딪히거나 참아왔던 불만이 터져 이직·퇴사 충동이 강해질 수 있습니다. 대안 없이 감정적으로 사표를 던지기보다 다음 자리를 확보한 뒤 움직이세요.",
+        "cashflow": "수입의 기복이 생기기 쉬운 시기이므로, 잘 벌릴 때 미리 예비비를 확보해 두어야 합니다. 트렌드·자기표현 소비가 과해지지 않게 24시간 보류 규칙을 써보세요.",
+        "love_good": "매력과 센스가 돋보여 이성의 시선을 끌기 쉽고, 대화가 잘 통하는 새로운 인연이 다가오기 좋은 흐름입니다. 유머와 섬세한 표현이 관계에 생기를 불어넣습니다.",
+        "love_caution": "상대의 단점이 유독 크게 보여 날카로운 말 한마디로 깊은 상처를 주기 쉽습니다. 감정이 올라올 때는 10초만 숨을 고르고 부드러운 표현으로 바꿔 말하세요.",
+        "health": "머리를 많이 쓰고 신경을 곤두세워 불면·두통·목과 호흡기 피로가 찾아오기 쉽습니다. 디지털 기기에서 잠시 떨어져 조용히 뇌를 쉬게 하는 시간이 꼭 필요합니다.",
+        "opportunity_event": "파격적인 이직·창업·콘텐츠 흥행, 막힌 문제를 뒤집는 창의적 돌파",
+        "risk_event": "말실수·구설수, 상사·기관과의 마찰, 성급한 결정으로 인한 후회",
+        "strategy": "날카로운 비판 에너지를 사람에게 쏟지 말고 '문제를 고치는 기획과 결과물'로 전환하면 최고의 성과가 납니다.",
+    },
+    "편재": {
+        "theme": "활동 반경 확장 · 큰 기회와 인맥 · 유동 재물이 움직이는 시기",
+        "overview": "시야가 넓어지고 바깥으로 뻗어나가며 새로운 사람·시장·기회를 만나는 역동적인 확장기입니다. 움직인 만큼 판이 커지므로, 큰 그림을 보되 실속을 챙기는 마감력이 중요합니다.",
+        "wealth_good": "사업 확장, 영업 성과, 투자·부업·부동산·유통 등 큰 단위의 유동 재물이 활발하게 움직입니다. 정보력과 인맥을 잘 연결하면 기대 이상의 수익 기회를 잡을 수 있습니다.",
+        "wealth_caution": "들어오는 돈만큼 나가는 돈도 커져 '빛 좋은 개살구'가 되기 쉽습니다. 무리한 레버리지나 검증되지 않은 지인 투자처는 피하고 수익의 일부는 반드시 안전자산으로 잠그세요.",
+        "career_good": "대외 영업, 제휴, 해외·출장, 신규 사업 개발, 프리랜서 활동에서 무대가 크게 넓어집니다. 책상 안에만 머물지 않고 현장을 발로 뛸수록 좋은 제안이 들어옵니다.",
+        "career_caution": "벌여놓은 일이 너무 많아 정작 핵심 하나를 끝맺지 못할 위험이 있습니다. 욕심을 줄여 수익성과 가능성이 가장 높은 2가지 프로젝트에 에너지를 모으세요.",
+        "cashflow": "현금 흐름의 진폭이 커지는 시기입니다. 대금 결제일과 지출일을 캘린더로 철저히 관리하고, 최소 3~6개월 치 고정비 예비금을 따로 떼어두세요.",
+        "love_good": "사교 모임과 외부 활동을 통해 매력적인 인연을 만날 확률이 높아집니다. 시원시원하고 여유 있는 태도가 상대에게 큰 호감을 줍니다.",
+        "love_caution": "바쁜 외부 일정과 잦은 모임 때문에 정작 가장 가까운 가족·연인이 소외감을 느낄 수 있습니다. 일과 관계의 균형을 의식적으로 챙겨주세요.",
+        "health": "이동과 약속이 많아 체력 소모가 크고, 잦은 외식·음주로 간과 위장에 부담이 쌓이기 쉽습니다. 바쁠수록 주 2일은 술과 야식을 쉬는 회복일로 비워두세요.",
+        "opportunity_event": "매출 급증·신규 판로 개척·뜻밖의 투자/부수입 기회·귀인 인맥 확장",
+        "risk_event": "과도한 확장으로 인한 자금 경색, 잦은 지출, 집중력 분산",
+        "strategy": "기회가 몰려올 때일수록 '무엇을 하지 않을지'를 먼저 정하고, 번 돈의 30% 이상은 건드리지 않는 안전 계좌에 따로 쌓으세요.",
+    },
+    "정재": {
+        "theme": "안정과 실속 · 착실한 축재 · 신뢰가 자산이 되는 시기",
+        "overview": "화려한 요행보다 땀 흘린 만큼 정직하게 쌓이는 안정과 결실의 시기입니다. 생활의 기반을 단단히 다지고, 문서·계약·가정·재무의 틀을 안정적으로 완성하기에 가장 좋습니다.",
+        "wealth_good": "정기 급여 상승, 안정적 사업 수익, 적금·배당·실거주 자산 등 눈에 보이는 알짜 재산이 차곡차곡 늘어납니다. 계획적인 저축과 장기 자산 배분이 최고의 결과를 냅니다.",
+        "wealth_caution": "큰 손실 위험은 적지만 지나친 보수성으로 좋은 전환 기회를 놓치거나, 작은 아까움에 집착해 피로가 쌓일 수 있습니다. 꼭 필요한 자기 투자에는 과감히 쓰세요.",
+        "career_good": "성실함과 꼼꼼한 마감 능력으로 조직과 고객에게 깊은 신뢰를 얻습니다. 재무·관리·운영·전문 실무 분야에서 안정적인 승진과 장기 계약이 따릅니다.",
+        "career_caution": "급격한 변화나 모험을 피하려다 업무가 단조롭게 느껴질 수 있습니다. 기존 루틴을 지키되 업무 자동화나 새 도구를 하나씩 도입해 효율을 끌어올리세요.",
+        "cashflow": "예산 계획이 가장 잘 맞아떨어지는 황금 구간입니다. 대출 정리, 보험·고정비 리모델링, 장기 재무 목표 재설계를 실행하면 향후 몇 년이 편안해집니다.",
+        "love_good": "진중하고 책임감 있는 인연이 다가오며, 연애 중이라면 결혼·동거·미래 설계로 자연스럽게 이어지기 좋습니다. 가정 내 안정감과 신뢰가 한층 깊어집니다.",
+        "love_caution": "현실적인 계산이나 잔소리가 늘어나면 로맨틱한 분위기가 식을 수 있습니다. 가끔은 효율을 내려놓고 상대를 위한 작은 이벤트나 따뜻한 칭찬을 건네보세요.",
+        "health": "생활 리듬이 일정해져 전반적인 건강 관리가 수월한 시기입니다. 다만 앉아 있는 시간이 길어지기 쉬우니 허리·목 스트레칭과 규칙적인 걷기를 습관화하세요.",
+        "opportunity_event": "승진·연봉 협상·부동산/자산 마련·결혼 및 가정의 안정적 정착",
+        "risk_event": "지나친 경직·소심함으로 인한 기회 지연, 일상 매너리즘",
+        "strategy": "화려한 지름길보다 '매달 남는 구조'와 '신뢰할 수 있는 계약'을 차근차근 쌓아두면 평생의 든든한 기반이 됩니다.",
+    },
+    "편관": {
+        "theme": "강한 책임과 시험 · 위기 돌파 · 권위와 실력을 증명하는 시기",
+        "overview": "어깨에 얹히는 책임과 압박감이 평소보다 무거워지지만, 그만큼 어려운 과제를 정면 돌파해 한 단계 높은 지위로 올라설 수 있는 단련의 시기입니다. 피하지 않고 구조화해 대응할수록 명예가 커집니다.",
+        "wealth_good": "어려운 프로젝트를 완수하거나 높은 직책·전문 자격을 얻음으로써 수입 단가가 한 단계 올라가는 흐름입니다. 명예와 신뢰가 곧 돈으로 이어집니다.",
+        "wealth_caution": "세금·벌금·소송·의료비·수리비 등 예상치 못한 강제 지출이나 압박성 비용이 생기기 쉽습니다. 무리한 빚을 내거나 법적·계약상 허점이 있는 거래는 절대 피하세요.",
+        "career_good": "조직 내 핵심 난제 해결, 팀장·임원 승진, 공직·전문직·관리직 등 권한이 커지는 자리에 오를 기회가 옵니다. 위기 상황에서 리더십을 보여주면 평가가 급상승합니다.",
+        "career_caution": "과중한 업무량, 까다로운 상사·고객, 외부 압박으로 번아웃이 오기 쉽습니다. 모든 짐을 혼자 짊어지지 말고 우선순위를 나눠 도움과 권한 위임을 요청하세요.",
+        "cashflow": "돌발 지출에 대비해 현금 비중을 평소보다 넉넉히 유지하는 것이 안전합니다. 고위험 투자나 보증은 철저히 멀리하고 세무·계약 서류를 꼼꼼히 챙기세요.",
+        "love_good": "어려운 시기를 함께 버텨주며 깊은 전우애와 신뢰를 확인하는 관계로 발전할 수 있습니다. 카리스마 있고 듬직한 인연이 눈에 들어오기 쉽습니다.",
+        "love_caution": "밖에서 받은 스트레스와 예민함이 가정이나 연인에게 날카롭게 튀기 쉽습니다. 힘들수록 속으로 삭이거나 화를 내기보다 솔직하게 지친 마음을 공유하세요.",
+        "health": "스트레스성 피로, 면역력 저하, 급작스러운 몸살·사고·근골격계 부상을 각별히 주의해야 합니다. 정기 검진을 미루지 말고 과로 신호가 오면 즉시 멈춰 쉬세요.",
+        "opportunity_event": "중책 발탁·승진·난관 돌파 후 명예 상승·전문 권위 확립",
+        "risk_event": "과로·건강 적신호, 까다로운 갈등·관재/분쟁, 돌발 지출 압박",
+        "strategy": "압박이 클수록 정면으로 부딪쳐 소진되기보다, 문서·규정·전문가의 도움을 활용해 문제를 차분히 쪼개어 해결하세요.",
+    },
+    "정관": {
+        "theme": "신뢰와 명예 · 공식적 인정 · 질서 속에서 승진·안정을 얻는 시기",
+        "overview": "사회적 신용과 명예가 올라가고, 그동안 성실히 쌓아온 노력이 공식적인 자리·직함·평가로 인정받는 반듯한 시기입니다. 원칙과 약속을 지킬수록 윗사람과 기관의 지원이 자연스럽게 따라옵니다.",
+        "wealth_good": "안정적인 직위 상승, 공식 계약, 공공·대기업·우량 거래처와의 협업을 통해 예측 가능하고 탄탄한 수익이 이어집니다. 신용도가 높아져 금융 조건도 유리해집니다.",
+        "wealth_caution": "편법이나 단기 시세 차익을 노리면 오히려 명예와 돈을 함께 잃기 쉽습니다. 투명하고 합법적인 정공법 재테크와 장기 자산 관리가 가장 큰 복을 부릅니다.",
+        "career_good": "승진, 합격, 정규직 전환, 공식 직책 수여, 수상 등 사회적으로 이름을 알리고 자리를 굳히기에 최적의 시기입니다. 보고와 매뉴얼을 깔끔히 챙길수록 신뢰가 배가됩니다.",
+        "career_caution": "체면이나 완벽주의 때문에 스스로를 지나치게 옭아매어 피로해질 수 있습니다. 모든 사람을 다 만족시키려 애쓰기보다 핵심 원칙만 지키고 유연함을 남겨두세요.",
+        "cashflow": "고정 수입과 계획 지출이 안정적으로 맞물리는 시기입니다. 신용 관리와 세금·연금·보험 같은 제도권 재무 기반을 정비하기에 아주 좋습니다.",
+        "love_good": "품격 있고 신뢰할 수 있는 좋은 인연을 만나거나, 배우자·가족과의 관계가 한층 단정하고 화목해집니다. 결혼·상견례·가족 행사에도 길한 기운이 돕니다.",
+        "love_caution": "원칙과 예의를 지나치게 강조하다 상대가 딱딱하거나 거리감을 느낄 수 있습니다. 가까운 사이에서는 '맞는 말'보다 '따뜻한 공감'이 훨씬 큰 힘을 발휘합니다.",
+        "health": "규칙적인 생활 패턴을 잡기 좋은 시기이지만, 책임감으로 인한 어깨·목 결림과 만성 긴장에 주의하세요. 정해진 시간에 자고 일어나는 수면 루틴이 큰 보약입니다.",
+        "opportunity_event": "승진·시험 합격·공식 계약 성사·명예 상승·결혼 및 가정 경사",
+        "risk_event": "체면과 완벽주의로 인한 심리적 압박, 융통성 부족으로 인한 피로",
+        "strategy": "공식적인 자격·문서·평판을 탄탄히 다져두면 이 시기에 얻은 신뢰가 앞으로 수년간 든든한 방패가 되어줍니다.",
+    },
+    "편인": {
+        "theme": "깊은 통찰과 직관 · 방향 재정비 · 남다른 아이디어가 열리는 시기",
+        "overview": "겉으로 드러나는 분주함보다 내면의 생각과 직관이 깊어지고, 남들이 보지 못하는 이면을 꿰뚫어 보는 통찰력이 살아납니다. 기존의 방식에 의문이 들며 삶의 방향을 새롭게 재설계하게 됩니다.",
+        "wealth_good": "지식·연구·기획·IT·상담·특수 자격·지적재산 등 머리와 전문성을 쓰는 분야에서 뜻밖의 수익 통로가 열립니다. 남들 다 하는 투자보다 깊이 공부한 틈새 영역이 유리합니다.",
+        "wealth_caution": "생각이 너무 많아 실행 타이밍을 놓치거나, 반대로 조급함에 검증되지 않은 정보에 현혹되어 손실을 볼 수 있습니다. 계약서와 숫자는 반드시 제3자와 함께 교차 확인하세요.",
+        "career_good": "전략 수립, 리서치, 기술 연구, 기획, 글쓰기, 자격증 취득, 학업 심화에서 탁월한 집중력이 발휘됩니다. 혼자 깊이 파고드는 과업에서 남다른 해답을 찾아냅니다.",
+        "career_caution": "현실의 업무가 지루하게 느껴져 마음이 붕 뜨거나, 주변과 소통이 줄어 오해가 생기기 쉽습니다. 머릿속 아이디어를 짧게라도 문서로 공유해 접점을 유지하세요.",
+        "cashflow": "수입의 흐름이 다소 불규칙하거나 지연될 수 있으므로 여유 자금을 넉넉히 두세요. 자기계발·강의·도구 구매가 과소비가 되지 않게 꼭 쓸 것만 고르세요.",
+        "love_good": "가벼운 만남보다 속마음과 가치관이 깊이 통하는 소울메이트 같은 인연에 끌립니다. 조용한 대화와 정서적 교감이 관계의 깊이를 더해줍니다.",
+        "love_caution": "상대의 말뜻을 지나치게 해석하거나 혼자 서운해하며 마음의 문을 닫기 쉽습니다. 추측으로 결론 내리기 전에 부드럽게 직접 물어보는 습관이 관계를 지켜줍니다.",
+        "health": "생각 과다로 인한 불면, 소화 불량, 만성 피로, 기분 기복이 찾아오기 쉽습니다. 밤늦게 고민을 붙잡지 말고 따뜻한 차·명상·가벼운 산책으로 머리를 비워주세요.",
+        "opportunity_event": "특수 자격·학위·연구 성과, 독창적 아이디어 발굴, 인생 방향의 깊은 깨달음",
+        "risk_event": "생각 과다로 인한 실행 지연, 고립감, 문서·계약 착오",
+        "strategy": "혼자만의 사색 시간을 '공부·자격·설계도'라는 구체적 결과물로 바꾸고, 큰 결정은 신뢰하는 조언자 1명과 꼭 상의하세요.",
+    },
+    "정인": {
+        "theme": "귀인의 도움 · 문서와 학업 · 안정을 회복하고 복을 받는 시기",
+        "overview": "막막했던 일에 숨통이 트이고 윗사람·멘토·기관의 도움과 따뜻한 지지가 들어오는 귀인운의 시기입니다. 무리하게 싸워 얻기보다 배우고 준비하며 품격을 지킬 때 문서운과 명예가 함께 열립니다.",
+        "wealth_good": "부동산·계약서·자격증·상속/지원금·장기 자산 등 문서와 관련된 재물운이 매우 길합니다. 급하게 굴리는 돈보다 안전하게 뿌리내리는 자산에서 큰 실속이 생깁니다.",
+        "wealth_caution": "주변의 호의에 기대다 스스로 재무 점검을 미루거나, 인정에 이끌려 거절하지 못해 지출이 늘어날 수 있습니다. 문서 도장을 찍기 전 조건만 차분히 챙기면 무난합니다.",
+        "career_good": "시험 합격, 자격 취득, 학업·연수, 좋은 상사나 멘토의 발탁, 안정적인 부서 이동 등 경력의 토대를 탄탄히 다지기 좋습니다. 배운 지식이 곧바로 무기가 됩니다.",
+        "career_caution": "생각과 준비만 길어지고 정작 현장 실행이 늦어질 수 있습니다. '완벽히 준비된 뒤'를 기다리지 말고 70% 준비되면 바로 실행에 옮겨 피드백을 받으세요.",
+        "cashflow": "전반적으로 안정적이고 예측 가능한 자금 흐름이 이어집니다. 장기 저축, 내 집 마련 계획, 교육·자격 투자처럼 미래 가치를 키우는 지출이 큰 보람으로 돌아옵니다.",
+        "love_good": "따뜻하게 보살펴주고 지지해 주는 편안한 인연이 다가오며, 가족·부모·어른들의 축복 속에 관계가 안정됩니다. 마음의 안식처 같은 관계가 깊어집니다.",
+        "love_caution": "상대에게 지나치게 의존하거나, 반대로 상대를 과하게 챙기다 지칠 수 있습니다. 서로의 자율성을 존중하면서 따뜻하게 응원해 주는 균형이 좋습니다.",
+        "health": "지쳤던 몸과 마음이 회복되는 치유의 흐름이 강합니다. 수면의 질을 높이고 따뜻한 식사와 규칙적인 휴식을 챙기면 기초 체력이 눈에 띄게 올라옵니다.",
+        "opportunity_event": "문서·계약·부동산 성사, 시험·자격 합격, 윗사람·귀인의 결정적 도움",
+        "risk_event": "실행력 저하·미루기 습관, 지나친 의존으로 인한 결정 지연",
+        "strategy": "도움을 요청할 줄 아는 열린 태도와 문서·배움을 통한 실력 축적이 이 시기의 행운을 2배로 키워줍니다.",
+    },
+}
+
+
+def _describe_luck_events(
+    reasons: list[str],
+    sipsung: str,
+    period_name: str,
+) -> tuple[list[str], list[str], str]:
+    """원국 상호작용(합·충·형·파·해·공망·원진·오행 보완)을 구체적인 사건·경사·고비 문장으로 변환."""
+    guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+    opportunities: list[str] = [guide["opportunity_event"]]
+    risks: list[str] = [guide["risk_event"]]
+    narrative_parts: list[str] = []
+
+    has_def = any("부족 오행" in r for r in reasons)
+    has_exc = any("과다 오행" in r for r in reasons)
+    has_samhap = any("삼합" in r or "방합" in r for r in reasons)
+    has_yukhap = any("육합" in r or "천간합" in r for r in reasons)
+    has_cgc = any("천극지충" in r for r in reasons)
+    has_chung = any("충(" in r for r in reasons)
+    has_hyung_pa_hae = any(("형(" in r or "파(" in r or "해(" in r) for r in reasons)
+    has_gongmang = any("공망" in r for r in reasons)
+    has_wonjin = any("원진" in r or "귀문관" in r for r in reasons)
+    has_bokeum = any("복음" in r for r in reasons)
+
+    if has_def:
+        opportunities.append("원국에 부족했던 기운이 채워지며 막혔던 일의 숨통이 트이고 체력·실속이 살아나는 흐름")
+        narrative_parts.append(f"{period_name}에는 내 사주에 모자랐던 오행 기운이 적시에 보완되어, 답답했던 흐름이 서서히 풀리고 일의 추진력이 붙습니다.")
+    if has_samhap:
+        opportunities.append("주변 사람과 뜻이 하나로 모여 큰 판을 만들거나 귀인·팀의 힘으로 도약하는 경사")
+        narrative_parts.append("주변과 강하게 결합하는 기운이 들어와 혼자 해결하기 어렵던 과제가 협력과 귀인의 도움으로 빠르게 진전됩니다.")
+    elif has_yukhap:
+        opportunities.append("좋은 계약·인연 결합·마음이 통하는 파트너십이 자연스럽게 성사되는 흐름")
+        narrative_parts.append("서로 끌어당기는 화합의 기운이 작용해 계약·협업·대인관계에서 부드러운 합의를 이끌어내기 좋습니다.")
+
+    if has_cgc:
+        risks.append("직장·주거·관계·건강 중 한 축에서 급작스러운 판 흔들림이나 큰 변동이 찾아올 수 있는 고비")
+        narrative_parts.append("다만 겉과 속이 동시에 부딪치는 강한 변동 기운이 겹치므로, 성급한 투자·이직·감정적 결별을 피하고 안전장치를 먼저 점검해야 합니다.")
+    elif has_chung:
+        risks.append("이사·부서 이동·관계 변동·예상치 못한 일정 변경 등 환경의 급변 주의")
+        narrative_parts.append("기존 환경이 흔들리며 이동·변화가 생기기 쉬운 시기이므로, 변화를 억지로 막기보다 미리 준비된 방향(이사·업무 개편·정리)으로 주도권을 잡는 편이 유리합니다.")
+
+    if has_hyung_pa_hae:
+        risks.append("가까운 사람과의 사소한 균열, 계약 조건 마찰, 구설·피로 누적 주의")
+        narrative_parts.append("작은 약속이나 서류 조건에서 삐걱거림이 생길 수 있으니 구두 합의 대신 기록과 재확인을 습관화하세요.")
+    if has_gongmang:
+        risks.append("기대했던 약속·계약의 지연이나 무산 가능성 — 2안(플랜 B) 준비 필수")
+        narrative_parts.append("공들인 계획이 막판에 지연되거나 빈손으로 돌아가지 않도록 대안 일정을 미리 마련해 두는 지혜가 필요합니다.")
+    if has_wonjin:
+        risks.append("이유 없는 예민함, 가족·동료와의 감정적 서운함 및 이사·이동 갈등 주의")
+    if has_exc:
+        risks.append("이미 강한 기운이 한 번 더 겹쳐 고집·과열·체력 과부하가 오기 쉬운 흐름")
+        narrative_parts.append("내 사주에 원래 많던 기운이 한 번 더 겹치므로, 같은 실수를 반복하거나 스스로 과열되지 않도록 브레이크를 챙겨주세요.")
+    if has_bokeum:
+        risks.append("내 띠와 같은 기운이 겹치는 시기 — 무리한 확장보다 점검·휴식·체력 관리 권장")
+
+    # 중복 제거 및 최대 3개
+    opportunities = list(dict.fromkeys(opportunities))[:3]
+    risks = list(dict.fromkeys(risks))[:3]
+    narrative = " ".join(narrative_parts[:2])
+    return opportunities, risks, narrative
+
+
 def compute_yearly_fortune(
     saju_data: dict[str, Any],
     year: int | None = None,
 ) -> dict[str, Any]:
-    """지정 연도(기본 올해)의 년운(세운) 생활 언어 풀이 + 6대 분야 차트."""
+    """지정 연도(기본 올해)의 유료급 년운(세운) 심층 풀이 + 상/하반기 흐름 + 경사/고비 + 6대 분야."""
     target_year = year or datetime.date.today().year
     yc = calculate_saju(year=target_year, month=6, day=15, hour=12, minute=0, gender="남", daeun_count=5)
     yp = yc["pillars"]["year"]
     score, reasons, sipsung = _score_stem_branch_against_chart(saju_data, yp["gan_idx"], yp["ji_idx"])
+    guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+
+    # 지지 본기 십성도 산출해 하반기·체감 흐름 반영
+    day_gan_idx = saju_data["pillars"]["day"]["gan_idx"]
+    jjg = get_jijanggan(yp["ji_idx"], 15)
+    main_br_stem = (jjg.get("stems") or [""])[-1]
+    branch_sipsung = sipsung
+    if main_br_stem in GAN:
+        bs = get_sipsung(day_gan_idx, GAN.index(main_br_stem))
+        branch_sipsung = "겁재" if bs == "비겁" else bs
 
     def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
     lucky_oh = def_elems[0] if def_elems else OH_NORM[GAN_OH[yp["gan_idx"]][0]]
@@ -641,40 +869,95 @@ def compute_yearly_fortune(
     birth_year = int((saju_data.get("solar") or {}).get("year") or target_year)
     k_age = max(1, target_year - birth_year + 1)
 
+    # 1~12월 점수를 계산해 상반기(1~6월) vs 하반기(7~12월) 실제 흐름 산출
+    monthly_preview = compute_monthly_fortune(saju_data, year=target_year)
+    m_list = monthly_preview["months"]
+    fh_months = m_list[:6]
+    sh_months = m_list[6:]
+    fh_avg = round(sum(m["score"] for m in fh_months) / 6)
+    sh_avg = round(sum(m["score"] for m in sh_months) / 6)
+    fh_best = max(fh_months, key=lambda x: x["score"])
+    fh_low = min(fh_months, key=lambda x: x["score"])
+    sh_best = max(sh_months, key=lambda x: x["score"])
+    sh_low = min(sh_months, key=lambda x: x["score"])
+
+    opportunities, risks, inter_narrative = _describe_luck_events(reasons, sipsung, f"{target_year}년")
+    has_ch = any("충" in r or "형" in r for r in reasons)
+
+    fh_detail = (
+        f"상반기(1~6월) 평균 흐름은 {fh_avg}점이며, 특히 {fh_best['month']}월({fh_best['score']}점)에 추진력과 기회가 가장 밝게 열립니다. "
+        f"{'상반기에 기운이 더 강한 만큼 연초부터 핵심 계획과 계약·도전을 빠르게 실행에 옮기는 편이 유리합니다.' if fh_avg >= sh_avg else '상반기는 하반기 도약을 위해 실력과 자금·체력을 차근차근 정비하는 준비기로 삼으면 실속이 큽니다.'} "
+        f"반면 {fh_low['month']}월({fh_low['score']}점) 전후에는 무리한 지출이나 성급한 판단을 피하고 점검에 시간을 쓰세요."
+    )
+    sh_detail = (
+        f"하반기(7~12월) 평균 흐름은 {sh_avg}점이며, {sh_best['month']}월({sh_best['score']}점)에 결실과 전환의 흐름이 가장 뚜렷해집니다. "
+        f"{'하반기로 갈수록 운기가 올라가는 후반 상승형이므로, 상반기에 뿌린 씨앗을 거두고 중요한 승부수를 띄우기에 좋습니다.' if sh_avg > fh_avg else '하반기는 상반기에 얻은 성과를 지키고 빈틈을 마감하는 수성 전략이 가장 빛을 발합니다.'} "
+        f"특히 {sh_low['month']}월({sh_low['score']}점) 무렵에는 건강·대인관계·문서 조건을 한 번 더 챙기며 속도를 조절하세요."
+    )
+
+    summary_parts = [
+        f"{target_year}년({k_age}세 · {yp['ganji']}({yp['ganji_kr']})년)은 '{guide['theme']}'가 핵심 화두가 되는 해입니다.",
+        guide["overview"],
+    ]
+    if branch_sipsung != sipsung:
+        br_guide = SIPSUNG_DEEP_GUIDE.get(branch_sipsung)
+        if br_guide:
+            summary_parts.append(f"겉으로는 {sipsung}의 흐름이 먼저 움직이고, 하반기와 현실 기반에서는 {branch_sipsung}({br_guide['theme'].split(' · ')[0]})의 기운이 결과를 마무리합니다.")
+    if inter_narrative:
+        summary_parts.append(inter_narrative)
+    summary_parts.append(f"연간 전체 흐름은 100점 만점에 {score}점이며, 상반기({fh_avg}점)와 하반기({sh_avg}점) 중 {('하반기' if sh_avg > fh_avg else '상반기')}에 더 큰 승부처가 놓여 있습니다.")
+
     cats = [
-        {"key": "overall", "label": "전체운", "score": score, "score_text": f"100점 만점에 {score}점",
-         "reading": f"{target_year}년({k_age}세)은 {SIPSUNG_TODAY_HINT.get(sipsung, '차분히 실속을 다져가기 좋은 한 해예요.')}"},
-        {"key": "wealth", "label": "재물운", "score": money_score, "score_text": f"100점 만점에 {money_score}점",
-         "reading": (
-             "한 해 동안 수익 기회를 넓히고 자산을 차곡차곡 불리기 좋은 흐름이에요."
-             if money_score >= 76 else
-             "무리한 확장이나 고위험 투자보다 현금흐름을 안정적으로 지키는 전략이 유리한 해예요."
-         )},
-        {"key": "career", "label": "사업·일운", "score": work_score, "score_text": f"100점 만점에 {work_score}점",
-         "reading": (
-             "실력을 인정받고 역할이나 무대가 한 단계 넓어지기 좋은 해예요. 핵심 프로젝트에 집중해 보세요."
-             if work_score >= 76 else
-             "속도를 높이기보다 기본기를 다지고 업무 구조를 정돈하면 다음 해 도약의 발판이 됩니다."
-         )},
-        {"key": "cashflow", "label": "금전·소비운", "score": cash_score, "score_text": f"100점 만점에 {cash_score}점",
-         "reading": "연간 예산과 비상자금 비율을 연초에 정해 두면 예상치 못한 지출에도 흔들리지 않아요."},
-        {"key": "love", "label": "애정·관계운", "score": love_score, "score_text": f"100점 만점에 {love_score}점",
-         "reading": (
-             "새로운 인연이나 기존 관계의 신뢰가 깊어지기 좋은 흐름이에요. 열린 태도로 소통해 보세요."
-             if love_score >= 76 else
-             "가까운 사이일수록 예의를 지키고 서운함은 초기에 부드럽게 풀어내는 편이 좋아요."
-         )},
-        {"key": "health", "label": "건강·컨디션운", "score": health_score, "score_text": f"100점 만점에 {health_score}점",
-         "reading": "계절이 바뀔 때마다 정기 점검과 규칙적인 수면·운동 루틴을 챙기면 한 해 컨디션이 안정됩니다."},
+        {
+            "key": "overall",
+            "label": "연간 총운",
+            "score": score,
+            "score_text": f"100점 만점에 {score}점",
+            "reading": f"{target_year}년은 {guide['overview']} {inter_narrative or '큰 흐름이 안정적으로 이어지는 만큼 초반에 정한 방향을 끝까지 밀어가는 힘이 성과로 직결됩니다.'}",
+        },
+        {
+            "key": "wealth",
+            "label": "재물 · 자산운",
+            "score": money_score,
+            "score_text": f"100점 만점에 {money_score}점",
+            "reading": f"{guide['wealth_good'] if money_score >= 75 else guide['wealth_caution']} 특히 {fh_best['month']}월과 {sh_best['month']}월에 재물 기회를 적극적으로 검토하되, {sh_low['month']}월 전후에는 보수적인 현금 관리를 권장합니다.",
+        },
+        {
+            "key": "career",
+            "label": "사업 · 직장운",
+            "score": work_score,
+            "score_text": f"100점 만점에 {work_score}점",
+            "reading": f"{guide['career_good'] if work_score >= 75 else guide['career_caution']} 중요한 이직·계약·프로젝트 제안은 운기가 높은 {fh_best['month']}월·{sh_best['month']}월에 맞추면 성사율이 높아집니다.",
+        },
+        {
+            "key": "cashflow",
+            "label": "금전 · 소비운",
+            "score": cash_score,
+            "score_text": f"100점 만점에 {cash_score}점",
+            "reading": f"{guide['cashflow']} 연초에 고정비와 비상자금 비율을 미리 분리해 두면 {fh_low['month']}월·{sh_low['month']}월의 돌발 지출에도 흔들리지 않습니다.",
+        },
+        {
+            "key": "love",
+            "label": "애정 · 관계운",
+            "score": love_score,
+            "score_text": f"100점 만점에 {love_score}점",
+            "reading": f"{guide['love_good'] if love_score >= 75 else guide['love_caution']} {'원국과 화합하는 기운이 들어와 새로운 인연이나 기존 관계의 결속이 한층 깊어지기 좋습니다.' if any('합' in r for r in reasons) else '가까운 사이일수록 감정이 쌓이기 전에 짧고 부드럽게 대화하는 편이 관계를 단단히 지켜줍니다.'}",
+        },
+        {
+            "key": "health",
+            "label": "건강 · 컨디션운",
+            "score": health_score,
+            "score_text": f"100점 만점에 {health_score}점",
+            "reading": f"{guide['health']} 건강 관련 내용은 참고용이며, 평소와 다른 증상이 이어지면 전문가와 상담하세요.",
+        },
     ]
 
-    has_ch = any("충" in r or "형" in r for r in reasons)
     caution_tip = (
-        f"{target_year}년은 변화와 이동 변수가 섞이기 쉬우니 계약·이직·큰 지출은 조건을 두 번 확인한 뒤 결정하세요."
+        f"{target_year}년은 변화와 이동 변수가 섞이기 쉬우니 {fh_low['month']}월·{sh_low['month']}월 전후의 계약·이직·큰 지출은 조건을 두 번 확인하고 결정하세요."
         if has_ch else
-        f"{target_year}년은 흐름이 비교적 안정적인 만큼, 상반기에 세운 계획을 하반기까지 꾸준히 밀어가는 힘이 중요해요."
+        f"{target_year}년은 큰 틀이 안정적인 만큼, {fh_low['month']}월과 {sh_low['month']}월의 일시적 정체기에 흔들리지 않고 본래 계획을 꾸준히 밀어가는 힘이 중요합니다."
     )
-    action_tip = f"{target_year}년에 꼭 이루고 싶은 대표 목표 1~2가지를 정하고, 아래 12개월 월운 차트에서 기회인 달(BEST 3)에 실행 일정을 맞춰 보세요."
+    action_tip = f"{guide['strategy']} 올해 최고의 기회인 {fh_best['month']}월과 {sh_best['month']}월에 핵심 목표(계약·이직·출시·자산 점검)를 집중 배치해 보세요."
 
     return {
         "year": target_year,
@@ -682,10 +965,26 @@ def compute_yearly_fortune(
         "ganji": yp["ganji"],
         "ganji_kr": yp["ganji_kr"],
         "sipsung": sipsung,
-        "period_label": f"{target_year}년 년운 ({k_age}세 · {yp['ganji']}({yp['ganji_kr']})년)",
+        "branch_sipsung": branch_sipsung,
+        "theme": guide["theme"],
+        "period_label": f"{target_year}년 신년운세 · 년운 ({k_age}세 · {yp['ganji']}({yp['ganji_kr']})년)",
         "overall_score": score,
         "score_text": f"100점 만점에 {score}점",
-        "summary": f"{target_year}년({k_age}세) 전체 흐름은 100점 만점에 {score}점이에요. {SIPSUNG_TODAY_HINT.get(sipsung, '')}",
+        "summary": " ".join(summary_parts),
+        "half_year_flow": {
+            "first_half_score": fh_avg,
+            "second_half_score": sh_avg,
+            "first_half_best_month": fh_best["month"],
+            "first_half_low_month": fh_low["month"],
+            "second_half_best_month": sh_best["month"],
+            "second_half_low_month": sh_low["month"],
+            "first_half_detail": fh_detail,
+            "second_half_detail": sh_detail,
+        },
+        "key_events": {
+            "opportunities": opportunities,
+            "risks": risks,
+        },
         "category_details": cats,
         "lucky_numbers": lucky_numbers,
         "caution_tip": caution_tip,
@@ -695,7 +994,7 @@ def compute_yearly_fortune(
 
 
 def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]:
-    """인생 전체 10년 대운별 상세 풀이 목록 (앞 5년/뒤 5년 7:3 흐름 + 6대 분야 차트)."""
+    """인생 전체 10년 대운별 유료급 심층 풀이 목록 (앞 5년/뒤 5년 7:3 흐름 + 사건·경사·고비 + 6대 분야)."""
     timeline = compute_daeun_timeline(saju_data)
     birth_year = int((saju_data.get("solar") or {}).get("year") or datetime.date.today().year)
     cur_age = max(1, datetime.date.today().year - birth_year + 1)
@@ -709,10 +1008,14 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
     for idx, d in enumerate(timeline):
         score = int(d["score"])
         sipsung = d["sipsung"]
+        branch_sipsung = d.get("branch_sipsung") or sipsung
         reasons = d.get("reasons") or []
         age_start = int(d.get("age", 1))
         age_end = age_start + 9
         is_current = age_start <= cur_age <= age_end
+
+        guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+        br_guide = SIPSUNG_DEEP_GUIDE.get(branch_sipsung, guide)
 
         work_score = min(98, max(40, score + (6 if sipsung in ("정관", "편관", "식신", "정인") else -1)))
         money_score = min(98, max(40, score + (7 if sipsung in ("정재", "편재") else (-3 if sipsung == "겁재" else 0))))
@@ -720,34 +1023,78 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
         love_score = min(98, max(40, score + (5 if any("합" in r for r in reasons) else (-4 if any("충" in r for r in reasons) else 0))))
         health_score = min(98, max(40, score + (-5 if any("충" in r or "형" in r for r in reasons) else 3)))
 
-        fh_s = d.get("first_half_score", score)
-        sh_s = d.get("second_half_score", score)
+        fh_s = int(d.get("first_half_score", score))
+        sh_s = int(d.get("second_half_score", score))
         fh_rng = d.get("first_half_age_range", f"{age_start}~{age_start + 4}")
         sh_rng = d.get("second_half_age_range", f"{age_start + 5}~{age_end}")
         trend_lbl = d.get("trend_label", "")
-        half_note = f"앞 5년({fh_rng}세)은 100점 만점에 {fh_s}점, 뒤 5년({sh_rng}세)은 100점 만점에 {sh_s}점으로 {trend_lbl} 흐름이에요."
+
+        opportunities, risks, inter_narrative = _describe_luck_events(reasons, sipsung, f"{d['age_range']}세 대운")
+        if branch_sipsung != sipsung and br_guide["opportunity_event"] not in opportunities:
+            opportunities = (opportunities + [f"후반 5년({sh_rng}세): {br_guide['opportunity_event']}"])[:3]
+
+        first_half_detail = (
+            f"전반 5년({fh_rng}세 · {fh_s}점)은 천간 '{sipsung}'의 기운이 70% 비중으로 앞장서며 대외 활동과 새로운 방향 설정을 이끕니다. "
+            f"{guide['overview']} "
+            f"{'전반부터 기운이 강하게 열리므로 대운 초입 1~2년 적응기만 넘기면 곧바로 핵심 승부수를 띄우기 좋습니다.' if fh_s >= 76 else '전반 5년은 환경 변화에 적응하며 무리한 확장보다 실력과 기반을 다지는 정지 작업에 집중할수록 후반이 편안해집니다.'}"
+        )
+        second_half_detail = (
+            f"후반 5년({sh_rng}세 · {sh_s}점)은 지지 '{branch_sipsung}'의 기운이 70% 비중으로 자리 잡으며 현실적인 결실과 생활 기반을 확정짓습니다. "
+            f"{br_guide['overview']} "
+            f"{'후반으로 갈수록 운기가 탄탄해지는 흐름이므로 전반에 쌓은 경력과 자산을 이 시기에 확실히 수확할 수 있습니다.' if sh_s >= fh_s else '전반에 거둔 성과를 지키는 수성 전략과 건강·계약·관계의 빈틈 관리가 후반 5년의 핵심 과제가 됩니다.'}"
+        )
+
+        summary_parts = [
+            f"{d['age_range']}세 10년 대운({d['ganji']}({d.get('ganji_kr', '')}))은 '{guide['theme']}'의 흐름으로 인생의 한 챕터를 열어가는 시기입니다.",
+            f"앞 5년({fh_rng}세 · {fh_s}점)은 {sipsung} 기운이 주도하고, 뒤 5년({sh_rng}세 · {sh_s}점)은 {branch_sipsung} 기운이 중심이 되는 {trend_lbl} 구조입니다.",
+        ]
+        if inter_narrative:
+            summary_parts.append(inter_narrative)
+        summary_parts.append(f"이 10년은 전체 100점 만점에 {score}점 흐름으로, {('인생의 대표 도약기로 삼아 과감하게 실력을 펼치기 좋은 시기' if score >= 80 else ('안정적으로 실속을 쌓으며 내실을 다지기 좋은 시기' if score >= 70 else '무리한 모험보다 리스크 관리와 체질 개선에 집중하면 다음 10년이 크게 열리는 전환기'))}입니다.")
 
         cats = [
-            {"key": "overall", "label": "전체운", "score": score, "score_text": f"100점 만점에 {score}점",
-             "reading": f"{d['age_range']}세 10년 구간은 {SIPSUNG_TODAY_HINT.get(sipsung, '균형을 잡으며 성장하는 시기예요.')} {half_note}"},
-            {"key": "wealth", "label": "재물운", "score": money_score, "score_text": f"100점 만점에 {money_score}점",
-             "reading": (
-                 "장기 자산 기반을 키우고 수입 파이프라인을 넓히기 좋은 10년이에요."
-                 if money_score >= 76 else
-                 "단기 수익보다 안정적인 저축·부채 관리로 재무 체력을 다지는 편이 유리한 10년이에요."
-             )},
-            {"key": "career", "label": "사업·일운", "score": work_score, "score_text": f"100점 만점에 {work_score}점",
-             "reading": (
-                 "사회적 입지와 전문성이 또렷하게 자리 잡는 시기예요. 대표 경력을 쌓는 데 집중해 보세요."
-                 if work_score >= 76 else
-                 "새로운 분야를 서둘러 벌이기보다 내 실력과 자격·네트워크를 깊게 다지는 준비기로 삼으면 좋아요."
-             )},
-            {"key": "cashflow", "label": "금전·소비운", "score": cash_score, "score_text": f"100점 만점에 {cash_score}점",
-             "reading": "10년 단위 큰 지출(주거·교육·투자)을 미리 계획해 두면 자금 흐름이 훨씬 편안해집니다."},
-            {"key": "love", "label": "애정·관계운", "score": love_score, "score_text": f"100점 만점에 {love_score}점",
-             "reading": "함께 오래 갈 수 있는 신뢰 중심의 인간관계와 가정의 안정을 챙길수록 운기가 살아납니다."},
-            {"key": "health", "label": "건강·컨디션운", "score": health_score, "score_text": f"100점 만점에 {health_score}점",
-             "reading": "10년 리듬이 바뀌는 전환기에는 무리한 과로를 피하고 체력 관리 루틴을 꾸준히 이어가세요."},
+            {
+                "key": "overall",
+                "label": "10년 총운",
+                "score": score,
+                "score_text": f"100점 만점에 {score}점",
+                "reading": f"{guide['overview']} {inter_narrative or '대운 초입 1~2년의 변화에 차분히 적응하면 10년 전체의 리듬을 내 편으로 만들 수 있습니다.'}",
+            },
+            {
+                "key": "wealth",
+                "label": "재물 · 자산운",
+                "score": money_score,
+                "score_text": f"100점 만점에 {money_score}점",
+                "reading": f"{guide['wealth_good'] if money_score >= 75 else guide['wealth_caution']} 10년 단위 큰 자산 결정(부동산·사업·장기 투자)은 점수가 더 높은 {'후반 5년(' + sh_rng + '세)' if sh_s > fh_s else '전반 5년(' + fh_rng + '세)'}에 무게를 두는 편이 유리합니다.",
+            },
+            {
+                "key": "career",
+                "label": "사업 · 직업운",
+                "score": work_score,
+                "score_text": f"100점 만점에 {work_score}점",
+                "reading": f"{guide['career_good'] if work_score >= 75 else guide['career_caution']} 이 10년간 나를 대표할 경력·자격·포지션을 하나 분명하게 세워두면 다음 대운까지 탄탄한 자산이 됩니다.",
+            },
+            {
+                "key": "cashflow",
+                "label": "금전 · 소비운",
+                "score": cash_score,
+                "score_text": f"100점 만점에 {cash_score}점",
+                "reading": f"{guide['cashflow']} 10년 주기의 큰 지출(주거·교육·노후·사업자금)을 3년 단위로 나눠 미리 준비하면 자금 압박을 크게 줄일 수 있습니다.",
+            },
+            {
+                "key": "love",
+                "label": "애정 · 가정운",
+                "score": love_score,
+                "score_text": f"100점 만점에 {love_score}점",
+                "reading": f"{guide['love_good'] if love_score >= 75 else guide['love_caution']} 대운이 바뀌면 주변 인간관계의 결도 자연스럽게 재편되므로, 오래 함께 갈 신뢰 중심의 인연을 중심으로 관계를 정리해 보세요.",
+            },
+            {
+                "key": "health",
+                "label": "건강 · 컨디션운",
+                "score": health_score,
+                "score_text": f"100점 만점에 {health_score}점",
+                "reading": f"{guide['health']} 특히 대운이 바뀌는 첫 1~2년({age_start}~{age_start + 1}세)은 체력 리듬이 흔들리기 쉬우니 정기 검진과 수면 관리에 각별히 신경 쓰세요.",
+            },
         ]
 
         out.append({
@@ -756,21 +1103,28 @@ def compute_daeun_detail_list(saju_data: dict[str, Any]) -> list[dict[str, Any]]
             "ganji": d["ganji"],
             "ganji_kr": d.get("ganji_kr", ""),
             "sipsung": sipsung,
-            "branch_sipsung": d.get("branch_sipsung", ""),
+            "branch_sipsung": branch_sipsung,
+            "theme": guide["theme"],
             "is_current": is_current,
             "first_half_age_range": fh_rng,
             "second_half_age_range": sh_rng,
             "first_half_score": fh_s,
             "second_half_score": sh_s,
+            "first_half_detail": first_half_detail,
+            "second_half_detail": second_half_detail,
             "trend_label": trend_lbl,
-            "period_label": f"{d['age_range']}세 대운 · {d['ganji']}({d.get('ganji_kr', '')})" + (" [현재 대운]" if is_current else ""),
+            "key_events": {
+                "opportunities": opportunities,
+                "risks": risks,
+            },
+            "period_label": f"{d['age_range']}세 10년 대운 · {d['ganji']}({d.get('ganji_kr', '')})" + (" [현재 대운]" if is_current else ""),
             "overall_score": score,
             "score_text": f"100점 만점에 {score}점",
-            "summary": f"{d['age_range']}세 10년 대운은 100점 만점에 {score}점이에요. {half_note}",
+            "summary": " ".join(summary_parts),
             "category_details": cats,
             "lucky_numbers": lucky_numbers,
-            "caution_tip": "10년 대운이 바뀌는 첫 1~2년은 환경 변화가 잦을 수 있으니 무리한 결정보다 방향 점검에 시간을 쓰세요.",
-            "action_tip": f"이 10년 구간에서는 { '뒤 5년 상승 흐름을 대비해 앞 5년에 실력을 쌓는 전략' if sh_s > fh_s else '앞 5년 좋은 흐름을 활용해 핵심 성과를 빠르게 굳히는 전략' }이 가장 유리해요.",
+            "caution_tip": f"대운이 전환되는 {age_start}~{age_start + 1}세 교운기에는 환경과 마음의 변동이 잦을 수 있으니, 무리한 올인보다 방향 검증과 체력 확보에 우선순위를 두세요.",
+            "action_tip": f"{guide['strategy']} 이 10년 구간에서는 {'뒤 5년 상승 흐름을 대비해 앞 5년에 실력과 기반을 다지는 전략' if sh_s > fh_s else '앞 5년 좋은 흐름을 활용해 핵심 성과를 빠르게 굳히고 후반에 지키는 전략'}이 가장 유리합니다.",
         })
     return out
 
@@ -859,15 +1213,30 @@ def compute_monthly_fortune(
         if year_ji_idx is not None and mp["ji_idx"] == year_ji_idx:
             score = max(35, score - 4)
             reasons = list(reasons) + [f"자기 띠({mp['ji']})와 같은 달(복음 월운): 무리한 확장보다 휴식·체력 점검 권장"]
+        guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+        opps, risks, inter_txt = _describe_luck_events(reasons, sipsung, f"{m}월")
+        detail_reading = (
+            f"{target_year}년 {m}월({mp['ganji']}({mp['ganji_kr']})월 · {sipsung})은 '{guide['theme']}'의 흐름이 들어오는 달입니다. "
+            f"{guide['overview']} "
+            f"{inter_txt or '큰 변동 변수 없이 계획한 일을 차근차근 밀어가기 무난한 흐름입니다.'}"
+        )
         months.append({
             "month": m,
             "label": f"{m}월",
             "ganji": mp["ganji"],
             "ganji_kr": mp["ganji_kr"],
             "sipsung": sipsung,
+            "theme": guide["theme"],
             "score": score,
             "reasons": reasons,
             "hint": SIPSUNG_TODAY_HINT.get(sipsung, ""),
+            "detail_reading": detail_reading,
+            "wealth_tip": guide["wealth_good"] if score >= 75 else guide["wealth_caution"],
+            "career_tip": guide["career_good"] if score >= 75 else guide["career_caution"],
+            "love_tip": guide["love_good"] if score >= 75 else guide["love_caution"],
+            "caution": f"{risks[0]}. {guide['strategy']}",
+            "opportunities": opps,
+            "risks": risks,
         })
 
     sorted_desc = sorted(months, key=lambda x: (-x["score"], x["month"]))
