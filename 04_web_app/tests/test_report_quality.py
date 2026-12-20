@@ -66,9 +66,9 @@ def test_p0_and_life_stages_all_samples() -> None:
         all_texts = _collect_all_strings(report)
         joined = "\n".join(all_texts)
 
-        # 1) 13개 섹션 구성 및 총평 바로 뒤 초년·중년·말년운 순서 검증
+        # 1) 14개 섹션 구성(자식운 포함) 및 총평 바로 뒤 초년·중년·말년운 순서 검증
         sections = report.get("sections", [])
-        assert len(sections) == 13, f"[{label}] 섹션 수 오류: {len(sections)}"
+        assert len(sections) == 14, f"[{label}] 섹션 수 오류: {len(sections)}"
         assert [s["id"] for s in sections[:4]] == ["summary", "early_life", "middle_life", "late_life"], (
             f"[{label}] 앞 4개 섹션 순서 불일치: {[s['id'] for s in sections[:4]]}"
         )

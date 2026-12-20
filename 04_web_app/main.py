@@ -2979,8 +2979,11 @@ def _build_domain_event_timelines(
 
         has_hap = bool(inter.get("cheongan_hap") or inter.get("samhap") or inter.get("banghap") or any("육합" in x for x in hcp))
         has_day_hap = any(("일지 육합" in x or ("일지" in x and "합" in x)) for x in tags)
+        has_hour_hap = any(("시지 육합" in x or ("시지" in x and "합" in x)) for x in tags)
         has_day_chung = any(("일지 충" in x or "일주 천극지충" in x) for x in hcp)
         has_month_chung = any(("월지 충" in x or "월주 천극지충" in x) for x in hcp)
+        has_hour_chung = any(("시지 충" in x or "시주 천극지충" in x) for x in hcp)
+        has_hour_clash = has_hour_chung or any(("시지 형" in x or "시지 파" in x or "시지 해" in x) for x in hcp)
         has_cgc = any("천극지충" in x for x in hcp)
         has_samhyung = any("삼형 완성" in x for x in hcp) or any("삼형살 완성" in x for x in special_sal)
         has_chung = any("충(" in x or "천극지충" in x for x in hcp)
@@ -3142,6 +3145,21 @@ def _build_domain_event_timelines(
             + (10 if ss == "편관" else 0)
         )
 
+        # 자식운(자녀운): 남성=관성(정관·편관), 여성=식상(식신·상관), 시지 합·충 + 학업/귀인 길신 반영
+        child_ss = ("정관", "편관") if is_male else (("식신", "상관") if is_female else ("식신", "정관"))
+        ch_good = (
+            (d_good // 2) + (yr_fav // 2) + gilsin_career + ds_good
+            + (18 if ss in child_ss else 0) + (12 if bss in child_ss else 0)
+            + (16 if has_hour_hap else (8 if has_hap else 0))
+            - (18 if has_hour_chung else (8 if has_chung else 0))
+        )
+        ch_bad = (
+            (d_bad // 2) + ds_bad
+            + (22 if has_hour_chung else (12 if has_hour_clash else (8 if has_chung else 0)))
+            + (14 if has_samhyung else (8 if has_hyung else 0))
+            + (10 if has_gongmang or has_wonjin else 0)
+        )
+
         rows.append({
             "year": yr,
             "age": age,
@@ -3154,6 +3172,7 @@ def _build_domain_event_timelines(
             "l_good": l_good, "l_bad": l_bad,
             "r_good": r_good, "r_bad": r_bad,
             "h_bad": h_bad,
+            "ch_good": ch_good, "ch_bad": ch_bad,
             "overall_good": (w_good + c_good + r_good) // 3,
             "overall_bad": (w_bad + c_bad + h_bad) // 3,
         })
@@ -3194,6 +3213,10 @@ def _build_domain_event_timelines(
     r_good_yrs = _pick_distinct("r_good", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     r_bad_yrs = _pick_distinct("r_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     h_bad_yrs = _pick_distinct("h_bad", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    ch_min = max(25, cur_age - 8)
+    ch_max = min(74, max(62, cur_age + 18))
+    ch_good_yrs = _pick_distinct("ch_good", 3, prefer_future_first=True, age_min=ch_min, age_max=ch_max)
+    ch_bad_yrs = _pick_distinct("ch_bad", 2, prefer_future_first=True, age_min=ch_min, age_max=ch_max)
 
     # 초년(15~30세) · 중년(31~60세) · 말년(61~80세) 시기별 종합 길흉 이벤트 산출
     early_good = _pick_distinct("overall_good", 2, prefer_future_first=(cur_age < 30), age_min=15, age_max=30)
@@ -3316,6 +3339,18 @@ def _build_domain_event_timelines(
             "bad_text": (
                 f"연도별 건강·안전 고비로는 {_fmt_labels(h_bad_yrs)} 무렵에 체력 급감·과로 누적·갑작스러운 수술·낙상·교통사고나 집안 우환 같은 변수가 겹치기 쉽습니다. "
                 "해당 연도에는 무리한 야근과 과음을 줄이고 상반기 안에 종합 건강검진과 운전·일상 안전 점검을 미리 챙겨 두어야 큰 탈을 막을 수 있습니다."
+            ),
+        },
+        "children": {
+            "good_years": ch_good_yrs,
+            "bad_years": ch_bad_yrs,
+            "good_text": (
+                f"자녀와 관련된 기쁜 소식과 인연 복이 크게 열리는 시기는 {_fmt_labels(ch_good_yrs)} 무렵입니다. "
+                "이 해들에는 자녀를 얻는 경사나 자녀의 학업·합격·취업·결혼 같은 성장의 보람이 따르며, 부모와 자녀 사이의 유대가 한층 깊어지기 좋습니다."
+            ),
+            "bad_text": (
+                f"반면 {_fmt_labels(ch_bad_yrs)} 무렵에는 자녀의 진로 변동·이른 독립·유학이나 세대 차이로 인한 의사소통 갈등이 생기기 쉬우니, "
+                "지나치게 통제하려 하기보다 한 걸음 물러서서 믿고 응원해 주면 관계를 편안하게 지킬 수 있습니다."
             ),
         },
         "advice": {
@@ -4702,6 +4737,63 @@ def _build_local_fallback_interpretation(
     summary_paras.append(" ".join(x for x in p4_parts if x))
     unified_summary_modern = "\n\n".join(p for p in summary_paras if p.strip())
 
+    # ⑨ 자식운(자녀운) 정밀 서술 생성 (성별 자녀성 + 시주 자식궁 + 연도별 경사·소통 주의 시기)
+    is_male_ch = gender in ("남", "M", "m", "male")
+    is_female_ch = gender in ("여", "F", "f", "female")
+    child_star_cnt = grp_cnts.get("관성", 0) if is_male_ch else (grp_cnts.get("식상", 0) if is_female_ch else (grp_cnts.get("식상", 0) + grp_cnts.get("관성", 0)) // 2)
+    child_star_label = "관성(정관·편관)" if is_male_ch else ("식상(식신·상관)" if is_female_ch else "자녀성")
+
+    if child_star_cnt == 0:
+        ch_base_txt = (
+            "타고난 사주 원국에서 자녀 인연의 기운이 약하게 잡혀 있어, 자녀 인연이 비교적 늦게 열리거나 자녀가 일찍 독립·유학 등으로 떨어져 지내는 흐름이 나타나기 쉽습니다. "
+            "가까이 붙어 일일이 간섭하기보다 서로의 독립성을 존중하며 멀리서 든든히 응원할수록 자녀와의 유대와 효도가 오히려 깊어집니다."
+        )
+    elif child_star_cnt <= 2:
+        ch_base_txt = (
+            "타고난 사주에 자녀 인연의 기운이 균형 있게 자리 잡아, 자녀와 자연스럽게 정을 나누며 부모의 가치관과 성실함을 이어받는 든든한 흐름입니다. "
+            "말년으로 갈수록 자녀가 자기 앞가림을 단단히 해내며 부모의 마음의 버팀목이 되어 주는 복이 따르기 좋습니다."
+        )
+    else:
+        ch_base_txt = (
+            "타고난 사주에 자녀 인연의 기운이 매우 왕성해, 자녀에 대한 애정과 책임감이 남다르고 자녀를 통해 삶의 큰 보람을 얻는 구조입니다. "
+            "다만 자녀 걱정에 부모 자신의 체력과 재정을 지나치게 소진하지 않도록, 성인이 된 뒤에는 스스로 선택하고 책임지게 두는 지혜가 필요합니다."
+        )
+
+    hour_p = (saju_data.get("pillars") or {}).get("hour") or {}
+    unk_time_ch = bool((saju_data.get("input") or {}).get("unknown_time"))
+    hour_ji_ss = _norm_sipsung(hour_p.get("sipsung_ji") or "")
+    hour_ss_trait = {
+        "비견": "자존심과 독립심이 강해 친구처럼 대등하게 소통할수록 잘 따르는 기질",
+        "겁재": "승부욕과 추진력이 강하고 자기 방식이 뚜렷해 자율성을 존중해야 크게 성장하는 기질",
+        "식신": "성실하고 온화하며 예술·기술·전문 분야에서 꾸준한 복록을 쌓는 기질",
+        "상관": "총명하고 표현력이 뛰어나며 창의적 분야나 남다른 진로에서 두각을 나타내는 기질",
+        "편재": "활동 반경이 넓고 사교성과 사업 감각이 밝아 바깥 무대에서 크게 활약하는 기질",
+        "정재": "현실 감각과 책임감이 탄탄해 안정적인 직업과 재무 기반을 착실히 일구는 기질",
+        "편관": "리더십과 돌파력이 강해 공직·전문직·조직의 핵심 역할에서 존재감을 드러내는 기질",
+        "정관": "예의 바르고 반듯하며 학업·자격·사회적 신뢰로 부모의 명예를 높여주는 기질",
+        "편인": "직관력과 개성이 독특해 연구·기획·특수 전문 영역에서 남다른 재능을 발휘하는 기질",
+        "정인": "정이 많고 학구적이며 부모의 마음을 깊이 헤아려 효성이 깊은 기질",
+    }
+    if unk_time_ch or not hour_p.get("ji"):
+        ch_palace_txt = (
+            "태어난 시간 정보가 없어 자녀 자리(시주)의 세부 기질은 삼주 기준으로 해석했으며, "
+            "태어난 시간을 확인해 입력하시면 자녀의 성향과 말년 자녀 복을 훨씬 더 정밀하게 보실 수 있습니다."
+        )
+    else:
+        h_trait = hour_ss_trait.get(hour_ji_ss, "자기만의 개성과 생활력을 단단히 키워가는 기질")
+        h_has_chung = any(("시지 충" in x or "시지 형" in x or "시지 파" in x) for x in hcp_matches)
+        h_has_hap = any(("시지 육합" in x or "시·" in x or "·시 합" in x) for x in hcp_matches)
+        ch_palace_txt = (
+            f"자녀 자리를 살펴보면 자녀는 {h_trait}을 띠기 쉽습니다. "
+            + (
+                "자녀 자리에 변동과 부딪힘 기운이 함께 있어 사춘기나 독립 시기에 의견 충돌이 생기기 쉬우므로, 훈계보다 경청으로 대화를 이어가면 갈등을 크게 줄일 수 있습니다."
+                if h_has_chung else
+                "자녀 자리가 안정적으로 화합하는 흐름이어서, 따뜻한 대화와 신뢰를 쌓아두면 말년에 자녀의 든든한 보살핌과 기쁨을 누리기 좋습니다."
+                if h_has_hap else
+                "자녀의 적성과 선택을 믿고 기다려 줄수록 스스로 단단하게 성장해 부모에게 큰 보람을 안겨 주는 흐름입니다."
+            )
+        )
+
     sections = [
         {
             "id": "summary",
@@ -4871,9 +4963,31 @@ def _build_local_fallback_interpretation(
             "action_tip": _clean_modern(love[0]["modern_advice"] if love else "서운한 점은 쌓아두지 말고 '나는 이렇게 느꼈어' 형태로 부드럽게 먼저 전해 보세요."),
         },
         {
-            "id": "relationships",
+            "id": "children",
             "group": "relation",
             "number": "⑨",
+            "title": "자식운과 자녀와의 인연",
+            "headline": "타고난 자녀 복과 자녀 경사·소통 주의 시기" if is_modern else f"시주({hour_p.get('ganji') or '삼주'}) 자식궁 · {child_star_label} {child_star_cnt}자 분석",
+            "basis": [f"시주 {hour_p.get('ganji') or '미상'}", f"{child_star_label} {child_star_cnt}자"],
+            "content": " ".join(
+                x for x in [
+                    ch_base_txt,
+                    ch_palace_txt,
+                    domain_events["children"]["good_text"],
+                    domain_events["children"]["bad_text"],
+                ] if x
+            ),
+            "highlights": [
+                f"자녀 경사·성장 호기: {', '.join(x['label'] for x in domain_events['children']['good_years'])} — 자녀 인연·학업·진로·집안 경사",
+                f"자녀 소통·독립 주의기: {', '.join(x['label'] for x in domain_events['children']['bad_years'])} — 진로 변동·세대 갈등 경계",
+                f"자녀 기질 포인트: {hour_ss_trait.get(hour_ji_ss, '스스로의 개성과 독립심을 존중할수록 크게 성장하는 흐름') if not unk_time_ch else '태어난 시간을 입력하면 자녀 기질까지 정밀 분석 가능'}",
+            ],
+            "action_tip": "자녀에게 지시나 걱정부터 건네기보다 '네 생각은 어때?'라고 먼저 물어보는 대화 습관이 평생의 든든한 유대를 만들어 줍니다.",
+        },
+        {
+            "id": "relationships",
+            "group": "relation",
+            "number": "⑩",
             "title": "대인관계·귀인운과 갈등 포인트",
             "headline": "나를 돕는 귀인 시기와 구설·갈등 주의 시기" if is_modern else f"귀인 {len(gilsin_labels)}종 · 일지({day_ji})/월지({mon_ji}) 지지 상호작용",
             "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
@@ -4908,7 +5022,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "daeun_flow",
             "group": "timing",
-            "number": "⑩",
+            "number": "⑪",
             "title": "현재 10년 대운의 상·하반기 흐름" if is_modern else "현재 대운(10년) 상·하반기 흐름과 인생 전환기",
             "headline": (
                 f"현재 {timing.get('korean_age', '-')}세 · 10년 흐름({cd['age_range']}세) 중 {cd['year_in_daeun']}년 차 ({'앞 5년' if cd['phase']=='상반기' else '뒤 5년'})"
@@ -4927,7 +5041,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "saeun_year",
             "group": "timing",
-            "number": "⑪",
+            "number": "⑫",
             "title": f"올해({timing['current_year']}년) 운세 흐름과 전략" if is_modern else f"올해({timing['current_year']}년) 세운과 상·하반기 전략",
             "headline": (
                 f"{cs['year']}년은 {_josa(sipsung_plain.get(cs['sipsung'], '새로운 흐름'), '이/가')} 중심이 되는 해입니다"
@@ -4942,7 +5056,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "health",
             "group": "health",
-            "number": "⑫",
+            "number": "⑬",
             "title": "건강 체질과 컨디션 관리",
             "headline": f"부족한 {oh_kor_word[weakest_oh]} 기운 보완과 연도별 건강 고비 대비" if is_modern else (const.get("label") or f"부족 오행({weakest_oh}) 보완 · 과다 오행({strongest_oh}) 조절"),
             "basis": [x for x in [f"부족 {weakest_oh}({oh_cnt[weakest_oh]})", f"과다 {strongest_oh}({oh_cnt[strongest_oh]})", f"{day_gj}_체질" if card_ilju else "", f"{weakest_oh}_음식요법" if card_diet else ""] if x],
@@ -4957,7 +5071,7 @@ def _build_local_fallback_interpretation(
         {
             "id": "advice",
             "group": "health",
-            "number": "⑬",
+            "number": "⑭",
             "title": "맞춤형 개운 액션 플랜",
             "headline": "길운을 키우고 흉운을 미리 피하는 실전 개운 로드맵" if is_modern else f"부족 오행({weakest_oh}) 보완 + 18권 지식 DB 핵심 실행 3선",
             "basis": [f"{weakest_oh} 보완", *(c["target_key"] for c in advice[:2])],
@@ -5937,8 +6051,8 @@ def _postprocess_sections(
                     seen_texts.append(fb)
                     dedup_sents.append(fb)
 
-            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평·초중말년·6대 핵심 분야는 유료급 다문단 심층 서술 허용
-            deep_domain_ids = {"early_life", "middle_life", "late_life", "wealth", "career", "love", "relationships", "advice"}
+            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평·초중말년·자식운·6대 핵심 분야는 유료급 다문단 심층 서술 허용
+            deep_domain_ids = {"early_life", "middle_life", "late_life", "wealth", "career", "love", "children", "relationships", "advice"}
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
                 dedup_sents = dedup_sents[:8]
@@ -5961,7 +6075,7 @@ def _postprocess_sections(
                         if len(dedup_sents) >= 7:
                             dedup_sents = dedup_sents[:6]
                         dedup_sents = _ensure_coping_ending(dedup_sents)
-        if sec_id in ("summary", "early_life", "middle_life", "late_life", "wealth", "career", "love", "relationships", "health", "advice") and len(dedup_sents) >= 5:
+        if sec_id in ("summary", "early_life", "middle_life", "late_life", "wealth", "career", "love", "children", "relationships", "health", "advice") and len(dedup_sents) >= 5:
             # 총평 및 6대 심층 분야는 3문장씩 자연스럽게 문단을 나눠 유료 감정서 가독성 확보
             grouped_p = [
                 " ".join(dedup_sents[i : i + 3])

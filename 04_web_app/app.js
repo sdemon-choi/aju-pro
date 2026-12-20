@@ -1966,7 +1966,7 @@
   let pendingHubTarget = null;
 
   const HUB_CONTENT_META = {
-    saju_full: { title: "📜 정통 종합 사주 (13대 심층 감정)", sub: "생년월일을 입력하시면 사주 총평, 답답함 해소 시기, 고비·경사 연표와 13대 심층 리포트를 바로 보여드려요.", cta: "정통 종합 사주 바로 보기", needsSaju: true },
+    saju_full: { title: "📜 정통 종합 사주 (14대 심층 감정)", sub: "생년월일을 입력하시면 사주 총평, 답답함 해소 시기, 재물·직업·결혼·자식운까지 14대 심층 리포트를 바로 보여드려요.", cta: "정통 종합 사주 바로 보기", needsSaju: true },
     yearly_fortune: { title: "📆 2026 · 2027 신년운세 (년운)", sub: "생년월일을 입력하시면 상·하반기 승부처, 올해의 경사·주의 사건, 12개월 상세 월운으로 바로 이동해요.", cta: "신년운세(년운) 바로 보기", needsSaju: true },
     daeun_fortune: { title: "⏳ 10년 대운별 평생 상세 풀이", sub: "생년월일을 입력하시면 앞 5년·뒤 5년 흐름과 10년 대운별 심층 풀이 화면으로 바로 이동해요.", cta: "10년 대운 풀이 바로 보기", needsSaju: true },
     today_calendar: { title: "🗓 오늘의 운세 · 월운 · 운세 달력", sub: "생년월일을 입력하시면 오늘 일진과 날씨·이사·이발·미팅 무난일 달력으로 바로 이동해요.", cta: "오늘의 운세 · 달력 보기", needsSaju: true },
