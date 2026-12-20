@@ -403,68 +403,115 @@ def compute_today_fortune(
     has_hap = any("합" in r for r in reasons)
     has_gongmang = any("공망" in r for r in reasons)
 
+    guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+    day_gan_idx = saju_data["pillars"]["day"]["gan_idx"]
+    jjg = get_jijanggan(tp["ji_idx"], 15)
+    main_br_stem = (jjg.get("stems") or [""])[-1]
+    branch_sipsung = sipsung
+    if main_br_stem in GAN:
+        bs = get_sipsung(day_gan_idx, GAN.index(main_br_stem))
+        branch_sipsung = "겁재" if bs == "비겁" else bs
+    br_guide = SIPSUNG_DEEP_GUIDE.get(branch_sipsung, guide)
+
+    opportunities, risks, inter_narrative = _describe_luck_events(reasons, sipsung, "오늘")
+
+    # 길시 추천 (일지와 합하는 지지 시진)
+    day_ji_idx = saju_data["pillars"]["day"]["ji_idx"]
+    hap_ji_idx = HAP_CHUNG_PA_HYUNG_HAE[day_ji_idx]["합"]
+    sijin_ranges = [
+        "23:30~01:30 (자시)", "01:30~03:30 (축시)", "03:30~05:30 (인시)", "05:30~07:30 (묘시)",
+        "07:30~09:30 (진시)", "09:30~11:30 (사시)", "11:30~13:30 (오시)", "13:30~15:30 (미시)",
+        "15:30~17:30 (신시)", "17:30~19:30 (유시)", "19:30~21:30 (술시)", "21:30~23:30 (해시)",
+    ]
+    lucky_time_str = sijin_ranges[hap_ji_idx]
+
+    # 시간대별 상세 흐름 (오전 · 오후 · 저녁)
+    morning_detail = (
+        f"오전에는 천간 '{sipsung}'의 기운이 먼저 열립니다. "
+        f"{'머리가 맑고 집중력이 살아나는 흐름이므로 가장 중요한 결정·보고·핵심 업무를 오전에 먼저 끝내두면 하루가 매우 수월해집니다.' if score >= 75 else '오전 초반에는 서두르기보다 오늘 할 일의 우선순위를 3가지로 추리고 약속·서류 누락이 없는지 점검하며 워밍업하는 편이 유리합니다.'}"
+    )
+    afternoon_detail = (
+        f"오후에는 지지 '{branch_sipsung}'의 기운과 대인·실무 흐름이 본격적으로 움직입니다. "
+        f"{'외부 미팅·협의·영업·계약처럼 사람과 부딪치는 일정에서 좋은 반응이 나오기 쉽습니다. 특히 ' + lucky_time_str + ' 전후를 핵심 승부 시간으로 써보세요.' if (has_hap or score >= 76) else '예상치 못한 일정 변경이나 자잘한 변수가 끼어들 수 있으니, 오후 일정 사이에는 15~20분씩 여유 버퍼를 두고 대응하는 편이 안전합니다.'}"
+    )
+    evening_detail = (
+        f"저녁에는 하루 동안 쓴 기운을 정리하고 컨디션을 회복하는 구간입니다. "
+        f"{'가까운 사람과 가볍게 식사하거나 안부를 나누며 좋은 기운을 이어가기에 좋습니다.' if love_score >= 74 else '피로가 쌓이면 말투가 날카로워지기 쉬우니 무리한 모임·야근을 줄이고 따뜻한 휴식과 수면으로 하루를 마무리하세요.'}"
+    )
+    time_slot_flow = {
+        "morning": morning_detail,
+        "afternoon": afternoon_detail,
+        "evening": evening_detail,
+    }
+
+    summary_parts = [
+        f"{dt.isoformat()}({tp['ganji']}({tp['ganji_kr']})일)은 '{guide['theme']}'의 기운이 흐르는 하루입니다.",
+        SIPSUNG_TODAY_HINT.get(sipsung, guide["overview"]),
+    ]
+    if branch_sipsung != sipsung:
+        summary_parts.append(f"오전에는 {sipsung}의 기운이 주도하고, 오후로 갈수록 {branch_sipsung}({br_guide['theme'].split(' · ')[0]})의 현실적인 결과로 이어집니다.")
+    if inter_narrative:
+        summary_parts.append(inter_narrative)
+    summary_parts.append(f"오늘의 추천 시간대인 {lucky_time_str}에 가장 중요한 일정을 배치하면 실속이 커집니다.")
+
     category_details = [
         {
             "key": "overall",
-            "label": "전체운",
+            "label": "오늘 총운",
             "score": score,
             "score_text": f"100점 만점에 {score}점",
-            "reading": SIPSUNG_TODAY_HINT.get(sipsung, "균형 잡힌 하루를 보내기 좋은 흐름이에요."),
+            "reading": f"{SIPSUNG_TODAY_HINT.get(sipsung, '')} {inter_narrative or '큰 변수 없이 계획한 흐름대로 하루를 이끌어가기 좋은 날입니다.'} {yesterday_compare}",
         },
         {
             "key": "wealth",
-            "label": "재물운",
+            "label": "재물 · 수익운",
             "score": money_score,
             "score_text": f"100점 만점에 {money_score}점",
             "reading": (
-                "수입이나 실속을 챙기기 좋은 흐름이에요. 미뤄둔 정산이나 자산 점검을 해두면 도움이 됩니다."
-                if money_score >= 76 else
-                "무리한 수익 욕심보다 지금 가진 자산을 지키는 쪽이 유리해요. 큰 지출은 하루만 더 생각해 보세요."
+                f"{guide['wealth_good']} 미뤄둔 정산·거래 조건 확인이나 자산 점검을 오늘 처리하면 실속이 남습니다."
+                if money_score >= 75 else
+                f"{guide['wealth_caution']} 오늘 들어오는 수익 제안이나 큰 지출은 즉결하지 말고 하루만 더 비교해 보세요."
             ),
         },
         {
             "key": "career",
-            "label": "사업·일운",
+            "label": "사업 · 일운",
             "score": work_score,
             "score_text": f"100점 만점에 {work_score}점",
             "reading": (
-                "일 처리의 집중력과 신뢰도가 올라가는 흐름이에요. 중요한 보고나 제안을 차분히 밀어 보기 좋아요."
-                if work_score >= 76 else
-                "새로운 일을 벌이기보다 진행 중인 업무의 빈틈을 점검하고 우선순위를 정리하는 편이 실속 있어요."
+                f"{guide['career_good']} 중요한 보고·제안·미팅을 {lucky_time_str} 전후에 맞추면 설득력과 신뢰도가 한층 높아집니다."
+                if work_score >= 75 else
+                f"{guide['career_caution']} 오늘은 새로운 일을 무리하게 벌이기보다 진행 중인 과제의 빈틈을 마감하는 데 집중하세요."
             ),
         },
         {
             "key": "cashflow",
-            "label": "금전·소비운",
+            "label": "금전 · 소비운",
             "score": cashflow_score,
             "score_text": f"100점 만점에 {cashflow_score}점",
             "reading": (
-                "예산 안에서 계획적으로 쓰기 좋은 흐름이에요. 필요한 지출과 불필요한 지출을 깔끔히 구분해 보세요."
+                f"{guide['cashflow']} 오늘 지출은 꼭 필요한 항목 위주로 깔끔하게 정리되어 만족도가 높습니다."
                 if cashflow_score >= 74 else
-                "기분 전환용 충동 소비가 늘기 쉬워요. 결제 전 장바구니에서 한 번만 숨을 고르면 지출이 줄어듭니다."
+                f"{guide['cashflow']} 기분 전환용 즉흥 결제만 한 번 멈춰도 오늘 지갑이 훨씬 가벼워지지 않습니다."
             ),
         },
         {
             "key": "love",
-            "label": "애정·관계운",
+            "label": "애정 · 관계운",
             "score": love_score,
             "score_text": f"100점 만점에 {love_score}점",
             "reading": (
-                "대화가 부드럽게 이어지고 공감이 잘 통하는 날이에요. 가까운 사람에게 먼저 안부를 건네 보세요."
-                if love_score >= 76 else
-                "작은 말투 차이로 오해가 생기기 쉬운 흐름이에요. 결론을 서두르기보다 상대 이야기를 끝까지 들어 보세요."
+                f"{guide['love_good']} 가까운 연인·가족·동료에게 먼저 짧은 안부나 감사 인사를 건네면 관계가 한층 부드러워집니다."
+                if love_score >= 75 else
+                f"{guide['love_caution']} 사소한 말투 차이로 서운함이 생기기 쉬운 날이니 결론을 서두르지 말고 상대 이야기를 끝까지 들어보세요."
             ),
         },
         {
             "key": "health",
-            "label": "건강·컨디션운",
+            "label": "건강 · 컨디션운",
             "score": health_score,
             "score_text": f"100점 만점에 {health_score}점",
-            "reading": (
-                "전반적인 체력 리듬이 무난한 편이에요. 가벼운 스트레칭과 수분 섭취로 컨디션을 이어가세요."
-                if health_score >= 74 else
-                "피로가 평소보다 빠르게 쌓일 수 있어요. 무리한 야근이나 과식을 줄이고 일찍 휴식을 챙기세요."
-            ),
+            "reading": f"{guide['health']} 건강 관련 내용은 참고용이며, 컨디션 이상이 이어지면 전문가와 상담하세요.",
         },
     ]
 
@@ -480,20 +527,11 @@ def compute_today_fortune(
         daily_auspicious_tags.append("무리한 일정보다 정리·휴식에 어울리는 날")
 
     caution_tip = (
-        "갑작스러운 변수나 일정 변경이 생길 수 있으니 약속 시간과 서류를 한 번 더 확인하세요."
+        f"오늘은 {risks[0]}에 유의하세요. 갑작스러운 일정 변경이나 서류 누락이 생길 수 있으니 약속 시간과 조건을 출발 전 한 번 더 확인하세요."
         if (has_chung_hyung or has_gongmang) else
-        "흐름이 무난할수록 방심하기 쉬워요. 중요한 약속은 메모로 남겨두면 실수가 없습니다."
+        f"흐름이 무난할수록 방심하기 쉽습니다. {risks[0]}만 가볍게 경계하고 중요한 약속은 메모로 남겨두면 실수가 없습니다."
     )
-    action_tip = f"오늘은 {lucky_tip}처럼 가벼운 루틴을 하나 챙기고, 가장 중요한 일 1가지를 오전에 먼저 마무리해 보세요."
-
-    # 길시 추천 (일지와 합하는 지지 시진)
-    day_ji_idx = saju_data["pillars"]["day"]["ji_idx"]
-    hap_ji_idx = HAP_CHUNG_PA_HYUNG_HAE[day_ji_idx]["합"]
-    sijin_ranges = [
-        "23:30~01:30 (자시)", "01:30~03:30 (축시)", "03:30~05:30 (인시)", "05:30~07:30 (묘시)",
-        "07:30~09:30 (진시)", "09:30~11:30 (사시)", "11:30~13:30 (오시)", "13:30~15:30 (미시)",
-        "15:30~17:30 (신시)", "17:30~19:30 (유시)", "19:30~21:30 (술시)", "21:30~23:30 (해시)",
-    ]
+    action_tip = f"오늘은 {lucky_color} 계열 소품이나 '{lucky_tip}' 루틴을 챙기고, 길시인 {lucky_time_str} 전후에 가장 중요한 일 1가지를 집중 처리해 보세요."
 
     return {
         "date": dt.isoformat(),
@@ -504,6 +542,8 @@ def compute_today_fortune(
             "ji_oh": tp["oh"]["ji"]["element"],
         },
         "sipsung": sipsung,
+        "branch_sipsung": branch_sipsung,
+        "theme": guide["theme"],
         "overall_score": score,
         "score_text": f"100점 만점에 {score}점",
         "yesterday_score": y_score,
@@ -515,10 +555,15 @@ def compute_today_fortune(
             "대인·애정": love_score,
             "건강·컨디션": health_score,
         },
+        "time_slot_flow": time_slot_flow,
+        "key_events": {
+            "opportunities": opportunities,
+            "risks": risks,
+        },
         "category_details": category_details,
         "reasons": reasons,
-        "summary": SIPSUNG_TODAY_HINT.get(sipsung, "균형 잡힌 하루를 보내기 좋은 흐름입니다."),
-        "lucky_time": sijin_ranges[hap_ji_idx],
+        "summary": " ".join(summary_parts),
+        "lucky_time": lucky_time_str,
         "lucky_oh": lucky_oh,
         "lucky_color": lucky_color,
         "lucky_color_hex": lucky_color_hex,
@@ -534,7 +579,7 @@ def compute_period_fortunes(
     saju_data: dict[str, Any],
     target_date: datetime.date | None = None,
 ) -> dict[str, Any]:
-    """일운(선택일)·주간운(이번 주 7일)·달운(이번 달) 생활 언어 풀이 + 6대 분야 차트 통합 반환."""
+    """일운(선택일)·주간운(이번 주 7일)·달운(이번 달) 유료급 심층 풀이 + 6대 분야 차트 통합 반환."""
     dt = target_date or datetime.date.today()
     daily = compute_today_fortune(saju_data, target_date=dt)
 
@@ -551,28 +596,40 @@ def compute_period_fortunes(
     wk_avg = round(sum(x["score"] for x in week_days) / 7)
     wk_best = max(week_days, key=lambda x: x["score"])
     wk_low = min(week_days, key=lambda x: x["score"])
+    wk_guide = SIPSUNG_DEEP_GUIDE.get(wk_best["sipsung"], SIPSUNG_DEEP_GUIDE["정인"])
     wk_cats = [
-        {"key": "overall", "label": "전체운", "score": wk_avg, "score_text": f"100점 만점에 {wk_avg}점",
-         "reading": f"이번 주는 {wk_best['weekday']}요일({wk_best['date']}) 흐름이 가장 활기차고, {wk_low['weekday']}요일은 속도를 조절하면 좋아요."},
-        {"key": "wealth", "label": "재물운", "score": min(98, max(40, wk_avg + 2)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 2))}점",
-         "reading": "수입과 지출의 균형을 맞추기 좋은 주간이에요. 고정 지출을 한 번 점검해 보세요."},
-        {"key": "career", "label": "사업·일운", "score": min(98, max(40, wk_avg + 3)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 3))}점",
-         "reading": f"중요한 미팅이나 마감은 기운이 좋은 {wk_best['weekday']}요일 전후에 배치하면 효율이 높아요."},
-        {"key": "cashflow", "label": "금전·소비운", "score": min(98, max(40, wk_avg - 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg - 1))}점",
-         "reading": "주중 자잘한 지출이 쌓이지 않도록 이번 주 예산 상한을 미리 정해 두세요."},
-        {"key": "love", "label": "애정·관계운", "score": min(98, max(40, wk_avg + 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 1))}점",
-         "reading": "가까운 사람과 짧은 식사나 안부 연락이 이번 주 기분 전환에 큰 힘이 됩니다."},
-        {"key": "health", "label": "건강·컨디션운", "score": min(98, max(40, wk_avg)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg))}점",
-         "reading": f"컨디션이 다소 처지기 쉬운 {wk_low['weekday']}요일 전후에는 수면 시간을 30분만 더 확보해 보세요."},
+        {"key": "overall", "label": "주간 총운", "score": wk_avg, "score_text": f"100점 만점에 {wk_avg}점",
+         "reading": f"이번 주(평균 {wk_avg}점)는 {wk_best['weekday']}요일({wk_best['date']} · {wk_best['score']}점)에 추진력과 기회가 가장 밝게 열리고, {wk_low['weekday']}요일({wk_low['score']}점)은 숨을 고르며 점검하기 좋은 리듬입니다. 강약이 뚜렷하므로 핵심 일정을 좋은 요일에 몰아 배치하면 효율이 크게 올라갑니다."},
+        {"key": "wealth", "label": "재물 · 수익운", "score": min(98, max(40, wk_avg + 2)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 2))}점",
+         "reading": f"{wk_guide['wealth_good'] if wk_avg >= 74 else wk_guide['wealth_caution']} 중요한 결제·계약·정산은 {wk_best['weekday']}요일 전후에 처리하는 편이 유리합니다."},
+        {"key": "career", "label": "사업 · 일운", "score": min(98, max(40, wk_avg + 3)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 3))}점",
+         "reading": f"{wk_guide['career_good'] if wk_avg >= 74 else wk_guide['career_caution']} 발표·보고·중요 미팅은 {wk_best['weekday']}요일에 맞추고, {wk_low['weekday']}요일은 내부 정리와 자료 보완에 쓰세요."},
+        {"key": "cashflow", "label": "금전 · 소비운", "score": min(98, max(40, wk_avg - 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg - 1))}점",
+         "reading": f"{wk_guide['cashflow']} 주중 자잘한 지출이 쌓이지 않도록 이번 주 예산 상한을 월요일에 미리 정해 두세요."},
+        {"key": "love", "label": "애정 · 관계운", "score": min(98, max(40, wk_avg + 1)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg + 1))}점",
+         "reading": f"{wk_guide['love_good'] if wk_avg >= 74 else wk_guide['love_caution']} {wk_best['weekday']}요일 전후에 가까운 사람과 식사나 대화를 나누면 관계 온기가 살아납니다."},
+        {"key": "health", "label": "건강 · 컨디션운", "score": min(98, max(40, wk_avg)), "score_text": f"100점 만점에 {min(98, max(40, wk_avg))}점",
+         "reading": f"컨디션이 다소 처지기 쉬운 {wk_low['weekday']}요일 전후에는 무리한 야근과 음주를 피하고 수면 시간을 30분만 더 확보해 보세요. {wk_guide['health']}"},
     ]
     weekly = {
         "period_label": f"{week_start.isoformat()} ~ {(week_start + datetime.timedelta(days=6)).isoformat()} (주간운)",
+        "theme": f"최고의 날 {wk_best['weekday']}요일({wk_best['score']}점) · 숨 고르기 {wk_low['weekday']}요일({wk_low['score']}점)",
         "overall_score": wk_avg,
         "score_text": f"100점 만점에 {wk_avg}점",
-        "summary": f"이번 주 전체 흐름은 100점 만점에 {wk_avg}점이에요. {wk_best['weekday']}요일에 핵심 일정을 모으고 {wk_low['weekday']}요일은 점검·휴식으로 비워 두면 알차게 보낼 수 있어요.",
+        "summary": f"이번 주 전체 흐름은 100점 만점에 {wk_avg}점입니다. 기운이 가장 활기찬 {wk_best['weekday']}요일({wk_best['date']} · {wk_best['score']}점)에 핵심 미팅·계약·실행을 집중하고, 속도가 차분해지는 {wk_low['weekday']}요일({wk_low['date']} · {wk_low['score']}점)은 점검과 휴식으로 비워 두면 한 주 전체의 실속이 크게 높아집니다.",
+        "key_events": {
+            "opportunities": [
+                f"{wk_best['weekday']}요일({wk_best['date']} · {wk_best['score']}점): 이번 주 가장 추진력이 좋은 승부일 — {wk_guide['opportunity_event']}",
+                "주간 핵심 목표 2가지를 초반에 확정해 밀어가면 주말 전 뚜렷한 마감 성과 기대",
+            ],
+            "risks": [
+                f"{wk_low['weekday']}요일({wk_low['date']} · {wk_low['score']}점): 피로 누적이나 사소한 변수 주의 — 즉흥 결정·큰 지출 보류 권장",
+                wk_guide["risk_event"],
+            ],
+        },
         "category_details": wk_cats,
         "lucky_numbers": daily["lucky_numbers"],
-        "caution_tip": f"{wk_low['weekday']}요일({wk_low['date']})에는 무리한 약속이나 즉흥 결정을 피하는 편이 안전해요.",
+        "caution_tip": f"{wk_low['weekday']}요일({wk_low['date']})에는 무리한 약속이나 즉흥 결정을 피하고 서류·일정을 한 번 더 확인하는 편이 안전합니다.",
         "action_tip": f"주 초반에 이번 주 핵심 목표 2가지를 메모하고, 기운이 가장 좋은 {wk_best['weekday']}요일에 집중 실행해 보세요.",
     }
 

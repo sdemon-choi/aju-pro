@@ -1162,9 +1162,27 @@
       ? `<div class="today-delta-pill">✦ 핵심 테마: ${escapeHtml(item.theme)}</div>`
       : "";
 
-    // 상·하반기(년운) 또는 전반·후반 5년(대운) 심층 흐름 2단 카드
+    // 시간대별(일운) / 상·하반기(년운) / 전반·후반 5년(대운) 심층 흐름 카드
     let halfFlowHtml = "";
-    if (isYearly && item.half_year_flow) {
+    if (isDaily && item.time_slot_flow) {
+      const ts = item.time_slot_flow;
+      halfFlowHtml = `
+        <div class="deep-flow-grid anim-fade-up" style="grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));">
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🌅 오전 흐름 (06~12시)</span></div>
+            <div class="deep-flow-body">${escapeHtml(ts.morning || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>☀ 오후 흐름 (12~18시)</span></div>
+            <div class="deep-flow-body">${escapeHtml(ts.afternoon || "")}</div>
+          </div>
+          <div class="deep-flow-card">
+            <div class="deep-flow-head"><span>🌙 저녁 흐름 (18~24시)</span></div>
+            <div class="deep-flow-body">${escapeHtml(ts.evening || "")}</div>
+          </div>
+        </div>
+      `;
+    } else if (isYearly && item.half_year_flow) {
       const hf = item.half_year_flow;
       halfFlowHtml = `
         <div class="deep-flow-grid anim-fade-up">
