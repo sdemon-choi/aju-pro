@@ -2778,13 +2778,9 @@ def _build_domain_event_timelines(
     timing: dict[str, Any],
     gender: str,
 ) -> dict[str, dict[str, Any]]:
-    """평생(22~72세) 세운·대운을 전수 스캔하여 분야별 길·흉·화·복 구체 연도·나이 이벤트를 산출.
-
-    각 분야(wealth/career/love/relationships/health/advice)별로:
-    - good_years: 길운·경사·도약이 강하게 들어오는 구체적 나이(연도) TOP 2~3
-    - bad_years: 손재·이별·관재·건강 고비 등 주의해야 할 구체적 나이(연도) TOP 2
-    - good_text / bad_text: 바로 섹션 본문에 자연스럽게 녹일 수 있는 문단형 서술
-    """
+    """평생(20~76세) 세운·대운을 정통 억부·조후 용신 + 전체 합·충·형·파·해 + 삼형·자형 +
+    대운↔세운 직접 상호작용(천극지충·충·복음·반음·합) + 특수 길신·흉살·삼재 + 12운성·12신살까지
+    종합 반영하여 분야별 길·흉·화·복 구체 연도·나이 이벤트를 산출."""
     today = datetime.date.today()
     cur_year = today.year
     birth_year = int(
@@ -2793,14 +2789,18 @@ def _build_domain_event_timelines(
         or (cur_year - 30)
     )
     cur_age = max(1, cur_year - birth_year + 1)
-    day_gan_idx = (saju_data.get("pillars") or {}).get("day", {}).get("gan_idx")
+    pillars = saju_data.get("pillars") or {}
+    day_gan_idx = pillars.get("day", {}).get("gan_idx")
     if day_gan_idx is None:
         day_gan_idx = 0
+    month_ji_ch = pillars.get("month", {}).get("ji", "")
     is_male = gender in ("남", "M", "m", "male")
     is_female = gender in ("여", "F", "f", "female")
+    unknown_time = bool((saju_data.get("input") or {}).get("unknown_time"))
 
-    # 부족/과다 오행 파악
-    oh_raw = (saju_data.get("oh_summary") or {}).get("counts") or {}
+    # 1) 정확한 오행 분포 읽기 (top-level oh_summary 및 counts 모두 호환)
+    oh_src = saju_data.get("oh_summary") or {}
+    oh_raw = oh_src.get("counts") if isinstance(oh_src.get("counts"), dict) else oh_src
     oh_cnt = {
         "목": int(oh_raw.get("목", oh_raw.get("木", 0))),
         "화": int(oh_raw.get("화", oh_raw.get("火", 0))),
@@ -2808,14 +2808,53 @@ def _build_domain_event_timelines(
         "금": int(oh_raw.get("금", oh_raw.get("金", oh_raw.get("金", 0)))),
         "수": int(oh_raw.get("수", oh_raw.get("水", 0))),
     }
-    min_oh_val = min(oh_cnt.values()) if oh_cnt else 0
-    def_ohs = {k for k, v in oh_cnt.items() if v == min_oh_val or v == 0}
-    exc_ohs = {k for k, v in oh_cnt.items() if v >= 3}
     oh_map_kr = {"木": "목", "火": "화", "土": "토", "金": "금", "金": "금", "水": "수"}
+    day_oh = oh_map_kr.get(GAN_OH[day_gan_idx][0], "목")
 
-    # 대운(10년) 구간별 길흉 보정 맵 구축 (정통 명리: 대운 70% + 세운 30% 연동)
+    # 일간 오행 기준 오행 상생·상극 관계 매핑
+    oh_cycle = ["목", "화", "토", "금", "수"]
+    d_pos = oh_cycle.index(day_oh)
+    oh_bigeop = oh_cycle[d_pos]            # 비겁 (나와 같은 오행)
+    oh_siksang = oh_cycle[(d_pos + 1) % 5] # 식상 (내가 생하는 오행)
+    oh_jaesung = oh_cycle[(d_pos + 2) % 5] # 재성 (내가 극하는 오행)
+    oh_gwan = oh_cycle[(d_pos + 3) % 5]    # 관성 (나를 극하는 오행)
+    oh_insung = oh_cycle[(d_pos + 4) % 5]  # 인성 (나를 생하는 오행)
+
+    # 2) 정통 억부(신강/신약) + 조후(여름 水 / 겨울 火) 희용신·기신 판정
+    tg = _compute_tonggeun(saju_data, unknown_time)
+    tg_lbl = str(tg.get("label", ""))
+    my_side_cnt = oh_cnt[oh_bigeop] + oh_cnt[oh_insung]
+    other_side_cnt = oh_cnt[oh_siksang] + oh_cnt[oh_jaesung] + oh_cnt[oh_gwan]
+    is_weak = ("신약" in tg_lbl) or (my_side_cnt <= 2 and other_side_cnt >= 4)
+    is_strong = (not is_weak) and (("신강" in tg_lbl) or my_side_cnt >= 4)
+
+    johu_oh = ""
+    if month_ji_ch in ("巳", "午", "未"):
+        johu_oh = "수"
+    elif month_ji_ch in ("亥", "子", "丑"):
+        johu_oh = "화"
+
+    if is_weak:
+        fav_ohs = {oh_insung, oh_bigeop}
+        unfav_ohs = {oh_gwan, oh_jaesung, oh_siksang}
+    elif is_strong:
+        fav_ohs = {oh_siksang, oh_jaesung, oh_gwan}
+        unfav_ohs = {oh_bigeop, oh_insung}
+    else:
+        min_v = min(oh_cnt.values()) if oh_cnt else 0
+        fav_ohs = {k for k, v in oh_cnt.items() if v == min_v or v == 0}
+        unfav_ohs = {k for k, v in oh_cnt.items() if v >= 3}
+
+    if johu_oh:
+        fav_ohs.add(johu_oh)
+        unfav_ohs.discard(johu_oh)
+
+    # 3) 10년 대운 전수 채점 (억부·조후 + 합·충·천극지충·삼형·자형·공망·원진)
     daeun_pillars = (saju_data.get("daeun") or {}).get("pillars") or []
-    daeun_age_bonus: dict[int, tuple[int, int]] = {}  # age -> (good_bonus, bad_bonus)
+    daeun_age_meta: dict[int, dict[str, Any]] = {}
+    daeun_evals: list[dict[str, Any]] = []
+    oh_ke_pairs = {frozenset({"목", "토"}), frozenset({"토", "수"}), frozenset({"수", "화"}), frozenset({"화", "금"}), frozenset({"금", "목"})}
+
     for dp in daeun_pillars:
         st_age = int(dp.get("start_age") or dp.get("age") or 0)
         d_g = dp.get("gan_idx")
@@ -2824,18 +2863,75 @@ def _build_domain_event_timelines(
             continue
         d_inter = analyze_luck_interaction(saju_data, d_g, d_j)
         d_hcp = d_inter.get("hcp") or []
+        d_shinsal = d_inter.get("shinsal") or []
         d_has_hap = bool(d_inter.get("cheongan_hap") or d_inter.get("samhap") or d_inter.get("banghap") or any("육합" in x for x in d_hcp))
+        d_has_cgc = any("천극지충" in x for x in d_hcp)
+        d_has_samhyung = any("삼형 완성" in x for x in d_hcp)
         d_has_chung = any("충(" in x or "천극지충" in x for x in d_hcp)
+        d_has_hyung = any("형(" in x or "자형(" in x for x in d_hcp)
+        d_has_pa_hae = any("파(" in x or "해(" in x for x in d_hcp)
+        d_has_gongmang = any(x.startswith("공망") for x in d_shinsal)
+        d_has_wonjin = any("원진" in x or "귀문관" in x for x in d_shinsal)
+
         d_g_oh = oh_map_kr.get(GAN_OH[d_g][0], "")
         d_j_oh = oh_map_kr.get(JI_OH[d_j][0], "")
-        d_def = (1 if d_g_oh in def_ohs else 0) + (1 if d_j_oh in def_ohs else 0)
-        d_exc = (1 if d_g_oh in exc_ohs else 0) + (1 if d_j_oh in exc_ohs else 0)
-        gb = d_def * 8 + (8 if d_has_hap else 0) - (10 if d_has_chung else 0)
-        bb = (12 if d_has_chung else 0) + d_exc * 5 - (6 if d_def else 0)
-        for a in range(st_age, st_age + 10):
-            daeun_age_bonus[a] = (gb, bb)
+        # 대운은 지지(현실 기반) 비중이 천간보다 큼 (천간 4 : 지지 6)
+        fav_pts = (8 if d_g_oh in fav_ohs else 0) + (14 if d_j_oh in fav_ohs else 0) + (8 if johu_oh and johu_oh in (d_g_oh, d_j_oh) else 0)
+        unfav_pts = (7 if d_g_oh in unfav_ohs else 0) + (13 if d_j_oh in unfav_ohs else 0)
 
-    # 22세~72세 (또는 현재 나이 - 10 ~ + 25세 포함) 세운 전수 스캔
+        d_good_score = (
+            fav_pts - unfav_pts
+            + (10 if d_has_hap else 0)
+            - (24 if d_has_cgc else (16 if d_has_chung else 0))
+            - (20 if d_has_samhyung else (8 if d_has_hyung else 0))
+            - (6 if d_has_pa_hae else 0)
+            - (12 if d_has_gongmang else 0)
+            - (8 if d_has_wonjin else 0)
+        )
+        d_bad_score = (
+            unfav_pts - (fav_pts // 2)
+            + (24 if d_has_cgc else (16 if d_has_chung else 0))
+            + (20 if d_has_samhyung else (8 if d_has_hyung else 0))
+            + (6 if d_has_pa_hae else 0)
+            + (12 if d_has_gongmang else 0)
+            + (10 if d_has_wonjin else 0)
+        )
+        age_rng_lbl = dp.get("age_range") or f"{st_age} ~ {st_age + 9}"
+        d_info = {
+            "start_age": st_age,
+            "age_range": age_rng_lbl,
+            "label": f"{age_rng_lbl}세 대운",
+            "gan_idx": d_g,
+            "ji_idx": d_j,
+            "good_score": d_good_score,
+            "bad_score": d_bad_score,
+            "has_major_clash": d_has_cgc or d_has_samhyung or d_has_chung,
+        }
+        if 20 <= st_age <= 65:
+            daeun_evals.append(d_info)
+        for a in range(st_age, st_age + 10):
+            daeun_age_meta[a] = d_info
+
+    # 20~65세 대운 중 진짜 최고 대운(충·삼형 없는 순수 호운 우선) & 최악 고비 대운 선정
+    best_daeun_lbl = ""
+    hard_daeun_lbl = ""
+    if daeun_evals:
+        best_d = max(daeun_evals, key=lambda x: x["good_score"])
+        if best_d["good_score"] >= 8 and not best_d["has_major_clash"]:
+            best_daeun_lbl = best_d["label"]
+        hard_d = max(daeun_evals, key=lambda x: x["bad_score"])
+        if hard_d["bad_score"] >= 14:
+            hard_daeun_lbl = hard_d["label"]
+
+    # 4) saeun_80에 이미 계산된 정밀 세운 상세(특수 길신·흉살·삼재·12운성·12신살·삼형·이중중첩) 인덱싱
+    saeun_detail_by_year: dict[int, dict[str, Any]] = {}
+    for col in (saju_data.get("saeun_80") or {}).get("columns") or []:
+        for cell in col:
+            sy = cell.get("solar_year")
+            if sy is not None and cell.get("detail"):
+                saeun_detail_by_year[int(sy)] = cell["detail"]
+
+    # 5) 20~76세 세운 전수 스캔 (억부·조후 + 원국 합충형파해 + 삼형·자형 + 대운↔세운 직접 상호작용 + 특수신살·삼재 + 12운성·12신살)
     min_age = max(20, min(22, cur_age - 6))
     max_age = min(76, max(68, cur_age + 18))
     rows: list[dict[str, Any]] = []
@@ -2843,6 +2939,15 @@ def _build_domain_event_timelines(
         yr = birth_year + age - 1
         g_idx = (yr - 4) % 10
         j_idx = (yr - 4) % 12
+        d_meta = daeun_age_meta.get(age)
+        d_g = d_meta["gan_idx"] if d_meta else None
+        d_j = d_meta["ji_idx"] if d_meta else None
+
+        # 정밀 세운 상세(특수 길신·흉살·삼재·12운성·12신살·삼형) 재사용 또는 즉석 계산
+        sd = saeun_detail_by_year.get(yr)
+        if sd is None:
+            sd = _compute_saeun_year_detail(saju_data, g_idx, j_idx, daeun_gan_idx=d_g, daeun_ji_idx=d_j)
+
         inter = analyze_luck_interaction(saju_data, g_idx, j_idx)
         ss = _norm_sipsung(get_sipsung(day_gan_idx, g_idx))
         jjg = get_jijanggan(j_idx, 15)
@@ -2852,39 +2957,161 @@ def _build_domain_event_timelines(
         tags = inter.get("all_tags") or []
         hcp = inter.get("hcp") or []
         shinsal = inter.get("shinsal") or []
+        gilsin_list = sd.get("gilsin") or []
+        special_sal = sd.get("special_sal") or []
+        un12 = sd.get("un12", "")
+        s12_day = sd.get("sinsal12_day", "")
+        crisis_signals = sd.get("crisis_signals") or []
+        double_events = sd.get("double_events") or []
+
         has_hap = bool(inter.get("cheongan_hap") or inter.get("samhap") or inter.get("banghap") or any("육합" in x for x in hcp))
-        has_day_hap = any(("일지 육합" in x or "일지" in x and "합" in x) for x in tags)
+        has_day_hap = any(("일지 육합" in x or ("일지" in x and "합" in x)) for x in tags)
         has_day_chung = any(("일지 충" in x or "일주 천극지충" in x) for x in hcp)
         has_month_chung = any(("월지 충" in x or "월주 천극지충" in x) for x in hcp)
         has_cgc = any("천극지충" in x for x in hcp)
+        has_samhyung = any("삼형 완성" in x for x in hcp) or any("삼형살 완성" in x for x in special_sal)
         has_chung = any("충(" in x or "천극지충" in x for x in hcp)
-        has_hyung = any("형(" in x for x in hcp)
+        has_hyung = any("형(" in x or "자형(" in x for x in hcp)
         has_pa_hae = any("파(" in x or "해(" in x for x in hcp)
-        has_gongmang = any(x.startswith("공망") for x in shinsal)
-        has_wonjin = any(("원진" in x or "귀문관" in x) for x in shinsal)
+        has_gongmang = bool(sd.get("is_gongmang")) or any(x.startswith("공망") for x in shinsal)
+        has_wonjin = bool(sd.get("is_wonjin")) or any(("원진" in x or "귀문관" in x) for x in shinsal)
+        has_yangin = bool(sd.get("is_yangin"))
 
+        # 대운 ↔ 세운 직접 상호작용 (천극지충 · 충/반음 · 복음 · 천간합 · 육합)
+        ds_good = 0
+        ds_bad = 0
+        if d_g is not None and d_j is not None:
+            ds_map = HAP_CHUNG_PA_HYUNG_HAE[j_idx]
+            if d_g == g_idx and d_j == j_idx:
+                ds_bad += 12  # 세운-대운 복음(伏吟)
+            if ds_map["충"] == d_j:
+                g1_oh = oh_map_kr.get(GAN_OH[g_idx][0], "")
+                g2_oh = oh_map_kr.get(GAN_OH[d_g][0], "")
+                if frozenset({g1_oh, g2_oh}) in oh_ke_pairs:
+                    ds_bad += 24  # 대운-세운 천극지충(반음)
+                else:
+                    ds_bad += 15  # 대운-세운 지지충
+            if ds_map["합"] == d_j:
+                ds_good += 8
+            if frozenset({g_idx, d_g}) in CHEONGAN_HAP_SET:
+                ds_good += 8
+
+        # 세운 오행 억부·조후 가중치
         g_oh = oh_map_kr.get(GAN_OH[g_idx][0], "")
         j_oh = oh_map_kr.get(JI_OH[j_idx][0], "")
-        def_hit = (1 if g_oh in def_ohs else 0) + (1 if j_oh in def_ohs else 0)
-        exc_hit = (1 if g_oh in exc_ohs else 0) + (1 if j_oh in exc_ohs else 0)
+        yr_fav = (8 if g_oh in fav_ohs else 0) + (14 if j_oh in fav_ohs else 0) + (8 if johu_oh and johu_oh in (g_oh, j_oh) else 0)
+        yr_unfav = (7 if g_oh in unfav_ohs else 0) + (12 if j_oh in unfav_ohs else 0)
 
-        # 분야별 길·흉 점수 산출 (해당 나이의 10년 대운 기운 + 세운 연동)
-        d_gb, d_bb = daeun_age_bonus.get(age, (0, 0))
-        w_good = d_gb + (18 if ss in ("정재", "편재") else (12 if ss == "식신" else 0)) + (12 if bss in ("정재", "편재", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_chung else 0) - (10 if has_gongmang else 0)
-        w_bad = d_bb + (18 if ss in ("겁재", "비견") else 0) + (10 if bss in ("겁재", "비견") else 0) + (16 if has_cgc else (12 if has_chung else 0)) + (10 if has_gongmang else 0) + (6 if has_pa_hae else 0) + exc_hit * 5
+        # 특수 길신 · 흉살 · 삼재 · 12운성 · 12신살 가중치
+        gilsin_wealth = 8 if any(k in gilsin_list for k in ("암록", "금여록", "천주귀인", "건록")) else 0
+        gilsin_career = 8 if any(k in gilsin_list for k in ("천을귀인", "문창귀인", "학당귀인", "월덕귀인", "천덕귀인")) else 0
+        gilsin_rel = 10 if any(k in gilsin_list for k in ("천을귀인", "월덕귀인", "천덕귀인", "복성귀인")) else 0
+        sal_health_risk = (
+            (14 if "백호대살" in special_sal else 0)
+            + (10 if "탕화살" in special_sal else 0)
+            + (10 if has_yangin else 0)
+            + (8 if any("삼재" in s for s in special_sal) else 0)
+            + (12 if crisis_signals else 0)
+            + (10 if double_events else 0)
+        )
+        sal_love_risk = (
+            (12 if any(k in special_sal for k in ("음착살", "양차살")) else 0)
+            + (10 if any(k in special_sal for k in ("고진살", "과숙살")) else 0)
+        )
+        sal_love_good = (10 if "홍염살" in special_sal else 0) + (10 if s12_day == "도화살" else 0)
+        un12_good = 8 if un12 in ("건록", "제왕", "장생", "관대") else 0
+        un12_weak = 8 if un12 in ("병", "사", "묘", "절") else 0
+        s12_risk = 8 if s12_day in ("겁살", "재살") else 0
 
-        c_good = d_gb + (18 if ss in ("정관", "정인") else (14 if ss in ("편관", "식신") else 0)) + (12 if bss in ("정관", "정인", "식신") else 0) + def_hit * 8 + (8 if has_hap else 0) - (14 if has_month_chung else (10 if has_chung else 0))
-        c_bad = d_bb + (16 if ss in ("편관", "상관") else (10 if ss == "겁재" else 0)) + (16 if has_month_chung else (12 if has_chung else 0)) + (12 if has_hyung else 0) + (10 if has_gongmang else 0) + (8 if has_cgc else 0)
+        # 대운(70% 비중 반영) + 세운(30% + 이벤트성) 결합 점수
+        d_good = (d_meta["good_score"] if d_meta else 0)
+        d_bad = (d_meta["bad_score"] if d_meta else 0)
+
+        # 억부(신강/신약)에 따른 재물·직업 십성 극성 반영
+        if is_weak:
+            w_ss_good = (14 if ss in ("정인", "비견") else (8 if ss == "정재" and j_oh in fav_ohs else 0)) + (10 if bss in ("정인", "비견") else 0)
+            w_ss_bad = (14 if ss in ("편관", "편재", "겁재") else 0) + (10 if bss in ("편관", "재성", "겁재") else 0)
+            c_ss_good = (16 if ss in ("정인", "비견", "정관") else 0) + (10 if bss in ("정인", "비견") else 0)
+            c_ss_bad = (16 if ss in ("편관", "상관") else 0)
+        else:
+            w_ss_good = (16 if ss in ("정재", "편재", "식신") else 0) + (12 if bss in ("정재", "편재", "식신") else 0)
+            w_ss_bad = (18 if ss in ("겁재", "비견") else (10 if ss == "편인" else 0)) + (10 if bss in ("겁재", "비견") else 0)
+            c_ss_good = (16 if ss in ("정관", "식신", "정재") else (12 if ss in ("편관", "정인") else 0)) + (10 if bss in ("정관", "식신", "정재") else 0)
+            c_ss_bad = (16 if ss in ("상관", "겁재", "편관") else 0)
+
+        w_good = (
+            d_good + yr_fav - yr_unfav + w_ss_good + ds_good + gilsin_wealth + un12_good
+            + (8 if has_hap else 0)
+            - (18 if has_cgc else (14 if has_chung else 0))
+            - (16 if has_samhyung else 0)
+            - (12 if has_gongmang else 0)
+            - ds_bad
+        )
+        w_bad = (
+            d_bad + yr_unfav - (yr_fav // 2) + w_ss_bad + ds_bad + s12_risk
+            + (18 if has_cgc else (12 if has_chung else 0))
+            + (16 if has_samhyung else (8 if has_hyung else 0))
+            + (10 if has_gongmang else 0)
+            + (6 if has_pa_hae else 0)
+            + (8 if any("삼재" in s for s in special_sal) else 0)
+        )
+
+        c_good = (
+            d_good + yr_fav - yr_unfav + c_ss_good + ds_good + gilsin_career + un12_good
+            + (8 if has_hap else 0)
+            - (16 if has_month_chung else (10 if has_chung else 0))
+            - (16 if has_samhyung else 0)
+            - ds_bad
+        )
+        c_bad = (
+            d_bad + yr_unfav + c_ss_bad + ds_bad + s12_risk
+            + (18 if has_month_chung else (12 if has_chung else 0))
+            + (16 if has_samhyung else (10 if has_hyung else 0))
+            + (10 if has_gongmang else 0)
+            + (10 if has_cgc else 0)
+        )
 
         spouse_ss = ("정재", "편재") if is_male else (("정관", "편관") if is_female else ("정재", "정관"))
         rival_ss = ("겁재", "비견") if is_male else (("상관", "겁재") if is_female else ("겁재", "상관"))
-        l_good = d_gb // 2 + (20 if ss in spouse_ss else 0) + (14 if bss in spouse_ss else 0) + (16 if has_day_hap else (8 if has_hap else 0)) + def_hit * 5 - (18 if has_day_chung else (10 if has_chung else 0))
-        l_bad = d_bb // 2 + (22 if has_day_chung else (10 if has_chung else 0)) + (14 if ss in rival_ss else 0) + (10 if has_wonjin else 0) + (8 if has_hyung or has_pa_hae else 0) + (10 if has_cgc else 0)
+        l_good = (
+            (d_good // 2) + (yr_fav // 2) + sal_love_good + gilsin_rel + ds_good
+            + (18 if ss in spouse_ss else 0) + (12 if bss in spouse_ss else 0)
+            + (16 if has_day_hap else (8 if has_hap else 0))
+            - (20 if has_day_chung else (10 if has_chung else 0))
+            - sal_love_risk
+        )
+        l_bad = (
+            (d_bad // 2) + sal_love_risk + ds_bad
+            + (24 if has_day_chung else (10 if has_chung else 0))
+            + (14 if ss in rival_ss else 0)
+            + (12 if has_wonjin else 0)
+            + (14 if has_samhyung else (8 if has_hyung or has_pa_hae else 0))
+            + (12 if has_cgc else 0)
+        )
 
-        r_good = d_gb // 2 + (18 if ss == "정인" else (12 if ss in ("정관", "식신", "비견") else 0)) + (14 if has_hap else 0) + def_hit * 7 - (12 if has_wonjin else 0) - (10 if has_chung else 0)
-        r_bad = d_bb // 2 + (18 if has_wonjin else 0) + (14 if has_hyung or has_pa_hae else 0) + (12 if ss in ("겁재", "상관") else 0) + (12 if has_chung else 0)
+        r_good = (
+            (d_good // 2) + (yr_fav // 2) + gilsin_rel + ds_good
+            + (14 if ss in ("정인", "정관", "식신") else 0)
+            + (14 if has_hap else 0)
+            - (14 if has_wonjin else 0)
+            - (10 if has_chung else 0)
+        )
+        r_bad = (
+            (d_bad // 2) + ds_bad + s12_risk
+            + (18 if has_wonjin else 0)
+            + (16 if has_samhyung else (12 if has_hyung or has_pa_hae else 0))
+            + (12 if ss in ("겁재", "상관") else 0)
+            + (12 if has_chung else 0)
+        )
 
-        h_bad = d_bb + (22 if has_cgc else 0) + (16 if has_day_chung or has_month_chung else (10 if has_chung else 0)) + (14 if has_hyung else 0) + (10 if ss == "편관" else 0) + exc_hit * 8
+        h_bad = (
+            d_bad + yr_unfav + ds_bad + sal_health_risk + un12_weak
+            + (22 if has_cgc else 0)
+            + (18 if has_samhyung else 0)
+            + (16 if has_day_chung or has_month_chung else (10 if has_chung else 0))
+            + (12 if has_hyung else 0)
+            + (10 if ss == "편관" else 0)
+        )
 
         rows.append({
             "year": yr,
@@ -2905,7 +3132,6 @@ def _build_domain_event_timelines(
         if not pool:
             pool = rows
         picked: list[dict[str, Any]] = []
-        # 미래(올해~향후 18년)에서 최소 1~2개, 전체 생애에서 대표 피크를 3년 이상 간격으로 선정
         if prefer_future_first:
             fut_pool = sorted([r for r in pool if r["is_future"] and r["year"] <= cur_year + 18], key=lambda x: (-x[score_key], x["age"]))
             for cand in fut_pool:
@@ -2924,23 +3150,10 @@ def _build_domain_event_timelines(
     def _fmt_labels(items: list[dict[str, Any]]) -> str:
         return ", ".join(x["label"] for x in items)
 
-    # 10년 대운 중 재물·성취 황금 대운
-    daeun_pillars = (saju_data.get("daeun") or {}).get("pillars") or []
-    best_daeun_lbl = ""
-    for dp in daeun_pillars:
-        st_age = int(dp.get("start_age") or dp.get("age") or 0)
-        if 20 <= st_age <= 65:
-            d_oh_g = oh_map_kr.get((dp.get("oh") or {}).get("gan", {}).get("element", ""), "")
-            d_oh_j = oh_map_kr.get((dp.get("oh") or {}).get("ji", {}).get("element", ""), "")
-            if d_oh_g in def_ohs or d_oh_j in def_ohs or dp.get("sipsung") in ("정재", "편재", "정관", "정인"):
-                best_daeun_lbl = f"{dp.get('age_range', f'{st_age}~{st_age + 9}')}세 대운"
-                break
-
     w_good_yrs = _pick_distinct("w_good", 3, prefer_future_first=True)
     w_bad_yrs = _pick_distinct("w_bad", 2, prefer_future_first=True)
     c_good_yrs = _pick_distinct("c_good", 3, prefer_future_first=True)
     c_bad_yrs = _pick_distinct("c_bad", 2, prefer_future_first=True)
-    # 결혼/연애 길운은 24~55세 구간 우선(현재 나이가 55세 초과면 현재~+15세)
     love_min = 24 if cur_age <= 52 else max(24, cur_age - 8)
     love_max = 56 if cur_age <= 52 else cur_age + 15
     l_good_yrs = _pick_distinct("l_good", 3, prefer_future_first=True, age_min=love_min, age_max=love_max)
@@ -2966,18 +3179,22 @@ def _build_domain_event_timelines(
     else:
         good_pair_phrase = f"재물 기회가 열리는 {next_good_lbl}과 인연·경사가 따르는 {next_love_lbl}"
 
+    daeun_good_note = f"큰 대운에서는 {best_daeun_lbl}이 자산 기반을 키우기 가장 유리한 구간이 되며, " if best_daeun_lbl else ""
+    daeun_hard_note = f"특히 {hard_daeun_lbl} 구간은 원국과의 충돌·변동이 겹쳐 재정적 부침을 겪기 쉬운 고비이므로 더욱 보수적으로 지켜야 하며, " if hard_daeun_lbl else ""
+
     return {
         "wealth": {
             "good_years": w_good_yrs,
             "bad_years": w_bad_yrs,
             "good_text": (
                 f"금전 흐름에서 목돈과 수익이 크게 들어오는 재물 전성기는 {_fmt_labels(w_good_yrs)} 무렵입니다. "
-                + (f"큰 대운에서는 {best_daeun_lbl}이 자산 규모가 한 단계 커지는 황금기가 되며, " if best_daeun_lbl else "")
+                + daeun_good_note
                 + "이 해들에는 매출 급증·부동산이나 장기 자산 마련 같은 눈에 띄는 금전 경사가 따르기 좋습니다."
             ),
             "bad_text": (
                 f"반대로 {_fmt_labels(w_bad_yrs)} 무렵에는 지인 보증·동업 갈등·무리한 투자나 예상치 못한 큰 지출로 손재가 생기기 쉬운 고비입니다. "
-                "이 시기에는 수익을 욕심내기보다 현금 비중을 높이고 계약서와 보증 요청을 단호히 거절해야 모은 돈을 지킬 수 있습니다."
+                + daeun_hard_note
+                + "이 시기에는 수익을 욕심내기보다 현금 비중을 높이고 계약서와 보증 요청을 단호히 거절해야 모은 돈을 지킬 수 있습니다."
             ),
         },
         "career": {

@@ -169,10 +169,17 @@ def analyze_luck_interaction(
                 hcp_events.append(f"{lbl} 충({ext_ji_char}{JI[t_ji]})")
         if ext_map["형"] == t_ji and ext_ji_idx != t_ji:
             hcp_events.append(f"{lbl} 형({ext_ji_char}{JI[t_ji]})")
+        if ext_ji_idx == t_ji and ext_ji_idx in (4, 6, 9, 11):  # 辰辰·午午·酉酉·亥亥 자형(自刑)
+            hcp_events.append(f"{lbl} 자형({ext_ji_char}{JI[t_ji]})")
         if ext_map["파"] == t_ji:
             hcp_events.append(f"{lbl} 파({ext_ji_char}{JI[t_ji]})")
         if ext_map["해"] == t_ji:
             hcp_events.append(f"{lbl} 해({ext_ji_char}{JI[t_ji]})")
+
+    # 4-b) 3글자 삼형 완성 (인사신 2,5,8 / 축술미 1,10,7)
+    for sh_triple, sh_name in (({2, 5, 8}, "인사신 삼형 완성"), ({1, 10, 7}, "축술미 삼형 완성")):
+        if ext_ji_idx in sh_triple and (sh_triple - {ext_ji_idx}).issubset(natal_ji_set):
+            hcp_events.append(f"{sh_name}({ext_ji_char} 합류)")
 
     # 5) 공망 · 원진살 · 양인살 · 귀문관살 · 12신살
     extra = saju_data.get("extra", {})
@@ -294,6 +301,12 @@ def _score_stem_branch_against_chart(
         reasons.append(ev)
     for ev in inter["hcp"]:
         if "천극지충" in ev:
+            score -= 8
+            reasons.append(ev)
+        elif "삼형 완성" in ev:
+            score -= 14
+            reasons.append(ev)
+        elif "자형" in ev:
             score -= 6
             reasons.append(ev)
 
