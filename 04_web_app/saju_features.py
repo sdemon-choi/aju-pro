@@ -588,6 +588,36 @@ def compute_today_fortune(
     }
 
 
+def _pick_month_key_dates(
+    saju_data: dict[str, Any],
+    year: int,
+    month: int,
+) -> tuple[list[str], list[str]]:
+    """지정 연·월의 전체 일진을 O(1)로 산출해 길일 TOP 3와 주의일 TOP 2를 구체 날짜 문자열로 반환."""
+    import calendar as pycal
+
+    base_dt = datetime.date(2000, 1, 1)  # 戊午 (gan=4, ji=6)
+    _, num_days = pycal.monthrange(year, month)
+    wd_kr = "월화수목금토일"
+    scored: list[tuple[int, int, str, bool]] = []
+    for d in range(1, num_days + 1):
+        dt = datetime.date(year, month, d)
+        diff = (dt - base_dt).days
+        g_idx = (4 + diff) % 10
+        j_idx = (6 + diff) % 12
+        sc, reasons, _ = _score_stem_branch_against_chart(saju_data, g_idx, j_idx)
+        has_ch = any("충(" in r or "형(" in r or "천극지충" in r or "공망" in r for r in reasons)
+        lbl = f"{month}월 {d}일({wd_kr[dt.weekday()]})"
+        scored.append((sc, d, lbl, has_ch))
+
+    best_pool = sorted(scored, key=lambda x: (-x[0], 1 if x[3] else 0, x[1]))
+    caut_pool = sorted(scored, key=lambda x: (x[0], 0 if x[3] else 1, x[1]))
+    best_dates = [x[2] for x in best_pool[:3]]
+    best_days_set = {x[1] for x in best_pool[:3]}
+    caution_dates = [x[2] for x in caut_pool if x[1] not in best_days_set][:2]
+    return best_dates, caution_dates
+
+
 def compute_period_fortunes(
     saju_data: dict[str, Any],
     target_date: datetime.date | None = None,
@@ -677,17 +707,22 @@ def compute_period_fortunes(
         {"key": "gaeun", "label": "이달의 개운법", "score": m_score, "score_text": f"행운 오행 · {daily['lucky_oh']}",
          "reading": f"이달에는 {daily['lucky_color']} 계열 소품과 '{daily['lucky_action']}' 루틴을 가까이 두세요. {m_guide['strategy']}"},
     ]
+    m_best_dates, m_caut_dates = _pick_month_key_dates(saju_data, dt.year, dt.month)
+    m_best_str = ", ".join(m_best_dates)
+    m_caut_str = ", ".join(m_caut_dates)
     monthly_current = {
         "period_label": f"{dt.year}년 {dt.month}월 월운 ({mp['ganji']}({mp['ganji_kr']})월 · {m_ss})",
         "theme": m_guide["theme"],
         "overall_score": m_score,
         "score_text": f"100점 만점에 {m_score}점",
         "summary": f"{dt.year}년 {dt.month}월({mp['ganji']}월)은 100점 만점에 {m_score}점이며 '{m_guide['theme']}'가 핵심입니다. {m_guide['overview']} {m_inter}".strip(),
+        "best_dates": m_best_dates,
+        "caution_dates": m_caut_dates,
         "key_events": {"opportunities": m_opps, "risks": m_risks},
         "category_details": mo_cats,
         "lucky_numbers": daily["lucky_numbers"],
-        "caution_tip": f"이달 주의 포인트: {m_risks[0]}. 큰 계약이나 이동은 아래 운세 달력에서 ☀️ 표시(82점 이상) 날을 골라 진행해 보세요.",
-        "action_tip": f"{m_guide['strategy']} {dt.month}월 말까지 꼭 끝내고 싶은 핵심 과제 1가지를 달력에 표시해 두고 집중해 보세요.",
+        "caution_tip": f"이달 주의일({m_caut_str})에는 {m_risks[0]}에 유의하고, 중요한 계약·이동은 이달 길일({m_best_str})에 맞춰 진행해 보세요.",
+        "action_tip": f"{m_guide['strategy']} 이달 가장 기운이 좋은 {m_best_str}에 핵심 목표를 집중 배치해 보세요.",
     }
 
     return {
@@ -1578,10 +1613,12 @@ def compute_monthly_fortune(
             f"{inter_txt or '원국과의 큰 충돌 없이 계획한 일정을 차분히 밀어가기 무난한 흐름입니다.'} "
             f"{'이달은 전체적으로 기운이 열려 있으므로 미뤄두었던 계약·제안·이직·수익 확장을 초·중순부터 적극적으로 추진해 볼 만합니다.' if score >= 78 else ('이달은 변화와 변수가 섞이기 쉬우니 큰 결정이나 지출은 조건을 두 번 확인하고, 무리한 확장보다 점검과 체력 회복에 무게를 두는 편이 실속 있습니다.' if (score <= 65 or has_ch_m) else '급하게 승부를 보기보다 현재 진행 중인 일의 완성도를 높이고 지출·인간관계의 균형을 챙기면 안정적인 결실이 쌓입니다.')}"
         )
+        m_best_dates, m_caut_dates = _pick_month_key_dates(saju_data, target_year, m)
+        m_best_str = ", ".join(m_best_dates)
+        m_caut_str = ", ".join(m_caut_dates)
         best_timing_hint = (
-            f"{m}월 초·중순(1~20일)에 핵심 미팅·계약·실행을 집중하고, 말일에는 정산과 마감을 챙기세요."
-            if score >= 75 else
-            f"{m}월에는 서둘러 결론 내리기보다 중순 이후 흐름을 지켜보며 중요한 일정은 운세 달력의 ☀️ 표시 날에 맞추세요."
+            f"이달 추천 길일은 {m_best_str}이며, 중요한 계약·미팅·이사·결정은 이 날짜에 맞추세요. "
+            f"반면 조심해야 할 날짜는 {m_caut_str}이므로 큰 지출·다툼·즉흥 결정을 피하는 편이 안전합니다."
         )
         has_hour_clash = any(("시지 충" in r or "시지 형" in r or "시지 파" in r or "시지 해" in r) for r in reasons)
         has_hour_hap = any("시지 육합" in r for r in reasons)
@@ -1593,7 +1630,7 @@ def compute_monthly_fortune(
             f"{m}월은 자녀의 생활 리듬과 학업·진로를 차분히 점검하며 정서적 응원을 건네기 무난한 달입니다. 짧은 식사나 산책으로 대화 시간을 챙겨 보세요."
         )
         gaeun_tip = (
-            f"{m}월 개운법: 부족한 기운({lucky_oh})을 채우는 {lucky_color} 소품과 '{lucky_habit}'을 가까이 두고, "
+            f"부족한 기운({lucky_oh})을 채우는 {lucky_color} 소품과 '{lucky_habit}'을 가까이 두고, "
             f"행운 숫자({lucky_nums_str})를 활용해 보세요. {best_timing_hint}"
         )
         months.append({
@@ -1608,13 +1645,15 @@ def compute_monthly_fortune(
             "reasons": reasons,
             "hint": SIPSUNG_TODAY_HINT.get(sipsung, ""),
             "detail_reading": f"{p1}\n\n{p2}",
+            "best_dates": m_best_dates,
+            "caution_dates": m_caut_dates,
             "best_timing_hint": best_timing_hint,
             "wealth_tip": f"{guide['wealth_good'] if score >= 75 else guide['wealth_caution']} {guide['cashflow']}",
             "career_tip": guide["career_good"] if score >= 75 else guide["career_caution"],
             "love_tip": guide["love_good"] if score >= 75 else guide["love_caution"],
             "children_tip": children_tip,
             "health_tip": f"{guide['health']} 건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요.",
-            "caution": f"{risks[0]}. {guide['strategy']}",
+            "caution": f"특히 {m_caut_str}에 {risks[0]}에 유의하세요. {guide['strategy']}",
             "gaeun_tip": gaeun_tip,
             "opportunities": opps,
             "risks": risks,

@@ -1690,6 +1690,16 @@
             <div class="section-body">
               ${String(m.detail_reading || m.hint || "").split(/\n\n+/).filter(Boolean).map((p) => `<p class="section-content">${escapeHtml(p)}</p>`).join("")}
             </div>
+            ${((m.best_dates || []).length || (m.caution_dates || []).length) ? `
+              <div class="event-split-grid" style="margin:8px 0;">
+                <div class="event-box good" style="padding:10px 12px;">
+                  <strong>☀️ ${Number(m.month)}월 추천 길일:</strong> ${escapeHtml((m.best_dates || []).join(", "))}
+                </div>
+                <div class="event-box risk" style="padding:10px 12px;">
+                  <strong>⚠ ${Number(m.month)}월 조심할 날짜:</strong> ${escapeHtml((m.caution_dates || []).join(", "))}
+                </div>
+              </div>
+            ` : ""}
             <div class="deep-flow-grid" style="margin:10px 0;">
               <div class="deep-flow-card">
                 <div class="deep-flow-head"><span>💰 ${Number(m.month)}월 재물 · 소비운</span></div>
