@@ -660,16 +660,22 @@ def compute_period_fortunes(
     mo_cats = [
         {"key": "overall", "label": "이달 총운", "score": m_score, "score_text": f"100점 만점에 {m_score}점",
          "reading": f"{dt.month}월은 '{m_guide['theme']}'의 흐름이 들어오는 달입니다. {m_guide['overview']} {m_inter}"},
-        {"key": "wealth", "label": "재물운", "score": m_money, "score_text": f"100점 만점에 {m_money}점",
-         "reading": m_guide["wealth_good"] if m_money >= 75 else m_guide["wealth_caution"]},
-        {"key": "career", "label": "사업·일운", "score": m_work, "score_text": f"100점 만점에 {m_work}점",
+        {"key": "wealth", "label": "재물 · 소비운", "score": m_money, "score_text": f"100점 만점에 {m_money}점",
+         "reading": f"{m_guide['wealth_good'] if m_money >= 75 else m_guide['wealth_caution']} {m_guide['cashflow']}"},
+        {"key": "career", "label": "사업 · 직장운", "score": m_work, "score_text": f"100점 만점에 {m_work}점",
          "reading": m_guide["career_good"] if m_work >= 75 else m_guide["career_caution"]},
-        {"key": "cashflow", "label": "금전·소비운", "score": m_cash, "score_text": f"100점 만점에 {m_cash}점",
-         "reading": m_guide["cashflow"]},
-        {"key": "love", "label": "애정·관계운", "score": m_love, "score_text": f"100점 만점에 {m_love}점",
+        {"key": "love", "label": "연애 · 가정운", "score": m_love, "score_text": f"100점 만점에 {m_love}점",
          "reading": m_guide["love_good"] if m_love >= 75 else m_guide["love_caution"]},
-        {"key": "health", "label": "건강·컨디션운", "score": m_health, "score_text": f"100점 만점에 {m_health}점",
-         "reading": m_guide["health"]},
+        {"key": "children", "label": "자녀 · 가족운", "score": min(98, max(40, m_score + (4 if any("합" in r for r in m_reasons) else -2))), "score_text": f"100점 만점에 {min(98, max(40, m_score + (4 if any('합' in r for r in m_reasons) else -2)))}점",
+         "reading": (
+             "자녀의 학업·진로·성장 면에서 반가운 소식이 들리거나 가족 간 대화가 부드럽게 이어지기 좋은 달입니다. 칭찬과 응원으로 분위기를 살려 주세요."
+             if m_score >= 74 else
+             "자녀나 아랫사람과 의견 차이가 생기기 쉬운 달입니다. 지시나 잔소리보다 '네 생각은 어때?'라고 먼저 물어보는 태도가 갈등을 줄여 줍니다."
+         )},
+        {"key": "health", "label": "건강 · 컨디션운", "score": m_health, "score_text": f"100점 만점에 {m_health}점",
+         "reading": f"{m_guide['health']} 건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요."},
+        {"key": "gaeun", "label": "이달의 개운법", "score": m_score, "score_text": f"행운 오행 · {daily['lucky_oh']}",
+         "reading": f"이달에는 {daily['lucky_color']} 계열 소품과 '{daily['lucky_action']}' 루틴을 가까이 두세요. {m_guide['strategy']}"},
     ]
     monthly_current = {
         "period_label": f"{dt.year}년 {dt.month}월 월운 ({mp['ganji']}({mp['ganji_kr']})월 · {m_ss})",
@@ -1525,6 +1531,11 @@ def compute_monthly_fortune(
     """지정 연도(기본 올해) 1~12월 월건별 운세 점수 및 BEST/CAUTION 산출."""
     target_year = year or datetime.date.today().year
     year_ji_idx = saju_data.get("pillars", {}).get("year", {}).get("ji_idx")
+    def_elems = sorted(_deficient_elements(saju_data.get("oh_summary", {})))
+    lucky_oh = def_elems[0] if def_elems else "목"
+    lucky_color, lucky_habit = OH_COLOR_INFO.get(lucky_oh, ("포레스트 그린", "규칙적인 산책과 호흡 루틴"))
+    oh_lucky_nums = {"목": [3, 8], "화": [2, 7], "토": [5, 10], "금": [4, 9], "수": [1, 6]}
+    lucky_nums_str = ", ".join(map(str, oh_lucky_nums.get(lucky_oh, [3, 8])))
     months: list[dict[str, Any]] = []
 
     for m in range(1, 13):
@@ -1572,6 +1583,19 @@ def compute_monthly_fortune(
             if score >= 75 else
             f"{m}월에는 서둘러 결론 내리기보다 중순 이후 흐름을 지켜보며 중요한 일정은 운세 달력의 ☀️ 표시 날에 맞추세요."
         )
+        has_hour_clash = any(("시지 충" in r or "시지 형" in r or "시지 파" in r or "시지 해" in r) for r in reasons)
+        has_hour_hap = any("시지 육합" in r for r in reasons)
+        children_tip = (
+            f"{m}월은 자녀·아랫사람과의 유대가 깊어지고 학업·진로·성장 면에서 반가운 소식이 들리기 좋은 달입니다. 칭찬과 격려를 아끼지 않으면 좋은 기운이 배가 됩니다."
+            if (has_hour_hap or score >= 76) else
+            f"{m}월은 자녀나 아랫사람과 세대 차이·진로 문제로 의견이 엇갈리기 쉬운 달입니다. 앞서서 지시하기보다 먼저 이야기를 끝까지 들어주는 태도가 관계를 지켜 줍니다."
+            if (has_hour_clash or score <= 64) else
+            f"{m}월은 자녀의 생활 리듬과 학업·진로를 차분히 점검하며 정서적 응원을 건네기 무난한 달입니다. 짧은 식사나 산책으로 대화 시간을 챙겨 보세요."
+        )
+        gaeun_tip = (
+            f"{m}월 개운법: 부족한 기운({lucky_oh})을 채우는 {lucky_color} 소품과 '{lucky_habit}'을 가까이 두고, "
+            f"행운 숫자({lucky_nums_str})를 활용해 보세요. {best_timing_hint}"
+        )
         months.append({
             "month": m,
             "label": f"{m}월",
@@ -1585,11 +1609,13 @@ def compute_monthly_fortune(
             "hint": SIPSUNG_TODAY_HINT.get(sipsung, ""),
             "detail_reading": f"{p1}\n\n{p2}",
             "best_timing_hint": best_timing_hint,
-            "wealth_tip": guide["wealth_good"] if score >= 75 else guide["wealth_caution"],
+            "wealth_tip": f"{guide['wealth_good'] if score >= 75 else guide['wealth_caution']} {guide['cashflow']}",
             "career_tip": guide["career_good"] if score >= 75 else guide["career_caution"],
             "love_tip": guide["love_good"] if score >= 75 else guide["love_caution"],
-            "health_tip": guide["health"],
+            "children_tip": children_tip,
+            "health_tip": f"{guide['health']} 건강 관련 내용은 참고용이며, 증상이 있으면 전문가와 상담하세요.",
             "caution": f"{risks[0]}. {guide['strategy']}",
+            "gaeun_tip": gaeun_tip,
             "opportunities": opps,
             "risks": risks,
         })

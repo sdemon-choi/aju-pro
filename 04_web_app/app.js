@@ -1692,23 +1692,31 @@
             </div>
             <div class="deep-flow-grid" style="margin:10px 0;">
               <div class="deep-flow-card">
-                <div class="deep-flow-head"><span>💰 ${Number(m.month)}월 재물 · 소비</span></div>
+                <div class="deep-flow-head"><span>💰 ${Number(m.month)}월 재물 · 소비운</span></div>
                 <div class="deep-flow-body">${escapeHtml(m.wealth_tip || "")}</div>
               </div>
               <div class="deep-flow-card">
-                <div class="deep-flow-head"><span>💼 ${Number(m.month)}월 사업 · 직장</span></div>
+                <div class="deep-flow-head"><span>💼 ${Number(m.month)}월 사업 · 직장운</span></div>
                 <div class="deep-flow-body">${escapeHtml(m.career_tip || "")}</div>
               </div>
               <div class="deep-flow-card">
-                <div class="deep-flow-head"><span>💞 ${Number(m.month)}월 연애 · 가정 · 대인</span></div>
+                <div class="deep-flow-head"><span>💞 ${Number(m.month)}월 연애 · 가정운</span></div>
                 <div class="deep-flow-body">${escapeHtml(m.love_tip || "")}</div>
               </div>
+              <div class="deep-flow-card">
+                <div class="deep-flow-head"><span>👶 ${Number(m.month)}월 자녀 · 가족운</span></div>
+                <div class="deep-flow-body">${escapeHtml(m.children_tip || "")}</div>
+              </div>
+              <div class="deep-flow-card">
+                <div class="deep-flow-head"><span>🩺 ${Number(m.month)}월 건강 · 컨디션운</span></div>
+                <div class="deep-flow-body">${escapeHtml(m.health_tip || "")}</div>
+              </div>
               <div class="deep-flow-card" style="background:#fff7ed; border-color:#fed7aa;">
-                <div class="deep-flow-head" style="color:#9a3412;"><span>⚠ ${Number(m.month)}월 건강 · 주의사항</span></div>
-                <div class="deep-flow-body" style="color:#7c2d12;">${escapeHtml(m.caution || "")} ${m.health_tip ? escapeHtml(m.health_tip) : ""}</div>
+                <div class="deep-flow-head" style="color:#9a3412;"><span>⚠ ${Number(m.month)}월 주의사항 · 전략</span></div>
+                <div class="deep-flow-body" style="color:#7c2d12;">${escapeHtml(m.caution || "")}</div>
               </div>
             </div>
-            ${m.best_timing_hint ? `<div class="action-tip-box"><strong>이달의 실행 포인트:</strong> ${escapeHtml(m.best_timing_hint)}</div>` : ""}
+            ${m.gaeun_tip ? `<div class="action-tip-box"><strong>🍀 ${Number(m.month)}월 개운법:</strong> ${escapeHtml(m.gaeun_tip)}</div>` : ""}
           </article>
         `;
       }).join("");
