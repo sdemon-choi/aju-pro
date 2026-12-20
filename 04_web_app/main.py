@@ -2859,6 +2859,10 @@ def _build_domain_event_timelines(
         st_age = int(dp.get("start_age") or dp.get("age") or 0)
         d_g = dp.get("gan_idx")
         d_j = dp.get("ji_idx")
+        if d_g is None and dp.get("gan") in GAN:
+            d_g = GAN.index(dp["gan"])
+        if d_j is None and dp.get("ji") in JI:
+            d_j = JI.index(dp["ji"])
         if d_g is None or d_j is None:
             continue
         d_inter = analyze_luck_interaction(saju_data, d_g, d_j)
@@ -2919,9 +2923,10 @@ def _build_domain_event_timelines(
         best_d = max(daeun_evals, key=lambda x: x["good_score"])
         if best_d["good_score"] >= 8 and not best_d["has_major_clash"]:
             best_daeun_lbl = best_d["label"]
-        hard_d = max(daeun_evals, key=lambda x: x["bad_score"])
-        if hard_d["bad_score"] >= 14:
-            hard_daeun_lbl = hard_d["label"]
+        hard_list = sorted([x for x in daeun_evals if x["bad_score"] >= 14], key=lambda x: -x["bad_score"])
+        if hard_list:
+            top_hards = sorted(hard_list[:2], key=lambda x: x["start_age"])
+            hard_daeun_lbl = " · ".join(x["label"] for x in top_hards)
 
     # 4) saeun_80에 이미 계산된 정밀 세운 상세(특수 길신·흉살·삼재·12운성·12신살·삼형·이중중첩) 인덱싱
     saeun_detail_by_year: dict[int, dict[str, Any]] = {}
@@ -2993,7 +2998,7 @@ def _build_domain_event_timelines(
                     ds_bad += 15  # 대운-세운 지지충
             if ds_map["합"] == d_j:
                 ds_good += 8
-            if frozenset({g_idx, d_g}) in CHEONGAN_HAP_SET:
+            if abs(g_idx - d_g) == 5:
                 ds_good += 8
 
         # 세운 오행 억부·조후 가중치
@@ -3003,7 +3008,13 @@ def _build_domain_event_timelines(
         yr_unfav = (7 if g_oh in unfav_ohs else 0) + (12 if j_oh in unfav_ohs else 0)
 
         # 특수 길신 · 흉살 · 삼재 · 12운성 · 12신살 가중치
-        gilsin_wealth = 8 if any(k in gilsin_list for k in ("암록", "금여록", "천주귀인", "건록")) else 0
+        gilsin_wealth = (
+            (12 if any(k in gilsin_list for k in ("암록", "금여록", "천주귀인", "건록")) else 0)
+            + (8 if "천을귀인" in gilsin_list else 0)
+        )
+        # 대운 지지가 재성 오행(또는 희용신)이면서 세운에 건록·암록·천주·식상·재성이 호응할 때 재물 폭발 보너스
+        d_ji_oh = oh_map_kr.get(JI_OH[d_j][0], "") if d_j is not None else ""
+        daeun_wealth_synergy = 14 if (d_ji_oh == oh_jaesung and (gilsin_wealth >= 12 or ss in ("정재", "편재", "식신", "상관", "정인"))) else 0
         gilsin_career = 8 if any(k in gilsin_list for k in ("천을귀인", "문창귀인", "학당귀인", "월덕귀인", "천덕귀인")) else 0
         gilsin_rel = 10 if any(k in gilsin_list for k in ("천을귀인", "월덕귀인", "천덕귀인", "복성귀인")) else 0
         sal_health_risk = (
@@ -3040,7 +3051,7 @@ def _build_domain_event_timelines(
             c_ss_bad = (16 if ss in ("상관", "겁재", "편관") else 0)
 
         w_good = (
-            d_good + yr_fav - yr_unfav + w_ss_good + ds_good + gilsin_wealth + un12_good
+            d_good + yr_fav - yr_unfav + w_ss_good + ds_good + gilsin_wealth + daeun_wealth_synergy + un12_good
             + (8 if has_hap else 0)
             - (18 if has_cgc else (14 if has_chung else 0))
             - (16 if has_samhyung else 0)
@@ -3229,7 +3240,7 @@ def _build_domain_event_timelines(
         good_pair_phrase = f"재물 기회가 열리는 {next_good_lbl}과 인연·경사가 따르는 {next_love_lbl}"
 
     daeun_good_note = f"큰 대운에서는 {best_daeun_lbl}이 자산 기반을 키우기 가장 유리한 구간이 되며, " if best_daeun_lbl else ""
-    daeun_hard_note = f"특히 {hard_daeun_lbl} 구간은 원국과의 충돌·변동이 겹쳐 재정적 부침을 겪기 쉬운 고비이므로 더욱 보수적으로 지켜야 하며, " if hard_daeun_lbl else ""
+    daeun_hard_note = f"특히 {hard_daeun_lbl} 구간은 원국과의 충돌·변동이 겹쳐 재정적 흔들림을 겪기 쉬운 고비이므로 더욱 보수적으로 지켜야 하며, " if hard_daeun_lbl else ""
 
     return {
         "wealth": {
