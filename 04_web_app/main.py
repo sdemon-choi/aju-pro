@@ -2931,9 +2931,9 @@ def _build_domain_event_timelines(
             if sy is not None and cell.get("detail"):
                 saeun_detail_by_year[int(sy)] = cell["detail"]
 
-    # 5) 20~76세 세운 전수 스캔 (억부·조후 + 원국 합충형파해 + 삼형·자형 + 대운↔세운 직접 상호작용 + 특수신살·삼재 + 12운성·12신살)
-    min_age = max(20, min(22, cur_age - 6))
-    max_age = min(76, max(68, cur_age + 18))
+    # 5) 15~80세 평생 세운 전수 스캔 (초년·중년·말년 + 6대 분야 모두 커버)
+    min_age = 15
+    max_age = 80
     rows: list[dict[str, Any]] = []
     for age in range(min_age, max_age + 1):
         yr = birth_year + age - 1
@@ -3125,6 +3125,8 @@ def _build_domain_event_timelines(
             "l_good": l_good, "l_bad": l_bad,
             "r_good": r_good, "r_bad": r_bad,
             "h_bad": h_bad,
+            "overall_good": (w_good + c_good + r_good) // 3,
+            "overall_bad": (w_bad + c_bad + h_bad) // 3,
         })
 
     def _pick_distinct(score_key: str, count: int = 3, prefer_future_first: bool = True, age_min: int | None = None, age_max: int | None = None) -> list[dict[str, Any]]:
@@ -3150,17 +3152,64 @@ def _build_domain_event_timelines(
     def _fmt_labels(items: list[dict[str, Any]]) -> str:
         return ", ".join(x["label"] for x in items)
 
-    w_good_yrs = _pick_distinct("w_good", 3, prefer_future_first=True)
-    w_bad_yrs = _pick_distinct("w_bad", 2, prefer_future_first=True)
-    c_good_yrs = _pick_distinct("c_good", 3, prefer_future_first=True)
-    c_bad_yrs = _pick_distinct("c_bad", 2, prefer_future_first=True)
+    adult_min = max(20, min(22, cur_age - 6))
+    adult_max = min(76, max(68, cur_age + 18))
+    w_good_yrs = _pick_distinct("w_good", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    w_bad_yrs = _pick_distinct("w_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    c_good_yrs = _pick_distinct("c_good", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    c_bad_yrs = _pick_distinct("c_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
     love_min = 24 if cur_age <= 52 else max(24, cur_age - 8)
     love_max = 56 if cur_age <= 52 else cur_age + 15
     l_good_yrs = _pick_distinct("l_good", 3, prefer_future_first=True, age_min=love_min, age_max=love_max)
     l_bad_yrs = _pick_distinct("l_bad", 2, prefer_future_first=True, age_min=love_min, age_max=love_max)
-    r_good_yrs = _pick_distinct("r_good", 2, prefer_future_first=True)
-    r_bad_yrs = _pick_distinct("r_bad", 2, prefer_future_first=True)
-    h_bad_yrs = _pick_distinct("h_bad", 3, prefer_future_first=True)
+    r_good_yrs = _pick_distinct("r_good", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    r_bad_yrs = _pick_distinct("r_bad", 2, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+    h_bad_yrs = _pick_distinct("h_bad", 3, prefer_future_first=True, age_min=adult_min, age_max=adult_max)
+
+    # 초년(15~30세) · 중년(31~60세) · 말년(61~80세) 시기별 종합 길흉 이벤트 산출
+    early_good = _pick_distinct("overall_good", 2, prefer_future_first=(cur_age < 30), age_min=15, age_max=30)
+    early_bad = _pick_distinct("overall_bad", 2, prefer_future_first=(cur_age < 30), age_min=15, age_max=30)
+    mid_good = _pick_distinct("overall_good", 3, prefer_future_first=(cur_age < 60), age_min=31, age_max=60)
+    mid_bad = _pick_distinct("overall_bad", 2, prefer_future_first=(cur_age < 60), age_min=31, age_max=60)
+    late_good = _pick_distinct("overall_good", 2, prefer_future_first=True, age_min=61, age_max=80)
+    late_bad = _pick_distinct("overall_bad", 2, prefer_future_first=True, age_min=61, age_max=80)
+
+    stages_events = {
+        "early": {
+            "good_years": early_good,
+            "bad_years": early_bad,
+            "good_text": (
+                f"초년기 가운데 가장 밝게 길이 열렸던 시기는 {_fmt_labels(early_good)} 무렵으로, 학업 성취·시험 합격·첫 취업이나 좋은 인연 등 자립의 발판이 마련되던 흐름입니다."
+                if cur_age > 30 else
+                f"초년기 가운데 가장 밝게 길이 열리는 시기는 {_fmt_labels(early_good)} 무렵으로, 학업 성취·자격 취득·취업이나 진로 결정에서 뚜렷한 성과가 따르기 좋습니다."
+            ),
+            "bad_text": (
+                f"반면 초년기 고비로는 {_fmt_labels(early_bad)} 무렵에 가정 환경 변화·진로 방황·대인 갈등이나 체력 소모를 겪었더라도, 그 경험이 훗날 삶의 균형을 잡는 데 큰 도움이 됩니다."
+                if cur_age > 30 else
+                f"반면 초년기 고비로는 {_fmt_labels(early_bad)} 무렵에 진로 흔들림·성급한 선택·대인 마찰이 생기기 쉬우니, 중요한 결정을 앞두고 미리 점검하면 충분히 무난하게 넘길 수 있습니다."
+            ),
+        },
+        "middle": {
+            "good_years": mid_good,
+            "bad_years": mid_bad,
+            "good_text": (
+                f"중년기 핵심 도약과 성취가 집중되는 시기는 {_fmt_labels(mid_good)} 무렵으로, 승진·사업 확장·부동산이나 목돈 마련처럼 사회적 입지와 자산이 한 단계 올라서는 전환점이 됩니다."
+            ),
+            "bad_text": (
+                f"중년기 반드시 대비할 큰 고비는 {_fmt_labels(mid_bad)} 무렵으로, 무리한 확장·보증·동업 갈등이나 과로가 겹치기 쉬우므로 현금 비중과 정기 검진을 미리 관리하면 큰 손실을 줄일 수 있습니다."
+            ),
+        },
+        "late": {
+            "good_years": late_good,
+            "bad_years": late_bad,
+            "good_text": (
+                f"말년기 복록과 안정이 가장 두드러지는 시기는 {_fmt_labels(late_good)} 무렵으로, 평생 쌓아온 자산·문서의 결실과 자녀·가족의 경사, 마음의 평안을 두루 누리기 좋은 흐름입니다."
+            ),
+            "bad_text": (
+                f"말년기 주의할 시기는 {_fmt_labels(late_bad)} 무렵으로, 체력 저하·낙상이나 지인·가족 관련 보증 유출을 미리 예방하고 규칙적인 휴식 습관을 챙기면 편안한 노후를 지킬 수 있습니다."
+            ),
+        },
+    }
 
     def _first_future_label(items: list[dict[str, Any]], fallback: str) -> str:
         fut = [x for x in items if x["is_future"]]
@@ -3248,6 +3297,7 @@ def _build_domain_event_timelines(
             "bad_pair_phrase": bad_pair_phrase,
             "good_pair_phrase": good_pair_phrase,
         },
+        "stages": stages_events,
     }
 
 
@@ -4457,23 +4507,33 @@ def _build_local_fallback_interpretation(
             else:
                 body_sents.append(f"다만 {c_age}세 무렵에는 거주지·직장·건강 중 한 곳에서 큰 변화가 찾아오기 쉬우니, 그 시기를 앞두고는 무리한 확장보다 안전망을 미리 챙겨 두세요.")
 
-        # 3) highlights 3개 (강점 1, 주의 1, 핵심 과제 1)
+        # 시기별 종합 길흉 이벤트(구체적 나이·연도) 결합
+        st_ev = (domain_events.get("stages") or {}).get(st_key) or {}
+        if st_ev.get("good_text"):
+            body_sents.append(st_ev["good_text"])
+        if st_ev.get("bad_text"):
+            body_sents.append(st_ev["bad_text"])
+
+        good_yr_str = ", ".join(x["label"] for x in (st_ev.get("good_years") or []))
+        bad_yr_str = ", ".join(x["label"] for x in (st_ev.get("bad_years") or []))
+
+        # 3) highlights 3개 (대표 호운 시기, 대표 고비 시기, 핵심 과제)
         if st_key == "early":
             hl = [
-                f"강점: {lead_ss or '타고난 기질'}을 바탕으로 학업·진로의 기본 감각을 익히는 힘",
-                "주의: 주변 기대에 맞추느라 나만의 적성과 페이스를 놓치지 않도록 살피기",
+                f"초년 도약 시기: {good_yr_str or '성장기 초반'} — 학업·자격·첫 진로 기반 형성",
+                f"초년 고비 시기: {bad_yr_str or '전환기'} — 환경 변화·진로 흔들림·관계 조율",
                 f"핵심 과제: {'당시 형성된 학습·인간관계 패턴을 현재의 자산으로 이해하기' if is_past else '폭넓은 경험 속에서 평생 쓸 수 있는 핵심 강점 1~2가지 찾기'}",
             ]
         elif st_key == "middle":
             hl = [
-                f"강점: {lead_ss or '실행력'}을 사회적 성취·재물·인맥으로 확장하기 좋은 구간",
-                "주의: 일과 책임이 커질수록 과로와 무리한 투자·보증은 미리 선을 긋기",
+                f"중년 전성기: {good_yr_str or '핵심 성취 구간'} — 승진·사업 확장·목돈·자산 도약",
+                f"중년 주의 고비: {bad_yr_str or '변동 구간'} — 손재·보증·관재·과로 건강 경계",
                 f"핵심 과제: {'이 시기에 쌓아온 경력과 인적 네트워크의 실속을 단단히 정리하기' if is_past else '전문성·현금흐름·가정의 균형을 맞추며 대표 성과 만들기'}",
             ]
         else:
             hl = [
-                "강점: 그동안 쌓아온 경륜과 신뢰가 주변의 존중과 안정으로 돌아오는 구간",
-                "주의: 무리한 새 사업이나 체력 소모보다 컨디션·수면·식습관 관리를 우선하기",
+                f"말년 복록 시기: {good_yr_str or '안정 구간'} — 자산 결실·가족 경사·평안한 일상",
+                f"말년 건강·자산 주의: {bad_yr_str or '고비 구간'} — 정기 검진·낙상·보증 유출 경계",
                 "핵심 과제: 건강한 생활 리듬을 지키며 가족·후배들과 지혜와 여유를 나누기",
             ]
 
@@ -4507,16 +4567,15 @@ def _build_local_fallback_interpretation(
             "action_tip": tip,
         }
 
+    concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
+    life_events = _build_life_events_facts(saju_data, timing, gender)
+    domain_events = _build_domain_event_timelines(saju_data, timing, gender)
+    basic_reading = _build_traditional_basic_reading(saju_data, cards, timing, gender)
     life_stage_sections = [
         _build_stage_section("early", "early_life", "②"),
         _build_stage_section("middle", "middle_life", "③"),
         _build_stage_section("late", "late_life", "④"),
     ]
-
-    concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
-    life_events = _build_life_events_facts(saju_data, timing, gender)
-    domain_events = _build_domain_event_timelines(saju_data, timing, gender)
-    basic_reading = _build_traditional_basic_reading(saju_data, cards, timing, gender)
     ev_facts = life_events.get("section_facts") or {}
     resolution_forecast = _build_resolution_forecast(saju_data, timing)
     rf_ms = resolution_forecast.get("milestones") or {}
@@ -5849,8 +5908,8 @@ def _postprocess_sections(
                     seen_texts.append(fb)
                     dedup_sents.append(fb)
 
-            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평·6대 핵심 분야는 유료급 다문단 심층 서술 허용
-            deep_domain_ids = {"wealth", "career", "love", "relationships", "advice"}
+            # 5번: 건강 섹션 마지막 고지 문장 확보 / 총평·초중말년·6대 핵심 분야는 유료급 다문단 심층 서술 허용
+            deep_domain_ids = {"early_life", "middle_life", "late_life", "wealth", "career", "love", "relationships", "advice"}
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
                 dedup_sents = dedup_sents[:8]
@@ -5873,7 +5932,7 @@ def _postprocess_sections(
                         if len(dedup_sents) >= 7:
                             dedup_sents = dedup_sents[:6]
                         dedup_sents = _ensure_coping_ending(dedup_sents)
-        if sec_id in ("summary", "wealth", "career", "love", "relationships", "health", "advice") and len(dedup_sents) >= 5:
+        if sec_id in ("summary", "early_life", "middle_life", "late_life", "wealth", "career", "love", "relationships", "health", "advice") and len(dedup_sents) >= 5:
             # 총평 및 6대 심층 분야는 3문장씩 자연스럽게 문단을 나눠 유료 감정서 가독성 확보
             grouped_p = [
                 " ".join(dedup_sents[i : i + 3])
