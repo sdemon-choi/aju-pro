@@ -1665,9 +1665,8 @@
                 <button id="btnReloadMonthly" type="button" class="btn btn-sm">연도 변경</button>
               </div>
             </div>
-            <div style="font-size:0.78rem; color:#64748b; margin-bottom:8px;">💡 각 월 막대를 클릭하면 아래에 해당 월의 <strong>상세 월운 풀이(재물·직장·관계·주의사항)</strong>가 열립니다.</div>
+            <div style="font-size:0.78rem; color:#64748b; margin-bottom:8px;">💡 월 막대를 클릭하면 아래 <strong>1월~12월 전체 월별 상세 풀이</strong>의 해당 월로 바로 이동합니다.</div>
             <div id="monthlyChart" class="monthly-chart"></div>
-            <div id="monthlyDetailPanel" class="month-detail-card hidden"></div>
             <div class="two-col" style="margin-top:16px;">
               <div>
                 <div class="card-title" style="font-size:0.94rem; color:#1d6f36;">기회인 달 (BEST 3)</div>
@@ -1678,6 +1677,21 @@
                 <div id="cautionMonthsList"></div>
               </div>
             </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title">
+              <span>📅 1월 ~ 12월 전체 월별 상세 풀이</span>
+              <span id="monthlyAllYearBadge" class="badge"></span>
+            </div>
+            <div class="tab-bar" id="monthlyFilterBar" style="margin-bottom:12px;">
+              <button type="button" class="tab-btn active" data-mfilter="all">전체 12개월</button>
+              <button type="button" class="tab-btn" data-mfilter="h1">상반기 (1~6월)</button>
+              <button type="button" class="tab-btn" data-mfilter="h2">하반기 (7~12월)</button>
+              <button type="button" class="tab-btn" data-mfilter="best">✨ 기회 달 (BEST 3)</button>
+              <button type="button" class="tab-btn" data-mfilter="caution">⚠ 주의 달 (CAUTION 3)</button>
+            </div>
+            <div id="monthlyAllList" class="interpret-grid"></div>
           </section>
         </div>
 
@@ -2043,6 +2057,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220k"></script>
+  <script src="/app.js?v=20261220l"></script>
 </body>
 </html>

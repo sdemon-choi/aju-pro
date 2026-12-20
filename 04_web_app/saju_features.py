@@ -1547,11 +1547,30 @@ def compute_monthly_fortune(
             score = max(35, score - 4)
             reasons = list(reasons) + [f"자기 띠({mp['ji']})와 같은 달(복음 월운): 무리한 확장보다 휴식·체력 점검 권장"]
         guide = SIPSUNG_DEEP_GUIDE.get(sipsung, SIPSUNG_DEEP_GUIDE["정인"])
+        day_gan_idx = saju_data["pillars"]["day"]["gan_idx"]
+        jjg = get_jijanggan(mp["ji_idx"], 15)
+        main_br_st = (jjg.get("stems") or [""])[-1]
+        branch_ss = sipsung
+        if main_br_st in GAN:
+            bs = get_sipsung(day_gan_idx, GAN.index(main_br_st))
+            branch_ss = "겁재" if bs == "비겁" else bs
+        br_guide = SIPSUNG_DEEP_GUIDE.get(branch_ss, guide)
         opps, risks, inter_txt = _describe_luck_events(reasons, sipsung, f"{m}월")
-        detail_reading = (
-            f"{target_year}년 {m}월({mp['ganji']}({mp['ganji_kr']})월 · {sipsung})은 '{guide['theme']}'의 흐름이 들어오는 달입니다. "
+        has_ch_m = any("충(" in r or "형(" in r or "천극지충" in r for r in reasons)
+
+        p1 = (
+            f"{target_year}년 {m}월({mp['ganji']}({mp['ganji_kr']})월 · 천간 {sipsung}/지지 {branch_ss})은 '{guide['theme']}'가 핵심이 되는 달입니다. "
             f"{guide['overview']} "
-            f"{inter_txt or '큰 변동 변수 없이 계획한 일을 차근차근 밀어가기 무난한 흐름입니다.'}"
+            + (f"월 초반에는 {sipsung}의 기운이 움직이고, 중·하순으로 갈수록 {branch_ss}({br_guide['theme'].split(' · ')[0]})의 현실적인 결과로 이어집니다." if branch_ss != sipsung else "")
+        ).strip()
+        p2 = (
+            f"{inter_txt or '원국과의 큰 충돌 없이 계획한 일정을 차분히 밀어가기 무난한 흐름입니다.'} "
+            f"{'이달은 전체적으로 기운이 열려 있으므로 미뤄두었던 계약·제안·이직·수익 확장을 초·중순부터 적극적으로 추진해 볼 만합니다.' if score >= 78 else ('이달은 변화와 변수가 섞이기 쉬우니 큰 결정이나 지출은 조건을 두 번 확인하고, 무리한 확장보다 점검과 체력 회복에 무게를 두는 편이 실속 있습니다.' if (score <= 65 or has_ch_m) else '급하게 승부를 보기보다 현재 진행 중인 일의 완성도를 높이고 지출·인간관계의 균형을 챙기면 안정적인 결실이 쌓입니다.')}"
+        )
+        best_timing_hint = (
+            f"{m}월 초·중순(1~20일)에 핵심 미팅·계약·실행을 집중하고, 말일에는 정산과 마감을 챙기세요."
+            if score >= 75 else
+            f"{m}월에는 서둘러 결론 내리기보다 중순 이후 흐름을 지켜보며 중요한 일정은 운세 달력의 ☀️ 표시 날에 맞추세요."
         )
         months.append({
             "month": m,
@@ -1559,14 +1578,17 @@ def compute_monthly_fortune(
             "ganji": mp["ganji"],
             "ganji_kr": mp["ganji_kr"],
             "sipsung": sipsung,
+            "branch_sipsung": branch_ss,
             "theme": guide["theme"],
             "score": score,
             "reasons": reasons,
             "hint": SIPSUNG_TODAY_HINT.get(sipsung, ""),
-            "detail_reading": detail_reading,
+            "detail_reading": f"{p1}\n\n{p2}",
+            "best_timing_hint": best_timing_hint,
             "wealth_tip": guide["wealth_good"] if score >= 75 else guide["wealth_caution"],
             "career_tip": guide["career_good"] if score >= 75 else guide["career_caution"],
             "love_tip": guide["love_good"] if score >= 75 else guide["love_caution"],
+            "health_tip": guide["health"],
             "caution": f"{risks[0]}. {guide['strategy']}",
             "opportunities": opps,
             "risks": risks,

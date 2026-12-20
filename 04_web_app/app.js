@@ -1647,52 +1647,88 @@
     renderActivePeriodFortune();
     if (data.calendar) renderFortuneCalendar(data.calendar);
 
-    // Monthly 12-bar chart (클릭 시 월별 유료급 상세 풀이 표시)
+    // Monthly 12-bar chart + 1~12월 전체 월별 상세 풀이 기본 펼침
     const mo = data.monthly;
     $("monthlyYearInput").value = mo.year;
+    if ($("monthlyAllYearBadge")) $("monthlyAllYearBadge").textContent = `${mo.year}년 1~12월 상세 감정`;
     const bestSet = new Set(mo.best_months.map((x) => x.month));
     const cautionSet = new Set(mo.caution_months.map((x) => x.month));
-    const renderMonthlyDetail = (mObj) => {
-      const panel = $("monthlyDetailPanel");
-      if (!panel || !mObj) return;
-      panel.classList.remove("hidden");
-      $("monthlyChart").querySelectorAll(".month-click").forEach((el) => {
-        el.classList.toggle("active", Number(el.dataset.month) === Number(mObj.month));
+
+    const renderMonthlyAllList = (filterMode = "all") => {
+      const box = $("monthlyAllList");
+      if (!box) return;
+      const filtered = (mo.months || []).filter((m) => {
+        if (filterMode === "h1") return m.month <= 6;
+        if (filterMode === "h2") return m.month >= 7;
+        if (filterMode === "best") return bestSet.has(m.month);
+        if (filterMode === "caution") return cautionSet.has(m.month);
+        return true;
       });
-      panel.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <div>
-            <strong style="font-size:0.98rem; color:#1e3a8a;">📅 ${Number(mo.year)}년 ${Number(mObj.month)}월 상세 월운 · ${escapeHtml(mObj.ganji)}(${escapeHtml(mObj.ganji_kr || "")}) · ${escapeHtml(mObj.sipsung)}</strong>
-            ${mObj.theme ? `<div style="font-size:0.78rem; color:#475569; margin-top:2px;">✦ ${escapeHtml(mObj.theme)}</div>` : ""}
-          </div>
-          <span class="badge" style="font-size:0.82rem; font-weight:800;">${Number(mObj.score)}점 / 100점</span>
-        </div>
-        <p style="margin:0 0 10px; font-size:0.85rem; color:#1e293b; line-height:1.68;">${escapeHtml(mObj.detail_reading || mObj.hint || "")}</p>
-        <div class="deep-flow-grid" style="margin:8px 0;">
-          <div class="deep-flow-card">
-            <div class="deep-flow-head"><span>💰 이달의 재물 · 소비</span></div>
-            <div class="deep-flow-body">${escapeHtml(mObj.wealth_tip || "")}</div>
-          </div>
-          <div class="deep-flow-card">
-            <div class="deep-flow-head"><span>💼 이달의 일 · 사업</span></div>
-            <div class="deep-flow-body">${escapeHtml(mObj.career_tip || "")}</div>
-          </div>
-          <div class="deep-flow-card">
-            <div class="deep-flow-head"><span>💞 이달의 관계 · 애정</span></div>
-            <div class="deep-flow-body">${escapeHtml(mObj.love_tip || "")}</div>
-          </div>
-          <div class="deep-flow-card" style="background:#fff7ed; border-color:#fed7aa;">
-            <div class="deep-flow-head" style="color:#9a3412;"><span>⚠ 이달 주의 및 전략</span></div>
-            <div class="deep-flow-body" style="color:#7c2d12;">${escapeHtml(mObj.caution || "")}</div>
-          </div>
-        </div>
-      `;
+      box.innerHTML = filtered.map((m) => {
+        const isBest = bestSet.has(m.month);
+        const isCaut = cautionSet.has(m.month);
+        const tagBadge = isBest
+          ? `<span class="badge" style="background:#dcfce7; color:#15803d; border-color:#86efac;">✨ 기회 달 (BEST)</span>`
+          : isCaut
+          ? `<span class="badge" style="background:#fff7ed; color:#c2410c; border-color:#fed7aa;">⚠ 주의·점검 달</span>`
+          : `<span class="badge">🌿 안정·실속 달</span>`;
+        return `
+          <article id="monthCard-${Number(m.month)}" class="section-card">
+            <div class="section-header" style="justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div class="section-num">${Number(m.month)}월</div>
+                <div>
+                  <h3 class="section-title">${Number(mo.year)}년 ${Number(m.month)}월 월운 · ${escapeHtml(m.ganji)}(${escapeHtml(m.ganji_kr || "")}) · ${escapeHtml(m.sipsung)}</h3>
+                  ${m.theme ? `<div class="section-headline">✦ ${escapeHtml(m.theme)}</div>` : ""}
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${tagBadge}
+                <strong style="font-size:0.95rem; color:${isBest ? "#15803d" : isCaut ? "#c2410c" : "#1e3a8a"};">${Number(m.score)}점 / 100점</strong>
+              </div>
+            </div>
+            <div class="section-body">
+              ${String(m.detail_reading || m.hint || "").split(/\n\n+/).filter(Boolean).map((p) => `<p class="section-content">${escapeHtml(p)}</p>`).join("")}
+            </div>
+            <div class="deep-flow-grid" style="margin:10px 0;">
+              <div class="deep-flow-card">
+                <div class="deep-flow-head"><span>💰 ${Number(m.month)}월 재물 · 소비</span></div>
+                <div class="deep-flow-body">${escapeHtml(m.wealth_tip || "")}</div>
+              </div>
+              <div class="deep-flow-card">
+                <div class="deep-flow-head"><span>💼 ${Number(m.month)}월 사업 · 직장</span></div>
+                <div class="deep-flow-body">${escapeHtml(m.career_tip || "")}</div>
+              </div>
+              <div class="deep-flow-card">
+                <div class="deep-flow-head"><span>💞 ${Number(m.month)}월 연애 · 가정 · 대인</span></div>
+                <div class="deep-flow-body">${escapeHtml(m.love_tip || "")}</div>
+              </div>
+              <div class="deep-flow-card" style="background:#fff7ed; border-color:#fed7aa;">
+                <div class="deep-flow-head" style="color:#9a3412;"><span>⚠ ${Number(m.month)}월 건강 · 주의사항</span></div>
+                <div class="deep-flow-body" style="color:#7c2d12;">${escapeHtml(m.caution || "")} ${m.health_tip ? escapeHtml(m.health_tip) : ""}</div>
+              </div>
+            </div>
+            ${m.best_timing_hint ? `<div class="action-tip-box"><strong>이달의 실행 포인트:</strong> ${escapeHtml(m.best_timing_hint)}</div>` : ""}
+          </article>
+        `;
+      }).join("");
     };
+
+    if ($("monthlyFilterBar")) {
+      $("monthlyFilterBar").querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mfilter === "all");
+        b.onclick = () => {
+          $("monthlyFilterBar").querySelectorAll(".tab-btn").forEach((x) => x.classList.toggle("active", x === b));
+          renderMonthlyAllList(b.dataset.mfilter || "all");
+        };
+      });
+    }
+    renderMonthlyAllList("all");
 
     $("monthlyChart").innerHTML = mo.months.map((m, idx) => {
       const cls = bestSet.has(m.month) ? "best" : (cautionSet.has(m.month) ? "caution" : "");
       return `
-        <div class="m-col month-click" data-month="${Number(m.month)}" title="클릭해서 ${escapeHtml(m.label)} ${escapeHtml(m.ganji)} 상세 월운 보기 (${Number(m.score)}점)">
+        <div class="m-col month-click" data-month="${Number(m.month)}" title="클릭해서 ${escapeHtml(m.label)} ${escapeHtml(m.ganji)} 상세 월운으로 이동 (${Number(m.score)}점)">
           <div class="m-score">${Number(m.score)}</div>
           <div class="m-bar-wrap"><div class="m-bar anim-col-grow ${cls}" style="height:${Number(m.score)}%; animation-delay:${isReducedMotion() ? 0 : idx * 45}ms;"></div></div>
           <div class="m-label">${escapeHtml(m.label)}</div>
@@ -1703,13 +1739,17 @@
     $("monthlyChart").querySelectorAll(".month-click").forEach((col) => {
       col.addEventListener("click", () => {
         const mNum = Number(col.dataset.month);
-        const found = mo.months.find((x) => Number(x.month) === mNum);
-        if (found) renderMonthlyDetail(found);
+        $("monthlyChart").querySelectorAll(".month-click").forEach((el) => el.classList.toggle("active", Number(el.dataset.month) === mNum));
+        if ($("monthlyFilterBar")) {
+          $("monthlyFilterBar").querySelectorAll(".tab-btn").forEach((x) => x.classList.toggle("active", x.dataset.mfilter === "all"));
+        }
+        renderMonthlyAllList("all");
+        const targetCard = $(`monthCard-${mNum}`);
+        if (targetCard) {
+          targetCard.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+        }
       });
     });
-    const curMonthNum = new Date().getMonth() + 1;
-    const defaultMonthObj = mo.months.find((x) => Number(x.month) === curMonthNum) || mo.months[0];
-    if (defaultMonthObj) renderMonthlyDetail(defaultMonthObj);
 
     $("bestMonthsList").innerHTML = mo.best_months.map((x) => `
       <div class="list-item-card good">
