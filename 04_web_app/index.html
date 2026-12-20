@@ -377,10 +377,46 @@
     }
     .toast.show { opacity: 1; }
 
+    .print-cover-header { display: none; }
+    .theme-hall-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .theme-hall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .theme-hall-btn {
+      text-align: left; background: #ffffff; border: 1px solid #dbe4f0; border-radius: 14px;
+      padding: 13px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+      transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .theme-hall-btn:hover { transform: translateY(-2px); border-color: #2563eb; box-shadow: 0 6px 16px rgba(37, 99, 235, 0.1); }
+    .theme-hall-tag { font-size: 0.74rem; font-weight: 800; color: #1d4ed8; }
+    .theme-hall-title { font-size: 0.92rem; font-weight: 800; color: #0f172a; }
+    .theme-hall-sub { font-size: 0.76rem; color: #64748b; line-height: 1.4; }
+    .cross-sell-box { margin-top: 18px; padding-top: 16px; border-top: 1px dashed #cbd5e1; }
+    .cross-sell-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 520px) { .cross-sell-grid { grid-template-columns: 1fr; } }
+    .cross-sell-card {
+      text-align: left; background: #f8fafc; border: 1px solid #dbe4f0; border-radius: 13px;
+      padding: 13px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+    }
+    .cross-sell-card:hover { border-color: #2563eb; background: #eff6ff; transform: translateY(-1px); }
+
     @media print {
-      body { background: #ffffff; }
-      .header-actions, .main-nav, .profile-bar, #sajuForm, .tab-bar, #chatCard, .toast { display: none !important; }
-      .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+      @page { margin: 14mm; }
+      body { background: #ffffff !important; color: #0f172a !important; padding: 0 !important; }
+      .container { max-width: 100% !important; padding: 0 !important; }
+      .app-header, .header-actions, .main-nav, .profile-bar, .input-drawer, #sajuForm,
+      #magazinePreviewShelf, #birthTimeFinderCard, #expertManseryeokDetails,
+      .tab-bar, #chatCard, #reportCrossSellBox, #estimatedTimeBadge, .toast, .btn { display: none !important; }
+      .print-cover-header {
+        display: block !important; border-bottom: 2px solid #1e3a8a;
+        padding-bottom: 10px; margin-bottom: 14px;
+      }
+      .card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; margin-bottom: 12px !important; padding: 14px !important; }
+      .interpret-grid { grid-template-columns: 1fr !important; gap: 10px !important; }
+      .interpret-section, .score-card, .lucky-card, .closing-box, .pillars-table-wrap, .persona-hero {
+        break-inside: avoid !important; page-break-inside: avoid !important;
+      }
+      .persona-hero { background: #1e293b !important; color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .oh-tile, .score-fill, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
     @media (max-width: 720px) {
       body { padding-bottom: 72px; }
@@ -793,7 +829,7 @@
       <button id="btnCopyAiPrompt" class="btn" disabled title="내 만세력 데이터와 질문 양식을 복사해 ChatGPT·Gemini·Claude에 바로 붙여넣기">AI 질문 프롬프트 복사</button>
       <button id="btnCopyJson" class="btn hidden" disabled>JSON 복사</button>
       <button id="btnReinterpret" class="btn" disabled>다시 분석</button>
-      <button id="btnPrint" class="btn" disabled>인쇄 / PDF</button>
+      <button id="btnPrint" class="btn" disabled title="인쇄 창에서 'PDF로 저장'을 선택하면 깔끔한 소장용 리포트로 저장됩니다">📄 PDF 저장</button>
     </div>
 
     <!-- 하단 고정 네이티브 5탭바 -->
@@ -916,29 +952,40 @@
         </div>
       </details>
 
-      <!-- 2x2 앱형 퀵 미리보기 타일 (조회 후 자동 숨김) -->
+      <!-- 테마별 사주관 퀵 입구 (3x2 · 클릭 시 해당 영역/탭으로 즉시 이동) -->
       <section id="magazinePreviewShelf" class="preview-shelf">
-        <div class="preview-grid">
-          <div class="preview-item">
-            <div class="preview-num">✦ 핵심 요약</div>
-            <div class="preview-name">성격 · 강점 · 6대 점수</div>
-            <div class="preview-sub">최고의 성과가 날 때와 방전되는 조건</div>
-          </div>
-          <div class="preview-item">
-            <div class="preview-num">💰 재물 · 직업</div>
-            <div class="preview-name">돈이 모이는 나만의 공식</div>
-            <div class="preview-sub">잘 맞는 직무와 자산 관리 포인트</div>
-          </div>
-          <div class="preview-item">
-            <div class="preview-num">💞 연애 · 귀인</div>
-            <div class="preview-name">배우자 · 대인관계 흐름</div>
-            <div class="preview-sub">오래가는 파트너십과 갈등 예방</div>
-          </div>
-          <div class="preview-item">
-            <div class="preview-num">⏳ 대운 · 세운</div>
-            <div class="preview-name">올해 운세 &amp; 10년 전환기</div>
-            <div class="preview-sub">앞 5년·뒤 5년 흐름과 체질 관리</div>
-          </div>
+        <div style="font-size:0.82rem; font-weight:800; color:#475569; margin-bottom:8px;">✦ 지금 가장 궁금한 테마를 바로 골라보세요</div>
+        <div class="theme-hall-grid">
+          <button type="button" class="theme-hall-btn" data-shortcut="group:relation">
+            <span class="theme-hall-tag">💞 연애 · 결혼 사주</span>
+            <span class="theme-hall-title">연애 스타일 &amp; 배우자운</span>
+            <span class="theme-hall-sub">오래가는 파트너십과 귀인·관계 흐름</span>
+          </button>
+          <button type="button" class="theme-hall-btn" data-shortcut="group:career">
+            <span class="theme-hall-tag">💰 재물 · 직업 사주</span>
+            <span class="theme-hall-title">돈이 모이는 나만의 공식</span>
+            <span class="theme-hall-sub">자산 관리 포인트와 잘 맞는 직무</span>
+          </button>
+          <button type="button" class="theme-hall-btn" data-shortcut="group:life_stage">
+            <span class="theme-hall-tag">⏳ 초 · 중 · 말년 대운</span>
+            <span class="theme-hall-title">인생 3시기 큰 흐름 보기</span>
+            <span class="theme-hall-sub">0~30세 · 30~60세 · 60세 이후 전환기</span>
+          </button>
+          <button type="button" class="theme-hall-btn" data-shortcut="panel:timeline_yearly">
+            <span class="theme-hall-tag">📅 신년 년운 · 달력</span>
+            <span class="theme-hall-title">올해 운세 &amp; 운세 달력</span>
+            <span class="theme-hall-sub">날씨·이사·이발 무난일과 12개월 흐름</span>
+          </button>
+          <button type="button" class="theme-hall-btn" data-shortcut="panel:compat">
+            <span class="theme-hall-tag">🤝 2인 정밀 궁합</span>
+            <span class="theme-hall-title">연인 · 배우자 · 동업 궁합</span>
+            <span class="theme-hall-sub">두 사람의 오행 보완도와 호흡 점검</span>
+          </button>
+          <button type="button" class="theme-hall-btn" data-shortcut="panel:divination">
+            <span class="theme-hall-tag">🃏 타로 · 주역 · 기문</span>
+            <span class="theme-hall-title">지금 고민 즉문즉답 점술</span>
+            <span class="theme-hall-sub">직접 뽑는 타로·엽전 6효 주역·방위 포국</span>
+          </button>
         </div>
       </section>
 
@@ -947,6 +994,7 @@
 
       <!-- 기본 사주 원국표 (화면 상단 항상 표시) + 상세 보기 (기본정보·오행·신살·대운·세운 기본 접힘) -->
       <section id="manseryeokSection" class="card hidden" style="margin-bottom:18px;">
+        <div id="printCoverHeader" class="print-cover-header"></div>
         <div class="card-title">
           <span>기본 사주 원국</span>
           <span class="badge">시주 · 일주 · 월주 · 년주</span>
@@ -1035,6 +1083,28 @@
         </div>
         <div id="interpretGrid" class="interpret-grid"></div>
         <div id="reportClosingBox" class="closing-box hidden"></div>
+        <div id="reportCrossSellBox" class="cross-sell-box hidden">
+          <div style="font-size:0.9rem; font-weight:800; color:#0f172a;">✨ 다음에 함께 보면 좋은 맞춤 운세</div>
+          <div style="font-size:0.78rem; color:#64748b; margin-top:2px;">방금 조회한 내 사주 데이터를 그대로 이어서 바로 확인해 보세요.</div>
+          <div class="cross-sell-grid">
+            <button type="button" class="cross-sell-card" data-cross="compat">
+              <strong style="font-size:0.88rem; color:#1d4ed8;">🤝 2인 정밀 궁합 보기</strong>
+              <span style="font-size:0.78rem; color:#475569;">내 사주를 자동으로 채워 연인·동료와의 호흡을 분석해요.</span>
+            </button>
+            <button type="button" class="cross-sell-card" data-cross="timeline">
+              <strong style="font-size:0.88rem; color:#0f766e;">📅 운세 달력 · 년운 · 대운별 보기</strong>
+              <span style="font-size:0.78rem; color:#475569;">날씨·이사·이발 무난일과 연도별·10년 대운 흐름을 확인해요.</span>
+            </button>
+            <button type="button" class="cross-sell-card" data-cross="tarot">
+              <strong style="font-size:0.88rem; color:#4f46e5;">🃏 오늘의 타로 1장 뽑기</strong>
+              <span style="font-size:0.78rem; color:#475569;">지금 머릿속 고민을 떠올리며 직접 카드를 골라보세요.</span>
+            </button>
+            <button type="button" class="cross-sell-card" data-cross="psych">
+              <strong style="font-size:0.88rem; color:#b45309;">🧠 사주 × 심리테스트 3종</strong>
+              <span style="font-size:0.78rem; color:#475569;">약 1분 만에 오행 기질·연애 스타일·재물 심리를 확인해요.</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- 내 사주 전용 1:1 AI 상담 챗봇 -->
@@ -1424,6 +1494,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261219g"></script>
+  <script src="/app.js?v=20261220a"></script>
 </body>
 </html>

@@ -841,7 +841,9 @@
 
       currentSections = data.sections || [];
       $("tabBar").classList.remove("hidden");
-      renderSectionsByGroup("all");
+      const initGroup = pendingThemeGroup || "all";
+      pendingThemeGroup = null;
+      renderSectionsByGroup(initGroup);
 
       const closing = data.closing_summary;
       const closingEl = $("reportClosingBox");
@@ -854,6 +856,10 @@
         `;
       } else if (closingEl) {
         closingEl.classList.add("hidden");
+      }
+      if ($("reportCrossSellBox")) $("reportCrossSellBox").classList.remove("hidden");
+      if (initGroup !== "all") {
+        $("tabBar").scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
       }
     } catch (err) {
       if (seq !== currentRequestSeq) return;
@@ -1625,7 +1631,90 @@
     runInterpretation(currentManseryeokData, seq);
   });
 
-  $("btnPrint").addEventListener("click", () => window.print());
+  let pendingThemeGroup = null;
+
+  function openMainPanel(panelId) {
+    const navBtn = document.querySelector(`.main-nav-btn[data-panel="${panelId}"]`);
+    if (navBtn) navBtn.click();
+  }
+
+  // 테마별 사주관 퀵 입구 (3x2)
+  document.querySelectorAll(".theme-hall-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.shortcut || "";
+      if (target.startsWith("group:")) {
+        const grp = target.slice(6);
+        if (currentSections && currentSections.length) {
+          renderSectionsByGroup(grp);
+          $("tabBar").scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "start" });
+        } else {
+          pendingThemeGroup = grp;
+          if ($("inputFormDetails")) $("inputFormDetails").open = true;
+          if ($("name")) $("name").focus();
+          showToast("생년월일을 입력하고 조회하시면 선택한 테마 풀이로 바로 안내해 드려요!");
+        }
+      } else if (target === "panel:timeline_yearly") {
+        openMainPanel("panelTimeline");
+        const yrBtn = document.querySelector('#periodTabBar .sub-pill-btn[data-period="yearly"]');
+        if (yrBtn) yrBtn.click();
+      } else if (target === "panel:compat") {
+        openMainPanel("panelTools");
+        const cBtn = document.querySelector('#toolsSubNav .sub-pill-btn[data-tool="panelCompat"]');
+        if (cBtn) cBtn.click();
+        if (currentManseryeokData && $("btnFillAFromPersonal")) $("btnFillAFromPersonal").click();
+      } else if (target === "panel:divination") {
+        openMainPanel("panelDivination");
+      }
+    });
+  });
+
+  // 리포트 최하단 연관 콘텐츠 추천 카드 (Cross-sell 동선)
+  document.querySelectorAll(".cross-sell-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.cross || "";
+      if (target === "compat") {
+        openMainPanel("panelTools");
+        const cBtn = document.querySelector('#toolsSubNav .sub-pill-btn[data-tool="panelCompat"]');
+        if (cBtn) cBtn.click();
+        if (currentManseryeokData && $("btnFillAFromPersonal")) $("btnFillAFromPersonal").click();
+      } else if (target === "timeline") {
+        openMainPanel("panelTimeline");
+      } else if (target === "tarot") {
+        openMainPanel("panelDivination");
+        const tBtn = document.querySelector('#divSubNav .sub-pill-btn[data-sub="divTarot"]');
+        if (tBtn) tBtn.click();
+      } else if (target === "psych") {
+        openMainPanel("panelPsych");
+      }
+      window.scrollTo({ top: 0, behavior: isReducedMotion() ? "auto" : "smooth" });
+    });
+  });
+
+  // 소장용 PDF 저장 / 인쇄 (표지 헤더 생성 + 전체 13개 섹션 포함 출력)
+  $("btnPrint").addEventListener("click", () => {
+    if (currentSections && currentSections.length) {
+      renderSectionsByGroup("all");
+    }
+    const cover = $("printCoverHeader");
+    if (cover && currentManseryeokData) {
+      const m = currentManseryeokData;
+      const p = m.pillars || {};
+      const sol = m.solar || {};
+      const userName = (m.input?.name || "").trim();
+      const titleName = userName ? `${userName}님의 정통 사주 심층 리포트` : "정통 사주 심층 리포트";
+      const timeStr = m.input?.unknown_time ? "시간 모름" : `${String(sol.hour ?? 0).padStart(2, "0")}:${String(sol.minute ?? 0).padStart(2, "0")}`;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      cover.innerHTML = `
+        <div style="font-size:1.35rem; font-weight:900; color:#1e3a8a;">${escapeHtml(titleName)}</div>
+        <div style="font-size:0.84rem; color:#475569; margin-top:4px;">
+          생년월일: 양력 ${sol.year}년 ${sol.month}월 ${sol.day}일 ${timeStr} (${escapeHtml(m.input?.gender || "")})
+          &nbsp;·&nbsp; 사주 원국: ${escapeHtml(p.year?.ganji || "")} / ${escapeHtml(p.month?.ganji || "")} / ${escapeHtml(p.day?.ganji || "")} / ${m.input?.unknown_time ? "시주 미상" : escapeHtml(p.hour?.ganji || "")}
+          &nbsp;·&nbsp; 발급일: ${todayStr}
+        </div>
+      `;
+    }
+    window.print();
+  });
 
   if ($("inputFormDetails")) {
     $("inputFormDetails").addEventListener("toggle", () => {
