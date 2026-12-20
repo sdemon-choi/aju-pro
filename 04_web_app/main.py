@@ -2226,6 +2226,229 @@ def _find_current_daeun_and_saeun(saju_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_resolution_forecast(
+    saju_data: dict[str, Any],
+    timing: dict[str, Any],
+) -> dict[str, Any]:
+    """'지금 답답한 이유 · 언제쯤 풀리는지(월/년/나이) · 앞으로 어떻게 진행될지' 현안 해소 타임라인 생성."""
+    today = datetime.date.today()
+    cur_year = today.year
+    cur_month = today.month
+    korean_age = int(timing.get("korean_age") or 0)
+
+    # 1) 향후 12개월 월운 점수 조회 (올해 + 내년)
+    upcoming: list[dict[str, Any]] = []
+    try:
+        m_this = compute_monthly_fortune(saju_data, year=cur_year).get("months") or []
+        m_next = compute_monthly_fortune(saju_data, year=cur_year + 1).get("months") or []
+        for m in m_this:
+            if int(m.get("month", 0)) >= cur_month:
+                upcoming.append({"year": cur_year, **m})
+        for m in m_next:
+            if len(upcoming) < 13:
+                upcoming.append({"year": cur_year + 1, **m})
+    except Exception:
+        upcoming = []
+
+    cur_m_item = upcoming[0] if upcoming else {"year": cur_year, "month": cur_month, "score": 70, "grade": "무난"}
+    future_months = upcoming[1:13] if len(upcoming) > 1 else []
+
+    # 가장 먼저 숨통이 트이는 달 (향후 1~5개월 중 76점 이상 첫 달, 없으면 최고점 달)
+    near_window = future_months[:5]
+    first_relief = next((m for m in near_window if int(m.get("score", 0)) >= 76), None)
+    if not first_relief and near_window:
+        first_relief = max(near_window, key=lambda x: int(x.get("score", 0)))
+
+    # 향후 1년 중 가장 크게 풀리는 달 (최고점)
+    peak_month = max(future_months, key=lambda x: int(x.get("score", 0))) if future_months else None
+    # 향후 6개월 중 잠시 속도를 줄여야 할 주의 달 (최저점)
+    caution_month = min(future_months[:6], key=lambda x: int(x.get("score", 100))) if future_months else None
+
+    first_relief_lbl = f"{first_relief['year']}년 {first_relief['month']}월" if first_relief else f"{cur_year + 1}년 초"
+    peak_month_lbl = f"{peak_month['year']}년 {peak_month['month']}월" if peak_month else f"{cur_year + 1}년 상반기"
+    caution_month_lbl = f"{caution_month['year']}년 {caution_month['month']}월" if caution_month else "가까운 환절기"
+
+    # 2) 향후 5년 세운 흐름 분석 (원국 부족 오행 보완 + 합/충 점수)
+    oh_raw = saju_data.get("oh_summary") or {}
+    oh_counts = {
+        "木": int(oh_raw.get("木", 0)),
+        "火": int(oh_raw.get("火", 0)),
+        "土": int(oh_raw.get("土", 0)),
+        "金": int(oh_raw.get("金", oh_raw.get("金", 0))),
+        "水": int(oh_raw.get("水", 0)),
+    }
+    weakest_oh = min(oh_counts, key=lambda k: oh_counts[k])
+    saeun_raw = saju_data.get("saeun_80") or {}
+    saeun_items: list[dict[str, Any]] = []
+    if isinstance(saeun_raw, dict):
+        for col in saeun_raw.get("columns") or []:
+            if isinstance(col, list):
+                saeun_items.extend(it for it in col if isinstance(it, dict))
+    elif isinstance(saeun_raw, list):
+        saeun_items = [it for it in saeun_raw if isinstance(it, dict)]
+
+    next5_years: list[dict[str, Any]] = []
+    for item in saeun_items:
+        yr = int(item.get("solar_year") or item.get("year") or 0)
+        if cur_year <= yr <= cur_year + 4:
+            gj = str(item.get("ganji") or "")
+            g_ch = gj[0] if len(gj) >= 1 else ""
+            j_ch = gj[1] if len(gj) >= 2 else ""
+            g_idx = GAN.index(g_ch) if g_ch in GAN else 0
+            j_idx = JI.index(j_ch) if j_ch in JI else 0
+            inter = analyze_luck_interaction(saju_data, g_idx, j_idx)
+            sc = int(inter.get("score", 70))
+            g_oh = GAN_OH[g_idx][0] if isinstance(GAN_OH[g_idx], (tuple, list)) else str(GAN_OH[g_idx])
+            j_oh = JI_OH[j_idx][0] if isinstance(JI_OH[j_idx], (tuple, list)) else str(JI_OH[j_idx])
+            has_weak = (g_oh == weakest_oh or j_oh == weakest_oh)
+            if has_weak:
+                sc += 8
+            next5_years.append({
+                "year": yr,
+                "ganji": gj,
+                "score": sc,
+                "has_weak": has_weak,
+                "has_chung": bool(inter.get("has_chung") or inter.get("has_hyung")),
+                "has_hap": bool(inter.get("has_hap")),
+                "sipsung": str(item.get("sipsung") or ""),
+            })
+
+    cur_yr_info = next((y for y in next5_years if y["year"] == cur_year), None)
+    future_yrs = [y for y in next5_years if y["year"] > cur_year]
+    best_yr = max(future_yrs, key=lambda x: (x["score"], 1 if x["has_weak"] else 0)) if future_yrs else None
+    best_yr_lbl = f"{best_yr['year']}년" if best_yr else f"{cur_year + 1}년"
+
+    # 3) 현재 대운 단계 & 다음 대운 전환 시점
+    cd = timing.get("current_daeun") or {}
+    next_turn_lbl = ""
+    if cd:
+        yr_in = int(cd.get("year_in_daeun") or 1)
+        start_age = int(cd.get("start_age") or 0)
+        if yr_in <= 5 and start_age:
+            mid_age = start_age + 5
+            next_turn_lbl = f"{mid_age}세(현재 10년 흐름 후반부 진입)"
+        elif start_age:
+            next_age = start_age + 10
+            next_turn_lbl = f"{next_age}세(새 10년 대운 교체)"
+    if not next_turn_lbl and korean_age:
+        next_turn_lbl = f"{korean_age + 2}세 무렵"
+
+    # 4) 현재 답답함의 구조적 원인 진단
+    cur_yr_blocked = bool(cur_yr_info and (cur_yr_info["has_chung"] or cur_yr_info["score"] < 72))
+    cur_m_low = int(cur_m_item.get("score", 72)) < 72
+    if cur_yr_blocked:
+        base_why = (
+            f"올해({cur_year}년)는 기존 틀과 부딪히며 변화 압력이 커지는 구간이어서, "
+            "계획한 일이 한 번에 매끄럽게 넘어가지 않고 막히거나 지체되는 체감이 크게 들기 쉽습니다."
+        )
+    elif cur_m_low:
+        base_why = (
+            f"큰 흐름이 완전히 막힌 것은 아니지만, 지금 지나고 있는 {cur_year}년 {cur_month}월 전후로 "
+            "기운이 잠시 숨을 고르며 주변 변수가 겹쳐 평소보다 답답하게 느껴지는 구간입니다."
+        )
+    else:
+        base_why = (
+            f"지금({cur_year}년 {cur_month}월)은 겉으로 보기엔 버티고 있어도 내부적으로는 다음 단계로 넘어가기 위한 "
+            "정리와 선택의 압박이 쌓여 있어 마음이 무겁고 답답하게 느껴지기 쉬운 시기입니다."
+        )
+
+    base_when = (
+        f"가장 먼저 숨통이 트이기 시작하는 시점은 {first_relief_lbl}이며, "
+        f"향후 1년 중 일이 가장 매끄럽게 풀리는 결정적 시기는 {peak_month_lbl}입니다. "
+        f"연도 단위로는 {best_yr_lbl}에 막혀 있던 흐름이 본격적으로 열리고, {next_turn_lbl}에 판 자체가 한 단계 바뀝니다."
+    )
+
+    topics = [
+        {
+            "key": "overall",
+            "label": "전체 흐름",
+            "why_stuck": base_why,
+            "when_resolves": base_when,
+            "steps": [
+                {"stage": f"1단계 · 지금 ~ {first_relief_lbl}", "text": f"무리하게 밀어붙이기보다 꼬인 일의 우선순위를 정리하는 구간입니다. 특히 {caution_month_lbl} 전후에는 즉흥 결정이나 다툼을 피하세요."},
+                {"stage": f"2단계 · {first_relief_lbl} ~ {peak_month_lbl}", "text": f"막혀 있던 연락·승인·협력이 하나씩 풀리며 숨통이 트입니다. 미뤄둔 중요한 제안이나 결정은 {peak_month_lbl}에 맞춰 움직이면 성과가 가장 큽니다."},
+                {"stage": f"3단계 · {best_yr_lbl} 이후", "text": f"불안정하던 기반이 자리를 잡으며 새로운 기회와 조력자가 연결됩니다. {next_turn_lbl}을 기점으로 지금 고민하던 문제가 완전히 다른 국면으로 정리됩니다."},
+            ],
+        },
+        {
+            "key": "wealth",
+            "label": "💰 돈 · 사업",
+            "why_stuck": (
+                f"{base_why} 특히 금전·사업 면에서는 들어올 돈이 늦어지거나 예상 밖의 지출·정산 문제로 현금흐름이 빠듯하게 느껴지기 쉬운 시기입니다."
+            ),
+            "when_resolves": (
+                f"자금 압박의 첫 숨통은 {first_relief_lbl}에 트이기 시작하고, 실질적인 매출·계약·정산 회복은 {peak_month_lbl}에 탄력이 붙습니다. "
+                f"본격적인 자산 반등과 수익 구조 안정은 {best_yr_lbl}에 자리 잡습니다."
+            ),
+            "steps": [
+                {"stage": f"1단계 · 지금 ~ {first_relief_lbl}", "text": f"새 투자나 확장보다 고정 지출 점검과 미수금 회수에 집중하세요. {caution_month_lbl}에는 보증·공동 투자·무리한 대출을 절대 피하는 것이 안전합니다."},
+                {"stage": f"2단계 · {first_relief_lbl} ~ {peak_month_lbl}", "text": f"막혔던 거래처나 수익 통로에서 실질적인 해법이 나옵니다. 조건 재협상이나 신규 계약은 {peak_month_lbl}에 추진할수록 유리합니다."},
+                {"stage": f"3단계 · {best_yr_lbl} 이후", "text": "현금흐름이 안정권에 들어가며 장기 수익 기반을 다시 키울 수 있는 흐름으로 전환됩니다."},
+            ],
+        },
+        {
+            "key": "career",
+            "label": "💼 직장 · 이직",
+            "why_stuck": (
+                f"{base_why} 직장·진로에서는 노력에 비해 인정이 더디거나, 현재 자리에 계속 있어야 할지 옮겨야 할지 확신이 서지 않아 피로감이 쌓이기 쉬운 흐름입니다."
+            ),
+            "when_resolves": (
+                f"이직·부서 이동·새 역할의 첫 실마리는 {first_relief_lbl}에 나타나고, 면접·승진·프로젝트 성사 운은 {peak_month_lbl}에 가장 강하게 열립니다. "
+                f"커리어의 확실한 자리매김은 {best_yr_lbl}에 이루어집니다."
+            ),
+            "steps": [
+                {"stage": f"1단계 · 지금 ~ {first_relief_lbl}", "text": f"감정적인 퇴사보다 이력서·포트폴리오·자격 요건을 조용히 정비하세요. {caution_month_lbl}에는 직장 내 갈등에 휘말리지 않도록 한 발 물러서는 편이 좋습니다."},
+                {"stage": f"2단계 · {first_relief_lbl} ~ {peak_month_lbl}", "text": f"외부 제안이나 내부 평가에서 반전이 생깁니다. 이직 지원·연봉 협상·창업 준비는 {peak_month_lbl}을 목표로 실행해 보세요."},
+                {"stage": f"3단계 · {best_yr_lbl} 이후", "text": "본인의 전문성이 주도권을 잡는 안정된 무대로 안착하며 장기 성장 궤도에 올라탑니다."},
+            ],
+        },
+        {
+            "key": "love",
+            "label": "💞 연애 · 가정",
+            "why_stuck": (
+                f"{base_why} 연애·부부·가족 관계에서는 서로의 기대치나 말투 차이로 서운함이 쌓이거나, 대화가 겉돌아 마음의 거리가 느껴지기 쉬운 시기입니다."
+            ),
+            "when_resolves": (
+                f"감정의 냉기가 풀리고 대화가 부드러워지는 시점은 {first_relief_lbl}이며, "
+                f"관계 회복이나 새로운 좋은 인연이 깊어지는 시기는 {peak_month_lbl}입니다. 가정·관계의 큰 안정은 {best_yr_lbl}에 찾아옵니다."
+            ),
+            "steps": [
+                {"stage": f"1단계 · 지금 ~ {first_relief_lbl}", "text": f"결론을 서둘러 내리거나 과거 서운함을 한꺼번에 쏟아내지 마세요. {caution_month_lbl}에는 감정적 다툼이 길어지기 쉬우니 하루 정도 숨을 고른 뒤 대화하세요."},
+                {"stage": f"2단계 · {first_relief_lbl} ~ {peak_month_lbl}", "text": f"오해가 풀리고 서로의 입장을 이해하는 계기가 생깁니다. 중요한 약속·만남·관계 정리나 진전은 {peak_month_lbl}에 진행하면 순조롭습니다."},
+                {"stage": f"3단계 · {best_yr_lbl} 이후", "text": "불안하던 관계 구도가 정리되어 마음이 편안한 동반자 흐름으로 안착합니다."},
+            ],
+        },
+        {
+            "key": "health",
+            "label": "🩺 건강 · 마음",
+            "why_stuck": (
+                f"{base_why} 체력과 마음 면에서는 겉으로 버티고 있어도 수면의 질이 떨어지거나 만성 피로·무기력이 쌓여 의욕이 꺾이기 쉬운 구간입니다."
+            ),
+            "when_resolves": (
+                f"컨디션과 기력이 서서히 회복되기 시작하는 시점은 {first_relief_lbl}이고, "
+                f"몸과 마음의 활력이 뚜렷하게 올라오는 시기는 {peak_month_lbl}입니다. 전반적인 체력 밸런스는 {best_yr_lbl}에 안정됩니다."
+            ),
+            "steps": [
+                {"stage": f"1단계 · 지금 ~ {first_relief_lbl}", "text": f"지금은 성과를 더 짜내기보다 잠·식사·검진으로 바닥난 체력을 먼저 채워야 합니다. {caution_month_lbl}에는 무리한 야근과 음주·과로를 특히 피하세요."},
+                {"stage": f"2단계 · {first_relief_lbl} ~ {peak_month_lbl}", "text": "막혔던 생활 리듬이 돌아오며 기분과 집중력이 눈에 띄게 가벼워집니다. 규칙적인 운동이나 치료·관리 효과가 가장 잘 나타나는 시기입니다."},
+                {"stage": f"3단계 · {best_yr_lbl} 이후", "text": "스트레스에 흔들리지 않는 안정된 컨디션 루틴이 자리 잡으며 일상의 여유를 되찾습니다."},
+            ],
+        },
+    ]
+
+    return {
+        "headline": f"첫 숨통 {first_relief_lbl} · 본격 해소 {peak_month_lbl} · 큰 전환 {best_yr_lbl}",
+        "milestones": {
+            "first_relief": first_relief_lbl,
+            "peak_month": peak_month_lbl,
+            "caution_month": caution_month_lbl,
+            "best_year": best_yr_lbl,
+            "next_turn": next_turn_lbl,
+        },
+        "topics": topics,
+    }
+
+
 def _build_concrete_life_readings(
     saju_data: dict[str, Any],
     timing: dict[str, Any],
@@ -3117,6 +3340,12 @@ def _build_local_fallback_interpretation(
     ]
 
     concrete_readings = _build_concrete_life_readings(saju_data, timing, gender)
+    resolution_forecast = _build_resolution_forecast(saju_data, timing)
+    rf_ms = resolution_forecast.get("milestones") or {}
+    saeun_resolve_tail = (
+        f" 지금 느끼는 답답함이나 진행 중인 일은 빠르면 {rf_ms.get('first_relief', '가까운 시기')}부터 첫 숨통이 트이고, "
+        f"{rf_ms.get('peak_month', '상승기')}에 가장 매끄럽게 풀리며, {rf_ms.get('best_year', '내년')}에 본격적인 전환점이 열립니다."
+    )
 
     def _card_plain_body(card_list: list[dict[str, Any]], fallback: str) -> str:
         """쉬운 현대 모드 본문용: 카드 원문(core_meaning) 대신 strengths/cautions/modern_advice 중심 조립."""
@@ -3372,7 +3601,7 @@ def _build_local_fallback_interpretation(
                 (f"{cs['year']}년 {cs['ganji']}({cs['ganji_kr']})년 · 천간 {cs['sipsung']} 흐름" if cs else f"{timing['current_year']}년 세운 흐름")
             ),
             "basis": [f"{cs['year']}년 {cs['ganji']}", f"천간 {cs['sipsung']}"] if cs else ["올해 세운"],
-            "content": saeun_content,
+            "content": saeun_content + saeun_resolve_tail,
             "highlights": saeun_highlights,
             "action_tip": "② 오늘·12개월 월운 탭의 가장 좋은 달에 중요한 결정을 배치하고, 주의할 달에는 점검과 휴식을 우선하세요.",
         },
@@ -3530,6 +3759,7 @@ def _build_local_fallback_interpretation(
             "avoid": _polish_tone_text(_clean_modern(all_cautions[0])[:65] if all_cautions else f"과열된 {oh_kor_word[strongest_oh]} 에너지와 무리한 일정"),
         },
         "closing_summary": closing_summary,
+        "resolution_forecast": resolution_forecast,
         "timing": timing,
         "sections": sections,
     }
@@ -4621,6 +4851,7 @@ def _generate_gemini_interpretation(
         "power_modes": parsed.get("power_modes", {}),
         "scores": scores,
         "lucky_profile": lucky_profile,
+        "resolution_forecast": _build_resolution_forecast(saju_data, timing),
         "timing": timing,
         "sections": sections,
         "closing_summary": closing_summary,

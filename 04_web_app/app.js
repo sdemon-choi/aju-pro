@@ -781,6 +781,7 @@
     $("interpretLoading").classList.remove("hidden");
     $("interpretNotice").classList.add("hidden");
     $("personaHero").classList.add("hidden");
+    if ($("resolutionForecastCard")) $("resolutionForecastCard").classList.add("hidden");
     $("powerModes").classList.add("hidden");
     $("scoreGrid").classList.add("hidden");
     $("luckyGrid").classList.add("hidden");
@@ -854,6 +855,52 @@
           <h2 class="persona-title">${escapeHtml(psn.title)}</h2>
           ${psn.subtitle ? `<p class="persona-sub">${escapeHtml(psn.subtitle)}</p>` : ""}
         `;
+      }
+
+      // 지금의 답답함 · 언제쯤 어떻게 풀릴까요? (현안 해소 타임라인)
+      const rf = data.resolution_forecast;
+      const rfEl = $("resolutionForecastCard");
+      if (rf && rfEl && Array.isArray(rf.topics) && rf.topics.length) {
+        const ms = rf.milestones || {};
+        const renderRfTopic = (topicKey) => {
+          const t = rf.topics.find((x) => x.key === topicKey) || rf.topics[0];
+          rfEl.innerHTML = `
+            <div class="resolution-head">
+              <h3 class="resolution-title">⏳ 지금의 답답함, 언제쯤 어떻게 풀릴까요?</h3>
+              <div class="resolution-milestones">
+                ${ms.first_relief ? `<span class="resolution-ms-pill">첫 숨통: ${escapeHtml(ms.first_relief)}</span>` : ""}
+                ${ms.peak_month ? `<span class="resolution-ms-pill ms-peak">본격 해소: ${escapeHtml(ms.peak_month)}</span>` : ""}
+                ${ms.best_year ? `<span class="resolution-ms-pill ms-year">큰 전환: ${escapeHtml(ms.best_year)}</span>` : ""}
+              </div>
+            </div>
+            <div class="resolution-topics">
+              ${rf.topics.map((tp) => `<button type="button" class="resolution-topic-btn ${tp.key === t.key ? "active" : ""}" data-rf-topic="${escapeHtml(tp.key)}">${escapeHtml(tp.label)}</button>`).join("")}
+            </div>
+            <div class="resolution-qa-grid">
+              <div class="resolution-qa-box">
+                <div class="resolution-qa-label">1. 지금 답답하게 느껴지는 이유</div>
+                <div class="resolution-qa-text">${escapeHtml(t.why_stuck)}</div>
+              </div>
+              <div class="resolution-qa-box box-when">
+                <div class="resolution-qa-label">2. 언제쯤 풀리기 시작하나요?</div>
+                <div class="resolution-qa-text">${escapeHtml(t.when_resolves)}</div>
+              </div>
+            </div>
+            <div class="resolution-steps">
+              ${(t.steps || []).map((st) => `
+                <div class="resolution-step">
+                  <div class="resolution-step-stage">${escapeHtml(st.stage)}</div>
+                  <div class="resolution-step-text">${escapeHtml(st.text)}</div>
+                </div>
+              `).join("")}
+            </div>
+          `;
+          rfEl.querySelectorAll("[data-rf-topic]").forEach((btn) => {
+            btn.addEventListener("click", () => renderRfTopic(btn.getAttribute("data-rf-topic")));
+          });
+        };
+        rfEl.classList.remove("hidden");
+        renderRfTopic("overall");
       }
 
       // 고사양 vs 저사양 모드 매뉴얼

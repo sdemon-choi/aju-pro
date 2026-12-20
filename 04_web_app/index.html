@@ -246,6 +246,50 @@
       .oheng-visual-grid { grid-template-columns: 1fr; }
     }
 
+    /* 현안 해소 & 진행 흐름 카드 (지금 답답한 이유 · 언제 풀릴까 · 3단계 진행) */
+    .resolution-card {
+      background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+      border: 1px solid #c7d7f5; border-radius: 14px;
+      padding: 18px 20px; margin-bottom: 18px;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.06);
+    }
+    .resolution-head {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+    }
+    .resolution-title { font-size: 1.04rem; font-weight: 800; color: #0f172a; margin: 0; }
+    .resolution-milestones { display: flex; flex-wrap: wrap; gap: 6px; }
+    .resolution-ms-pill {
+      font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+      background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+    }
+    .resolution-ms-pill.ms-peak { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .resolution-ms-pill.ms-year { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+    .resolution-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .resolution-topic-btn {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155;
+      border-radius: 999px; padding: 6px 12px; font-size: 0.81rem; font-weight: 700;
+      cursor: pointer; transition: all .12s ease;
+    }
+    .resolution-topic-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .resolution-topic-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .resolution-qa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .resolution-qa-box {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;
+    }
+    .resolution-qa-label { font-size: 0.78rem; font-weight: 800; color: #1d4ed8; margin-bottom: 5px; }
+    .resolution-qa-box.box-when .resolution-qa-label { color: #047857; }
+    .resolution-qa-text { font-size: 0.87rem; line-height: 1.62; color: #1e293b; }
+    .resolution-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .resolution-step {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px;
+    }
+    .resolution-step-stage { font-size: 0.77rem; font-weight: 800; color: #0f172a; margin-bottom: 5px; }
+    .resolution-step-text { font-size: 0.82rem; line-height: 1.56; color: #334155; }
+    @media (max-width: 780px) {
+      .resolution-qa-grid, .resolution-steps { grid-template-columns: 1fr; }
+    }
+
     /* 용어 해설 팝업 모달 */
     .term-modal-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
@@ -1192,6 +1236,7 @@
         </div>
         <div id="interpretNotice" class="notice-banner hidden"></div>
         <div id="personaHero" class="hidden"></div>
+        <div id="resolutionForecastCard" class="resolution-card hidden"></div>
         <div id="powerModes" class="power-grid hidden"></div>
         <div id="scoreGrid" class="score-grid hidden"></div>
         <div id="luckyGrid" class="lucky-grid hidden"></div>
@@ -1634,6 +1679,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220c"></script>
+  <script src="/app.js?v=20261220d"></script>
 </body>
 </html>
