@@ -2635,6 +2635,90 @@ def _build_concrete_life_readings(
     return out
 
 
+_ILGAN_MASTER_PROFILE: dict[str, dict[str, str]] = {
+    "甲": {
+        "core": "곧게 뻗어 오르는 큰 나무처럼 스스로 방향을 세우고 앞장서서 길을 여는 기질입니다. 눈치를 보며 타협하기보다 옳다고 믿는 기준을 끝까지 밀고 나갈 때 가장 큰 신뢰를 얻습니다.",
+        "personality": "겉으로는 당당하고 시원시원해 보이지만 속으로는 자존심이 강해 작은 무시나 억울함에도 쉽게 상처를 받습니다. 스트레스가 쌓이면 남에게 기대기보다 혼자 결단을 내리고 판을 바꾸려는 성향이 강하게 나타납니다.",
+        "wealth": "잔재주로 소소하게 모으기보다 큰 그림을 설계하고 본인의 이름값과 전문성을 키워 수입 단위를 올리는 방식이 잘 맞습니다. 다만 자존심이나 체면 때문에 무리한 지출·보증을 떠안지 않도록 주의해야 합니다.",
+        "career": "남의 지시를 기계적으로 따르는 자리보다 기획·총괄·리더십·신사업 개척처럼 주도권을 쥘 수 있는 무대에서 실력이 두 배로 빛납니다.",
+        "love": "마음이 열리면 아낌없이 챙기고 책임지려는 직진형 애정을 보이지만, 내 방식을 강요하지 않고 상대의 속도를 존중할 때 관계가 오래갑니다.",
+        "relation": "솔직하고 의리가 있어 주변에 든든한 지지자가 생기기 쉽습니다. 다만 직설적인 표현이 상대에게 부담이 될 수 있으니, 중요한 조언일수록 한 템포 부드럽게 건네는 편이 좋습니다.",
+    },
+    "乙": {
+        "core": "바람에 휘어져도 결코 꺾이지 않는 유연한 화초처럼 환경 변화에 빠르게 적응하며 끝내 뿌리를 내리는 기질입니다. 부드러운 외면 속에 남다른 끈기와 현실 감각을 품고 있습니다.",
+        "personality": "겉으로는 다정하고 배려심이 깊어 보이지만 속마음은 쉽게 내보이지 않고 상황을 치밀하게 계산하는 면이 있습니다. 부담이 커지면 정면충돌보다 조용히 거리를 두며 스스로 회복할 시간을 찾습니다.",
+        "wealth": "한 번에 큰 승부를 걸기보다 사람과 정보, 꾸준한 실속을 엮어 안정적인 수익 파이프라인을 여러 개 만드는 방식에 강합니다. 주변 분위기에 휩쓸린 충동 투자만 경계하면 자산이 차곡차곡 쌓입니다.",
+        "career": "조율·협상·디자인·교육·상담·마케팅처럼 섬세한 감각과 대인 유연성이 필요한 분야에서 뛰어난 경쟁력을 발휘합니다.",
+        "love": "상대의 기분을 세심하게 살피고 따뜻하게 맞춰 주는 편이지만, 서운함을 속으로만 삭이다 어느 날 갑자기 마음을 닫지 않도록 솔직한 표현이 중요합니다.",
+        "relation": "어느 모임에서나 자연스럽게 녹아들며 사람 사이를 연결하는 윤활유 역할을 잘합니다. 지나치게 남의 부탁을 다 들어주다 지치지 않도록 건강한 선 긋기가 필요합니다.",
+    },
+    "丙": {
+        "core": "세상을 환하게 비추는 태양처럼 숨김없는 열정과 시원한 표현력으로 주변 분위기를 이끄는 기질입니다. 뒤끝이 없고 공정함을 중시해 사람들의 시선이 자연스럽게 모입니다.",
+        "personality": "감정과 생각이 얼굴에 그대로 드러나는 솔직한 편이며, 흥미가 생기면 폭발적인 추진력을 보여 줍니다. 반대로 억압받거나 무시당하는 환경에서는 의욕이 빠르게 식고 답답함을 크게 느낍니다.",
+        "wealth": "활발한 대외 활동과 브랜딩, 대중을 상대하는 비즈니스에서 돈이 크게 들어오는 구조입니다. 기분이 좋을 때 통 크게 쓰는 소비 습관만 관리하면 자산 성장 속도가 빠릅니다.",
+        "career": "방송·강의·영업·홍보·경영·콘텐츠처럼 무대 중심에서 사람들에게 영향력을 전하는 역할과 최고의 궁합을 이룹니다.",
+        "love": "사랑할 때 아낌없이 표현하고 뜨겁게 몰입하는 스타일입니다. 초반 열정이 식은 뒤에도 일상의 작은 배려를 꾸준히 이어가면 오래도록 든든한 관계가 됩니다.",
+        "relation": "먼저 다가가 분위기를 밝히는 힘 덕분에 인맥이 넓게 형성됩니다. 말이 앞서 오해를 사지 않도록 중요한 약속은 차분히 확인하고 마무리하는 습관이 큰 자산이 됩니다.",
+    },
+    "丁": {
+        "core": "어둠 속을 은은하게 밝히는 촛불처럼 섬세한 감수성과 한 가지에 깊이 파고드는 집중력을 지닌 기질입니다. 겉은 차분해 보여도 속에는 쉽게 꺼지지 않는 단단한 열정을 품고 있습니다.",
+        "personality": "남들이 지나치는 미세한 표정과 분위기까지 읽어내는 눈치가 빠릅니다. 겉으로 티를 내지 않아도 속으로 고민을 오래 곱씹는 편이라, 마음이 지칠 때는 혼자만의 조용한 휴식이 꼭 필요합니다.",
+        "wealth": "유행을 쫓기보다 남들이 쉽게 흉내 낼 수 없는 전문 기술·지식·콘텐츠를 깊게 갈고닦아 고부가가치 수입을 만드는 방식이 잘 맞습니다.",
+        "career": "연구·기획·IT·디자인·의료·상담·예술처럼 정교한 완성도와 깊은 몰입이 요구되는 전문 분야에서 독보적인 실력을 발휘합니다.",
+        "love": "쉽게 마음을 열지 않지만 한 번 믿음을 주면 깊고 헌신적으로 사랑합니다. 상대가 내 진심을 알아주지 못한다고 느낄 때 서운함이 크게 쌓이므로 기대치를 말로 부드럽게 전하는 것이 좋습니다.",
+        "relation": "넓고 얕은 인맥보다 마음이 통하는 소수의 깊은 인연을 소중히 여깁니다. 가까운 사람일수록 지나친 완벽주의나 예민함을 조금 내려놓으면 관계가 훨씬 편안해집니다.",
+    },
+    "戊": {
+        "core": "묵직하게 자리를 지키는 큰 산처럼 흔들리지 않는 신뢰감과 넓은 포용력을 지닌 기질입니다. 쉽게 움직이지 않지만 한 번 결심하면 끝까지 책임지고 버텨내는 저력이 있습니다.",
+        "personality": "겉으로는 느긋하고 듬직해 보이지만 속에는 자기만의 확고한 기준과 고집이 자리하고 있습니다. 급격한 변화나 가벼운 약속을 싫어하며, 믿었던 사람에게 실망하면 관계를 오래 닫아두는 편입니다.",
+        "wealth": "단기 시세 차익보다 부동산·장기 적립·안정적인 사업 기반처럼 시간이 지날수록 가치가 단단해지는 자산 운용에 강점이 있습니다.",
+        "career": "관리·운영·중재·금융·건설·공공·경영처럼 조직의 중심을 잡고 신뢰를 바탕으로 큰 판을 유지하는 역할에서 두각을 나타냅니다.",
+        "love": "화려한 이벤트보다 묵묵히 곁을 지키며 행동으로 진심을 보여 주는 스타일입니다. 다만 무뚝뚝함이 무관심으로 오해받지 않도록 따뜻한 말 한마디를 자주 건네는 것이 좋습니다.",
+        "relation": "주변 사람들이 고민을 털어놓고 기대고 싶어 하는 든든한 버팀목 역할을 자주 맡습니다. 남의 짐까지 다 떠안아 스스로 지치지 않도록 적절한 거리 조절이 필요합니다.",
+    },
+    "己": {
+        "core": "만물을 길러내는 비옥한 대지처럼 실속 있고 꼼꼼하며, 사람과 일을 차분히 키워내는 현실적인 기질입니다. 겉으로 요란하지 않아도 실질적인 결과를 만들어내는 힘이 강합니다.",
+        "personality": "상황 파악이 빠르고 세밀한 부분까지 챙기는 꼼꼼함이 강점입니다. 다만 걱정이 앞서 결정이 늦어지거나, 가까운 사람에게 헌신하다 정작 본인의 욕구를 뒤로 미루는 경향이 있습니다.",
+        "wealth": "새는 돈을 막고 알뜰하게 종잣돈을 불려 실속 있는 자산을 쌓는 데 탁월합니다. 작은 수익을 꾸준히 누적하다 결정적인 기회에 안정적으로 자산을 키우는 흐름이 잘 맞습니다.",
+        "career": "회계·재무·교육·인사·운영·서비스·실무 기획처럼 꼼꼼한 관리 능력과 사람을 보살피는 감각이 필요한 분야에서 높은 평가를 받습니다.",
+        "love": "세심하게 챙기고 일상을 함께 가꾸는 따뜻한 파트너십을 지향합니다. 상대에게 맞추기만 하다 서운함이 쌓이지 않도록 내가 원하는 바도 분명하게 표현하세요.",
+        "relation": "배려심이 깊고 실무적으로 도움을 주는 편이라 주변의 신망이 두텁습니다. 지나치게 모든 사람의 기분을 맞추려 애쓰기보다 핵심 인연에 집중하는 편이 훨씬 편합니다.",
+    },
+    "庚": {
+        "core": "단단하게 제련된 강철처럼 옳고 그름이 분명하고, 어려운 과제를 정면으로 돌파하는 결단력과 의리를 지닌 기질입니다. 위기 상황일수록 흔들리지 않고 중심을 잡는 힘이 돋보입니다.",
+        "personality": "겉으로는 강단 있고 단호해 보이지만 속으로는 정이 많고 자기 사람에게는 끝까지 책임을 다합니다. 다만 불합리하거나 애매한 상황을 참지 못해 스트레스가 쌓이면 말이 직설적으로 나가기 쉽습니다.",
+        "wealth": "명확한 성과와 실력으로 승부해 단단한 수입을 만드는 구조입니다. 원칙 없이 지인 말만 듣고 투자하거나 의리 때문에 금전 부탁을 들어주는 일만 피하면 자산이 흔들리지 않습니다.",
+        "career": "법조·금융·엔지니어링·의료·경영·현장 총괄·전문 기술처럼 정확한 판단력과 추진력, 위기 해결 능력이 필요한 무대에서 크게 인정받습니다.",
+        "love": "겉표현은 다소 투박해도 한 번 내 사람이라 여기면 듬직하게 지켜주는 스타일입니다. 논리적으로 따지기보다 상대의 감정을 먼저 공감해 줄 때 관계가 훨씬 부드러워집니다.",
+        "relation": "약속을 칼같이 지키고 의리가 있어 오래가는 신뢰 관계를 맺습니다. 지나치게 흑백을 가리기보다 상대의 입장을 한 번 더 헤아리면 주변의 귀인 복이 배로 커집니다.",
+    },
+    "辛": {
+        "core": "정교하게 세공된 보석처럼 깔끔한 안목과 예리한 분별력, 높은 완성도를 추구하는 기질입니다. 겉은 부드럽고 세련되어 보여도 내면에는 결코 타협하지 않는 단단한 자존심이 있습니다.",
+        "personality": "디테일을 놓치지 않는 예리함과 미적 감각이 뛰어납니다. 작은 실수나 무례함에도 예민하게 반응하는 편이라, 완벽을 추구하다 스스로를 과도하게 몰아붙이지 않도록 여유가 필요합니다.",
+        "wealth": "몸을 혹사하는 박리다매보다 전문 자격·브랜드 가치·정교한 분석력을 바탕으로 깔끔하고 수익성 높은 영역을 공략할 때 재물이 잘 모입니다.",
+        "career": "컨설팅·분석·디자인·뷰티·의료·법무·IT·품질 관리처럼 정밀함과 품격, 전문적 안목이 빛나는 분야에서 뛰어난 성과를 냅니다.",
+        "love": "취향과 기준이 분명해 아무에게나 마음을 주지 않지만, 존중받는 느낌을 받으면 깊이 헌신합니다. 상대의 작은 단점을 지적하기보다 장점을 자주 표현해 줄 때 사랑이 깊어집니다.",
+        "relation": "예의와 선을 지키는 깔끔한 인간관계를 선호합니다. 첫인상이나 작은 실수로 사람을 너무 빨리 단정 짓지 않고 여지를 남겨 두면 뜻밖의 든든한 조력자를 얻게 됩니다.",
+    },
+    "壬": {
+        "core": "넓게 흐르는 큰 바다처럼 스케일이 크고 지혜로우며, 변화를 두려워하지 않는 포용력과 통찰을 지닌 기질입니다. 한곳에 갇히기보다 큰 흐름을 읽고 움직일 때 진가가 드러납니다.",
+        "personality": "생각이 깊고 임기응변이 뛰어나 어떤 상황에서도 해법을 찾아내는 유연함이 있습니다. 다만 속내를 잘 드러내지 않아 주변에서 속을 알기 어렵다는 말을 듣기도 하며, 흥미가 떨어지면 집중력이 흐트러지기 쉽습니다.",
+        "wealth": "유통·무역·플랫폼·투자·지식 비즈니스처럼 자금과 정보가 크게 흐르는 무대에서 기회를 포착하는 감각이 뛰어납니다. 큰 흐름을 보되 작은 계약 조건과 현금흐름 점검을 놓치지 마세요.",
+        "career": "전략 기획·글로벌 비즈니스·IT·컨설팅·교육·미디어처럼 넓은 시야와 빠른 정보 해석력이 필요한 분야에서 크게 성장합니다.",
+        "love": "상대를 넓게 포용하고 유머와 지혜로 대화를 이끄는 매력이 있습니다. 자유로운 성향이 무심함으로 비치지 않도록 중요한 순간에는 확실한 신뢰와 약속을 보여 주는 것이 좋습니다.",
+        "relation": "다양한 부류의 사람과 두루 어울리며 폭넓은 인맥을 형성합니다. 관계를 넓히는 것 못지않게 핵심 귀인 몇 명과 꾸준히 신뢰를 쌓아두면 인생의 큰 전환점마다 도움을 받습니다.",
+    },
+    "癸": {
+        "core": "대지에 조용히 스며드는 단비처럼 맑은 직관력과 섬세한 공감 능력, 유연한 지혜를 지닌 기질입니다. 강한 힘으로 밀어붙이기보다 부드럽게 상황을 파악해 핵심을 꿰뚫는 힘이 뛰어납니다.",
+        "personality": "관찰력과 상상력이 풍부하고 상대의 속마음을 빠르게 읽어냅니다. 감수성이 예민해 주변 분위기에 영향을 많이 받으므로, 마음이 복잡할 때는 생각을 글로 정리하며 감정을 가라앉히는 습관이 큰 도움이 됩니다.",
+        "wealth": "아이디어·지식·콘텐츠·상담·틈새시장 공략처럼 머리와 감각을 쓰는 영역에서 알짜 수입을 만들어냅니다. 수익이 들쭉날쭉하지 않도록 고정 수입원과 비상자금 구조를 먼저 잡아두세요.",
+        "career": "기획·창작·심리·교육·연구·데이터·서비스 기획처럼 섬세한 통찰력과 창의적 문제 해결 능력이 필요한 분야에서 빛을 발합니다.",
+        "love": "상대의 감정에 깊이 공감하고 다정하게 챙기는 로맨틱한 면이 있습니다. 혼자 상처받고 상상을 키우기보다 궁금하거나 서운한 점을 부드럽게 바로 물어보는 소통이 관계를 지켜 줍니다.",
+        "relation": "부드러운 태도와 경청하는 힘 덕분에 사람들이 마음을 편히 열고 다가옵니다. 타인의 감정까지 떠안아 지치지 않도록 내 마음의 경계를 지키는 연습이 필요합니다.",
+    },
+}
+
+
 def _build_local_fallback_interpretation(
     saju_data: dict[str, Any],
     cards: list[dict[str, Any]],
@@ -3073,6 +3157,15 @@ def _build_local_fallback_interpretation(
         out = re.sub(r"[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]", "이 사주", out)
         # 남은 한자 뒤에 바로 조사가 붙어 있으면 주어 대명사로 치환해 주어 탈락 방지
         out = re.sub(r"[\u4e00-\u9fff]+(?=(?:은|는|이|가|을|를|에|에서|에는|에서는|의|와|과|로|으로)(?:\s|$|[.,!?]))", "이 기운", out)
+        for bad_j, good_j in (
+            ("이 기운는", "이 기운은"),
+            ("이 기운를", "이 기운을"),
+            ("이 기운가", "이 기운이"),
+            ("이 기운와", "이 기운과"),
+            ("이 기운로", "이 기운으로"),
+            ("·이 기운", "이 기운"),
+        ):
+            out = out.replace(bad_j, good_j)
         # 그 외 본문에 남은 단독 한자 정리
         out = re.sub(r"[\u4e00-\u9fff]+", "", out)
         # 4) 핵심 명리 전문용어 → 일반인이 바로 이해하는 자연 한국어 치환
@@ -3140,16 +3233,35 @@ def _build_local_fallback_interpretation(
         return out
 
     health_parts = []
-    if const.get("label"):
-        health_parts.append(f"타고난 체질과 장기 균형을 보면 {_clean_modern(const['label']) if is_modern else const['label']}.")
-    if const.get("luck_health_notes"):
-        health_parts.append(_clean_modern(" ".join(const["luck_health_notes"][:2])))
-    if card_ilju:
-        health_parts.append(_clean_modern(card_ilju["core_meaning"]) if is_modern else f"[{day_gj} 일주 체질] {card_ilju['core_meaning']}")
-    if card_diet:
-        health_parts.append(_clean_modern(card_diet["core_meaning"]) if is_modern else f"[부족 오행({weakest_oh}) 5미 음식요법] {card_diet['core_meaning']}")
-    elif health:
-        health_parts.append(_clean_modern(health[0]["core_meaning"]))
+    if is_modern:
+        oh_organ_plain = {
+            "목": "간과 담, 눈·근육의 피로 회복",
+            "화": "심장과 혈액순환, 수면 리듬",
+            "토": "위장과 소화 기능, 체력 바탕",
+            "금": "호흡기와 기관지, 피부 컨디션",
+            "수": "신장과 방광, 하체 순환과 체온 유지",
+        }
+        temp_hint = "열기가 쌓이기 쉬운 체질" if "열성" in str(const.get("label", "")) else ("몸이 차가워지기 쉬운 체질" if "한성" in str(const.get("label", "")) else "계절 변화에 민감한 체질")
+        health_parts.append(
+            f"타고난 체질은 {temp_hint}이며, 부족한 {oh_kor_word[weakest_oh]} 기운과 관련된 {oh_organ_plain[weakest_oh]}을 평소에 챙기고, "
+            f"상대적으로 강한 {oh_kor_word[strongest_oh]} 기운이 몰리는 {oh_organ_plain[strongest_oh]}에 과부하가 걸리지 않도록 조절하는 것이 핵심입니다."
+        )
+        if const.get("luck_health_notes"):
+            health_parts.append(_clean_modern(const["luck_health_notes"][0]))
+        health_parts.append(
+            f"식단과 생활 습관에서는 {l_diet}을 꾸준히 챙기고, 환절기나 피로가 누적되는 시기에는 무리한 야근과 과식을 줄여 회복 시간을 먼저 확보해 주세요."
+        )
+    else:
+        if const.get("label"):
+            health_parts.append(f"타고난 체질과 장기 균형을 보면 {const['label']}.")
+        if const.get("luck_health_notes"):
+            health_parts.append(_clean_modern(" ".join(const["luck_health_notes"][:2])))
+        if card_ilju:
+            health_parts.append(f"[{day_gj} 일주 체질] {card_ilju['core_meaning']}")
+        if card_diet:
+            health_parts.append(f"[부족 오행({weakest_oh}) 5미 음식요법] {card_diet['core_meaning']}")
+        elif health:
+            health_parts.append(_clean_modern(health[0]["core_meaning"]))
 
     yc_summary = ", ".join(f"{g['role']}({g['sipsung']})" for g in gender_yc[:3]) or "원국 균형형"
     gilsin_plain_list = [v for k, v in gilsin_plain_map.items() if any(k in g for g in gilsin_labels)]
@@ -3231,7 +3343,54 @@ def _build_local_fallback_interpretation(
         }
         headline = stage_headlines[st_key] + (" (현재 지나고 있는 시기)" if is_cur else " (지나온 시기)" if is_past else "")
 
-        # 2) content (3~4문장: 나이·간지 나열 + 오행/십성 풀이 + 상승/전환점 + 대운 카드 근거)
+        # 2) content (5~6문장 유료급 심층 시기 서술: 나이·간지 + 대운별 실제 삶의 변화 + 오행 보완/충돌 + 시기별 현실 조언)
+        stage_ss_life_map = {
+            "early": {
+                "비견": "또래와의 경쟁 속에서 자기만의 주관을 세우고 독립심을 키우는 경험이 많았습니다",
+                "겁재": "환경 변화와 치열한 경쟁을 겪으며 일찍 현실 감각과 승부욕을 다지게 됩니다",
+                "식신": "자신이 좋아하는 분야를 꾸준히 파고들며 평생 쓸 재능과 생활 감각의 씨앗을 뿌리게 됩니다",
+                "상관": "남다른 호기심과 표현력이 두드러져 기존 틀보다 자유로운 진로와 창의적 도전을 꿈꾸게 됩니다",
+                "편재": "일찍부터 세상 물정과 넓은 대인관계에 눈을 뜨고 다양한 활동으로 시야를 넓히게 됩니다",
+                "정재": "성실하게 실력을 쌓고 현실적인 목표와 안정적인 진로를 차근차근 준비하게 됩니다",
+                "편관": "남보다 이른 책임감과 압박을 견디며 어려운 과제를 돌파하는 단단한 내공을 기르게 됩니다",
+                "정관": "규칙과 신뢰를 중시하며 학업·자격·조직 생활의 바른 토대를 다지게 됩니다",
+                "편인": "남들과 다른 독창적인 관심사에 깊이 몰입하며 전문적인 직관과 통찰을 키우게 됩니다",
+                "정인": "학업과 배움의 운이 열리고 주변 어른이나 스승의 도움을 받아 탄탄한 기초를 쌓게 됩니다",
+            },
+            "middle": {
+                "비견": "스스로 주도권을 쥐고 독립·전문 영역을 세우며 동등한 파트너와 판을 키우는 흐름이 강해집니다",
+                "겁재": "강한 추진력으로 큰 도전에 나서게 되며, 동업·투자·지출 관리에서 냉정한 기준이 성과를 가릅니다",
+                "식신": "그동안 다져온 전문 기술과 실력이 꾸준한 수입과 평판으로 연결되어 생활 기반이 두터워집니다",
+                "상관": "기존 방식을 깨는 기획·사업·프리랜서 확장 운이 열리며 말과 결과물로 존재감을 크게 드러냅니다",
+                "편재": "사업 확장·투자·인맥 교류가 활발해지며 큰 현금흐름과 새로운 수익 기회를 마주하게 됩니다",
+                "정재": "안정적인 직장·사업 수익과 자산 축적이 본격화되며 가정과 재정의 기틀이 단단해집니다",
+                "편관": "무거운 직책과 리더십을 맡아 사회적 영향력을 넓히는 대신, 과로와 스트레스 관리가 핵심 과제가 됩니다",
+                "정관": "승진·명예·사회적 신뢰가 높아지며 조직이나 업계 안에서 안정적인 지위를 확보하게 됩니다",
+                "편인": "전문 자격·컨설팅·특수 분야에서 독보적인 입지를 세우며 커리어의 깊이를 한 단계 끌어올립니다",
+                "정인": "문서·부동산·계약 운과 윗사람의 후원이 맞물려 안정적으로 기반을 다지고 자산을 지키게 됩니다",
+            },
+            "late": {
+                "비견": "주체적인 생활 리듬을 유지하며 마음이 맞는 동료·지인들과 활기찬 일상을 이어가게 됩니다",
+                "겁재": "주변 사람들과 교류가 활발해지되, 노후 자산만큼은 본인 명의로 단단히 지켜두는 지혜가 필요합니다",
+                "식신": "의식주가 풍요롭고 소소한 취미·건강·가족과의 평안한 일상을 누리는 복이 따릅니다",
+                "상관": "경륜을 바탕으로 강의·조언·창작 활동 등 자신만의 방식으로 세상과 계속 소통하며 활력을 얻습니다",
+                "편재": "여유로운 활동 반경과 재정 감각이 살아나며 여행·취미·사회 활동에서 즐거움을 찾게 됩니다",
+                "정재": "평생 성실히 일군 자산과 안정된 생활 기반 위에서 큰 걱정 없이 차분한 노후를 누리게 됩니다",
+                "편관": "사회적 책임과 무거운 역할은 서서히 내려놓고, 체력과 혈압·관절 등 건강 관리를 최우선에 두어야 합니다",
+                "정관": "그동안 쌓아온 명예와 신뢰가 주변의 존중으로 돌아오며 품격 있고 질서 있는 일상을 보내게 됩니다",
+                "편인": "정신적 여유와 깊이 있는 공부·명상·취미 생활에서 큰 만족과 마음의 평안을 얻게 됩니다",
+                "정인": "가족과 후배들의 든든한 보살핌과 존중 속에서 편안하고 따뜻한 안식처를 누리게 됩니다",
+            },
+        }
+        chung_pair_stage = {
+            "子": "午", "午": "子", "丑": "未", "未": "丑", "寅": "申", "申": "寅",
+            "卯": "酉", "酉": "卯", "辰": "戌", "戌": "辰", "巳": "亥", "亥": "巳",
+        }
+        stage_clash_ages = [
+            p.get("age_range") for p in ps
+            if p.get("ji") and (p.get("ji") == chung_pair_stage.get(day_ji) or p.get("ji") == chung_pair_stage.get(mon_ji))
+        ]
+
         body_sents: list[str] = []
         if st_key == "early" and st["pre_daeun_end"] >= 1:
             pre_txt = f"대운이 시작되기 전(0~{st['pre_daeun_end']}세)의 가정·성장 바탕을 지나, "
@@ -3246,42 +3405,32 @@ def _build_local_fallback_interpretation(
 
         lead_ss = dominant_ss_in_stage[0] if dominant_ss_in_stage else (dom_ss[0] if dom_ss else "")
         second_ss = dominant_ss_in_stage[1] if len(dominant_ss_in_stage) > 1 else ""
-        if lead_ss:
-            ss_phrase = _sipsung_explain(lead_ss)
-            if second_ss and second_ss != lead_ss:
-                ss2_phrase = _sipsung_explain(second_ss)
-                body_sents.append(
-                    f"이 시기에는 {_josa(ss_phrase, '이/가')} 먼저 열리고, 이어서 {_josa(ss2_phrase, '이/가')} 흐름을 넓혀 주는 구조예요."
-                )
-            else:
-                body_sents.append(f"이 시기 전반에는 {_josa(ss_phrase, '이/가')} 중심이 되어 삶의 방향을 이끌어 줍니다.")
+        stage_map = stage_ss_life_map.get(st_key, {})
+        if lead_ss and lead_ss in stage_map:
+            body_sents.append(f"이 시기 전반에는 {stage_map[lead_ss]}.")
+        if second_ss and second_ss != lead_ss and second_ss in stage_map:
+            body_sents.append(f"이어지는 구간에서는 {stage_map[second_ss]}.")
 
         # 원국 용신(부족 오행) 부합 여부 + 전환점 나이대
         turn_age = ps[-1].get("start_age") if len(ps) >= 2 else (ps[0].get("start_age") if ps else None)
         if match_weak_cnt >= 1:
-            fit_sent = f"부족한 {oh_kor_word[weakest_oh]} 기운이 대운에서 보완되어 " + (
-                "어려움 속에서도 자연스럽게 길이 열렸던 상승 흐름이에요." if is_past else "노력한 만큼 성과와 안정감이 살아나는 상승 흐름이에요."
+            fit_sent = f"부족한 {oh_kor_word[weakest_oh]} 기운이 대운에서 채워져 " + (
+                "어려움 속에서도 자연스럽게 길이 열렸던 상승 흐름이에요." if is_past else "노력한 만큼 성과와 안정감이 뚜렷하게 살아나는 상승 흐름이에요."
             )
         elif match_strong_cnt >= 2:
             fit_sent = f"이미 강한 {oh_kor_word[strongest_oh]} 기운이 더해져 에너지가 커지는 만큼, 속도 조절과 여유를 챙길수록 실속이 커져요."
         else:
-            fit_sent = "원국과 큰 충돌 없이 차분하게 경험을 쌓아가며 단계적으로 안정되는 흐름이에요."
+            fit_sent = "원국과 큰 무리 없이 경험을 쌓아가며 단계적으로 기반이 단단해지는 흐름이에요."
         if turn_age:
-            fit_sent += f" 특히 {turn_age}세 무렵이 이 시기의 중요한 전환점이 됩니다."
+            fit_sent += f" 특히 {turn_age}세 무렵이 이 시기의 흐름이 바뀌는 중요한 전환점이 됩니다."
         body_sents.append(fit_sent)
 
-        # 대운 지식카드 1장(시기 간 중복 금지) 보조 반영
-        for dc in daeun_cards_pool:
-            dc_id = str(dc.get("id", ""))
-            if dc_id in used_stage_card_ids:
-                continue
-            tk = str(dc.get("target_key", ""))
-            if lead_ss and lead_ss in tk:
-                cm_clean = _clean_modern(dc.get("core_meaning", ""))
-                if cm_clean and len(cm_clean) <= 110:
-                    used_stage_card_ids.add(dc_id)
-                    body_sents.append(cm_clean)
-                    break
+        if stage_clash_ages:
+            c_age = stage_clash_ages[0]
+            if is_past:
+                body_sents.append(f"다만 {c_age}세 무렵에는 환경 변화나 관계·진로에서 크고 작은 흔들림을 겪으며 인생의 기준을 다시 세우는 계기가 있었을 가능성이 높습니다.")
+            else:
+                body_sents.append(f"다만 {c_age}세 무렵에는 거주지·직장·건강 중 한 곳에서 큰 변화가 찾아오기 쉬우니, 그 시기를 앞두고는 무리한 확장보다 안전망을 미리 챙겨 두세요.")
 
         # 3) highlights 3개 (강점 1, 주의 1, 핵심 과제 1)
         if st_key == "early":
@@ -3381,6 +3530,15 @@ def _build_local_fallback_interpretation(
         joined = " ".join(p for p in parts if p).strip()
         return joined or fallback
 
+    day_gan_ch = (saju_data.get("pillars") or {}).get("day", {}).get("gan", "甲")
+    ilgan_prof = _ILGAN_MASTER_PROFILE.get(day_gan_ch, _ILGAN_MASTER_PROFILE["甲"])
+
+    def _strip_diet_sents(text: str) -> str:
+        """성격 섹션에 식단·혈압 문장이 섞이지 않도록 분리."""
+        diet_kws = ("혈압", "소화기", "과식", "신맛", "쓴맛", "단맛", "매운맛", "짠맛", "음식을", "섭취하세요")
+        kept = [s.strip() for s in re.split(r"(?<=[.!?])\s+", str(text or "")) if s.strip() and not any(k in s for k in diet_kws)]
+        return " ".join(kept)
+
     sections = [
         {
             "id": "summary",
@@ -3395,11 +3553,12 @@ def _build_local_fallback_interpretation(
             "basis": [x for x in [f"원국 {pillars_str}", tg.get("label", "")[:28], gk.get("gyeok_name", ""), f"주도십성 {','.join(dom_ss[:2])}" if dom_ss else ""] if x][:4],
             "content": (
                 (
-                    f"{name_subj} 타고난 오행(목·화·토·금·수 다섯 기운) 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족한 편입니다. "
-                    f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 잘 드러납니다. "
-                    + (f"특히 {_card_plain_body(cards_bias[:1], '')} " if cards_bias else "")
+                    f"{name_subj} {ilgan_prof['core']} "
+                    f"타고난 다섯 기운 중 {oh_kor_word[strongest_oh]} 기운이 가장 강하고 {oh_kor_word[weakest_oh]} 기운이 상대적으로 부족해, "
+                    f"삶 전반에서는 {_josa(sipsung_plain.get(dom_ss[0], '주체적인 추진력') if dom_ss else '주체적인 추진력', '이/가')} 뚜렷하게 드러납니다. "
                     + (f"{concrete_readings['summary']} " if concrete_readings.get("summary") else "")
-                    + (f"비슷한 실제 상담 사례에 비추어 볼 때, {_clean_modern(matched_cases[0].get('ai_learning_rule', ''))}" if matched_cases else "")
+                    + (f"타고난 복으로는 {_josa(gilsin_plain_list[0], '이/가')} 뒷받침되어 결정적인 순간에 길을 열어 주며, " if gilsin_plain_list else "")
+                    + f"부족한 {oh_kor_word[weakest_oh]} 기운을 일상과 환경에서 꾸준히 채워줄 때 인생의 균형과 성과가 가장 크게 살아납니다."
                 ).strip()
                 if is_modern else
                 (
@@ -3439,12 +3598,13 @@ def _build_local_fallback_interpretation(
             "basis": [x for x in [f"{day_gj}_체질", f"{year_ji}_띠별성질", *(c["target_key"] for c in cards_bias[:1]), *(am_matches[:1])] if x],
             "content": " ".join(
                 x for x in [
+                    ilgan_prof["personality"] if is_modern else "",
                     (
-                        _card_plain_body([c for c in [card_ilju, *pers[:1]] if c], "자기만의 리듬과 기준을 소중히 여기며 신중하게 판단하는 기질이에요.")
+                        _strip_diet_sents(_card_plain_body([c for c in [card_ilju, *pers[:1]] if c], ""))
                         if is_modern else
                         (_clean_modern(card_ilju["core_meaning"]) if card_ilju else (_clean_modern(pers[0]["core_meaning"]) if pers else ""))
                     ),
-                    (_card_plain_body([card_tti], "") if is_modern else f"[띠 기질] {card_tti['core_meaning']}") if card_tti else "",
+                    (_strip_diet_sents(_card_plain_body([card_tti], "")) if is_modern else f"[띠 기질] {card_tti['core_meaning']}") if card_tti else "",
                     ("겉으로 다 드러내지 않아도 내면의 정서적 몰입과 애착이 깊은 편입니다." if is_modern else f"[숨은 내면 암합] {', '.join(am_matches[:2])} — 겉으로 드러나지 않는 내면의 욕구와 정서적 몰입력이 깊습니다.") if am_matches else "",
                 ] if x
             ),
@@ -3460,6 +3620,7 @@ def _build_local_fallback_interpretation(
             "basis": [f"재성 {grp_cnts.get('재성', 0)}자", f"식상 {grp_cnts.get('식상', 0)}자"] + [c["target_key"] for c in wealth[:2]],
             "content": (
                 (f"{concrete_readings['wealth']} " if concrete_readings.get("wealth") else "")
+                + (f"{ilgan_prof['wealth']} " if is_modern else "")
                 + (
                     _card_plain_body(wealth, "꾸준한 실력과 신용을 쌓을수록 수입과 자산이 안정적으로 모이는 흐름이에요.")
                     if is_modern else
@@ -3489,6 +3650,7 @@ def _build_local_fallback_interpretation(
             "basis": [x for x in [gk.get("gyeok_name", ""), *(c["target_key"] for c in career[:2])] if x],
             "content": (
                 (f"{concrete_readings['career']} " if concrete_readings.get("career") else "")
+                + (f"{ilgan_prof['career']} " if is_modern else "")
                 + (
                     _card_plain_body(career, "본인의 강점과 전문성을 꾸준히 쌓아갈수록 주변의 신뢰와 성과로 이어지는 구조예요.")
                     if is_modern else
@@ -3518,6 +3680,7 @@ def _build_local_fallback_interpretation(
             "basis": [f"일지 {day_ji}", *(f"{g['role']}:{g['sipsung']}" for g in gender_yc[:2]), *(c["target_key"] for c in love[:1])],
             "content": " ".join(
                 x for x in [
+                    ilgan_prof["love"] if is_modern else "",
                     concrete_readings.get("love", ""),
                     (
                         _card_plain_body(love, "상대의 마음을 세심히 살피면서도 솔직한 대화를 나눌수록 깊어지는 연애 흐름이에요.")
@@ -3551,16 +3714,25 @@ def _build_local_fallback_interpretation(
             "basis": [*(gilsin_labels[:2]), *(c["target_key"] for c in cards_haeram[:2])],
             "content": " ".join(
                 x for x in [
+                    ilgan_prof["relation"] if is_modern else "",
                     concrete_readings.get("relationships", ""),
-                    (_card_plain_body(rel, "신뢰와 약속을 지키는 태도가 자연스럽게 좋은 인연으로 이어지는 대인 흐름이에요.") if is_modern else (_clean_modern(rel[0]["core_meaning"]) if rel else "")),
-                    (_card_plain_body(cards_haeram, "") if is_modern else f"[17권 해람 지지 상호작용] {cards_haeram[0]['core_meaning']}") if cards_haeram else "",
+                    (
+                        (f"타고난 귀인 복으로는 {', '.join(gilsin_plain_list[:2])} 기운이 있어, 혼자 끙끙대기보다 믿을 만한 선배·전문가와 상의할 때 예상 밖의 해결책이 열립니다." if gilsin_plain_list else "화려한 인맥보다 진정성과 약속을 지키는 태도로 오랜 신뢰를 쌓아가는 대인 흐름입니다.")
+                        if is_modern else
+                        (_clean_modern(rel[0]["core_meaning"]) if rel else "")
+                    ),
+                    (
+                        ("주변과 마음이 잘 맞아 협업 시너지가 살아나는 구조이므로, 역할과 책임만 미리 분명히 나누어 두면 오랜 파트너십으로 발전하기 좋습니다." if has_hap else "각자의 개성과 주관이 뚜렷하게 부딪히기 쉬운 구조이므로, 가까운 사이일수록 감정보다 사실과 약속을 기준으로 조율하는 편이 안전합니다.")
+                        if is_modern else
+                        (f"[17권 해람 지지 상호작용] {cards_haeram[0]['core_meaning']}" if cards_haeram else "")
+                    ),
                 ] if x
             ),
             "highlights": (
                 [
                     f"주변 귀인 복: {', '.join(gilsin_plain_list[:2]) or '스스로 신뢰를 쌓아 인맥을 넓히는 스타일'}",
-                    f"협업 강점: {_clean_modern(rel[0]['strengths'][0])}" if (rel and rel[0].get("strengths")) else "약속과 신뢰를 지키는 태도가 오랜 인연으로 이어집니다.",
-                    f"갈등 예방: {_clean_modern(rel[0]['cautions'][0])}" if (rel and rel[0].get("cautions")) else "서로의 영역과 역할을 미리 합의할수록 갈등이 줄어듭니다.",
+                    f"협업 강점: {'신뢰와 의리를 바탕으로 오래가는 인연을 만드는 힘' if has_hap else '분명한 기준과 역할 분담으로 실속 있는 협업을 이끄는 힘'}",
+                    "갈등 예방: 중요한 약속이나 금전·업무 분담은 구두보다 짧은 메모로 확인해 오해를 줄이세요.",
                 ]
                 if is_modern else
                 [
@@ -3569,7 +3741,7 @@ def _build_local_fallback_interpretation(
                     f"[{rel[0]['target_key']}] {rel[0]['modern_advice']}" if rel else "신뢰 기반 장기 파트너십을 구축하세요.",
                 ]
             ),
-            "action_tip": _clean_modern(cards_haeram[0]["modern_advice"] if cards_haeram else (rel[0]["modern_advice"] if rel else "중요한 협업이나 약속은 구두로만 넘기지 말고 역할과 기한을 짧게 메모해 공유하세요.")),
+            "action_tip": "중요한 협업이나 약속은 구두로만 넘기지 말고 역할과 기한을 짧게 메모해 공유하세요." if is_modern else _clean_modern(cards_haeram[0]["modern_advice"] if cards_haeram else "신뢰 기반 장기 파트너십을 구축하세요."),
         },
         {
             "id": "daeun_flow",
@@ -3949,7 +4121,7 @@ _COPING_CUES = (
 
 
 _FEMALE_ONLY_HEALTH_KEYWORDS = (
-    "부인과", "자궁", "유방", "임신", "난소", "생리", "출산", "산후", "월경", "불임", "부인병", "부인 질환",
+    "부인과", "자궁", "유방", "임신", "난소", "생리", "출산", "산후", "월경", "불임", "부인병", "부인 질환", "모성애",
 )
 _MALE_ONLY_HEALTH_KEYWORDS = (
     "전립선", "고환", "발기",
@@ -4227,6 +4399,9 @@ def _polish_tone_text(text: str) -> str:
     out = re.sub(r"([가-힣])쉽다(?=[.!?]|$)", r"\1쉽습니다", out)
     out = re.sub(r"([가-힣])어렵다(?=[.!?]|$)", r"\1어렵습니다", out)
     out = re.sub(r"([가-힣])드물다(?=[.!?]|$)", r"\1드뭅니다", out)
+    out = re.sub(r"([가-힣])뛰어나다(?=[.!?]|$)", r"\1뛰어납니다", out)
+    out = re.sub(r"([가-힣])진다(?=[.!?]|$)", r"\1집니다", out)
+    out = re.sub(r"([가-힣])난다(?=[.!?]|$)", r"\1납니다", out)
     out = re.sub(r"([가-힣])는다(?=[.!?]|$)", r"\1습니다", out)
 
     # 문장 앞 주어가 잘려 "은/는/이/가/을/를/에/의" 등으로 시작하는 경우 자동 복구
@@ -4261,12 +4436,9 @@ def _polish_tone_text(text: str) -> str:
 def _split_long_korean_sentences(sents: list[str], max_len: int = 65) -> list[str]:
     """10번 규칙: 60~65자를 넘는 긴 문장을 자연스러운 한국어 접속·서술 경계에서 둘로 분리."""
     result: list[str] = []
-    # 안전한 문장 분리 패턴 (문법이 깨지지 않는 경계만 사용)
+    # 안전한 문장 분리 패턴 (동사 어간 '들이고/트이고/보이고' 등을 오인하지 않도록 접속 경계만 분리)
     safe_splits = (
-        (r"이며,\s+", "입니다. "),
-        (r"이며\s+", "입니다. "),
-        (r"이고,\s+", "입니다. "),
-        (r"이고\s+", "입니다. "),
+        (r"(?<!들)(?<!트)(?<!보)(?<!쓰)(?<!쌓)이며,\s+", "입니다. "),
         (r",\s+하지만\s+", ". 하지만 "),
         (r"\s+하지만\s+", ". 하지만 "),
         (r",\s+그러나\s+", ". 그러나 "),
@@ -4599,19 +4771,19 @@ def _postprocess_sections(
                     seen_texts.append(fb)
                     dedup_sents.append(fb)
 
-            # 5번: 건강 섹션 마지막 고지 문장 확보
+            # 5번: 건강 섹션 마지막 고지 문장 확보 (충분한 분량 최대 5문장 + 고지 1문장)
             if sec_id == "health":
                 dedup_sents = [s for s in dedup_sents if HEALTH_DISCLAIMER_LINE not in s]
-                dedup_sents = dedup_sents[:3]
+                dedup_sents = dedup_sents[:5]
                 dedup_sents.append(HEALTH_DISCLAIMER_LINE)
             else:
-                dedup_sents = dedup_sents[:4]
-                # 4번: 겁주는 문장으로 끝나면 대처법 부착 (최대 4문장 유지)
+                dedup_sents = dedup_sents[:6]
+                # 4번: 겁주는 문장으로 끝나면 대처법 부착 (최대 6문장 유지)
                 if dedup_sents:
                     last = dedup_sents[-1]
                     if any(k in last for k in _NEGATIVE_END_KEYWORDS) and not any(c in last for c in _COPING_CUES):
-                        if len(dedup_sents) >= 4:
-                            dedup_sents = dedup_sents[:3]
+                        if len(dedup_sents) >= 6:
+                            dedup_sents = dedup_sents[:5]
                         dedup_sents = _ensure_coping_ending(dedup_sents)
         sec["content"] = " ".join(dedup_sents)
 
