@@ -449,52 +449,13 @@
     const order = ["hour", "day", "month", "year"];
     const ps = order.map((k) => data.pillars[k]);
     const hcpActive = data.hap_chung_pa_hyung_hae_summary?.active_by_pillar || {};
-    const row = (label, cellsHtml) => `<tr><th>${label}</th>${cellsHtml.join("")}</tr>`;
-
-    const ganSipsungRow = row("천간십성", ps.map((p, idx) =>
-      idx === 1
-        ? `<td><span class="sipsung-tag sipsung-ilgan">일간(나)</span></td>`
-        : `<td><span class="sipsung-tag">${p.sipsung?.gan || "-"}</span></td>`
-    ));
-    const ganRow = row("천간", ps.map((p) => {
-      const oh = p.oh?.gan?.element || "미상";
-      const pol = p.oh?.gan?.polarity || "";
-      return `<td><div class="oh-tile ${normalizeOhClass(oh)}"><span class="hanja">${p.gan}</span><span class="kr">${p.gan_kr} (${oh}${pol})</span></div></td>`;
-    }));
-    const jiRow = row("지지", ps.map((p) => {
-      const oh = p.oh?.ji?.element || "미상";
-      const pol = p.oh?.ji?.polarity || "";
-      return `<td><div class="oh-tile ${normalizeOhClass(oh)}"><span class="hanja">${p.ji}</span><span class="kr">${p.ji_kr} (${oh}${pol})</span></div></td>`;
-    }));
-    const jiSipsungRow = row("지지십성", ps.map((p) => `<td><span class="sipsung-tag">${p.sipsung?.ji || "-"}</span></td>`));
-
-    const jjgStageLabels = ["초", "중", "정"];
-    const jijangganRow = row("지장간<br/><span style='font-weight:500;font-size:0.71rem;'>(월지 사령 강조)</span>", ps.map((p, colIdx) => {
-      if (p.unknown) return `<td>-</td>`;
-      const stems = p.jijanggan?.stems || [];
-      const domIdx = p.jijanggan?.dominant_index;
-      const isMonth = order[colIdx] === "month";
-      const chips = stems.map((st, idx) => {
-        if (!st || st === "-") return "";
-        const meta = STEM_META[st] || { kr: "", oh: "미상" };
-        const isSaryeong = isMonth && idx === domIdx;
-        const stage = jjgStageLabels[idx] || "";
-        return `<span class="jjg-chip ${normalizeOhClass(meta.oh)} ${isSaryeong ? "saryeong" : ""}" title="${stage}기${isSaryeong ? " (월령 사령)" : ""}"><span class="jjg-label">${stage}</span>${st}${meta.kr}${isSaryeong ? "★" : ""}</span>`;
-      }).filter(Boolean);
-      return `<td><div class="jjg-wrap">${chips.join("") || "-"}</div></td>`;
-    }));
-
-    const un12Row = row("12운성", ps.map((p) => `<td>${p.un12 || "-"}</td>`));
-    const shinsalRow = row("12신살", ps.map((p) => {
-      const byY = p.sinsal12?.by_year || "-";
-      const byD = p.sinsal12?.by_day || "-";
-      return (byY === "-" && byD === "-") ? `<td class="shinsal-cell">-</td>` : `<td class="shinsal-cell">년: ${byY}<br/>일: ${byD}</td>`;
-    }));
-    const relKeys = ["합", "충", "파", "형", "해"];
-    const hcpRow = row("합충파형해", order.map((k) => {
-      const flags = hcpActive[k] || {};
-      return `<td><div class="hcp-chips">${relKeys.map((r) => `<span class="hcp-chip ${flags[r] ? `active-${r}` : ""}">${r}</span>`).join("")}</div></td>`;
-    }));
+    const salByPillar = data.extended_shinsal?.by_pillar || {};
+    const termSpan = (termKey, labelText, extraClass = "") => {
+      const txt = labelText || termKey;
+      if (!txt || txt === "-") return "-";
+      return `<span class="term-click ${extraClass}" data-term="${escapeHtml(termKey)}">${escapeHtml(txt)}</span>`;
+    };
+    const row = (thHtml, cellsHtml) => `<tr><th>${thHtml}</th>${cellsHtml.join("")}</tr>`;
 
     const palaceShortMap = {
       hour: { title: "자식·말년궁", sub: "시(편인)·지(상관)" },
@@ -502,12 +463,119 @@
       month: { title: "부모·직업궁", sub: "월(식신)·지(정관)" },
       year: { title: "조상·사회궁", sub: "년(편재)·지(정인)" },
     };
-    const palaceRow = row("육친궁<br/><span style='font-weight:500;font-size:0.71rem;'>(17장 궁성)</span>", order.map((k) => {
-      const pm = palaceShortMap[k] || { title: "-", sub: "" };
-      return `<td style="font-size:0.76rem;line-height:1.3;"><strong>${pm.title}</strong><br/><span style="color:#64748b;font-size:0.69rem;">${pm.sub}</span></td>`;
+    const palaceRow = row(
+      `${termSpan("육친궁", "육친궁")}<br/><span style='font-weight:500;font-size:0.71rem;'>(궁성 자리)</span>`,
+      order.map((k) => {
+        const pm = palaceShortMap[k] || { title: "-", sub: "" };
+        return `<td style="font-size:0.76rem;line-height:1.3;"><strong class="term-click" data-term="${k === "hour" ? "시주" : k === "day" ? "일주" : k === "month" ? "월주" : "년주"}">${pm.title}</strong><br/><span style="color:#64748b;font-size:0.69rem;">${pm.sub}</span></td>`;
+      })
+    );
+
+    const ganSipsungRow = row(termSpan("천간십성", "천간십성"), ps.map((p, idx) => {
+      if (idx === 1) {
+        return `<td><span class="sipsung-tag sipsung-ilgan term-click" data-term="일간">일간(나)</span></td>`;
+      }
+      const ss = p.sipsung?.gan === "비겁" ? "겁재" : (p.sipsung?.gan || "-");
+      return `<td><span class="sipsung-tag">${termSpan(ss, ss)}</span></td>`;
     }));
 
-    $("pillarsBody").innerHTML = palaceRow + ganSipsungRow + ganRow + jiRow + jiSipsungRow + jijangganRow + un12Row + shinsalRow + hcpRow;
+    const ganRow = row(termSpan("천간", "천간"), ps.map((p) => {
+      const oh = p.oh?.gan?.element || "미상";
+      const pol = p.oh?.gan?.polarity || "";
+      const clickable = p.gan && p.gan !== "?" ? `term-tile" data-term="${escapeHtml(p.gan)}` : "";
+      return `<td><div class="oh-tile ${normalizeOhClass(oh)} ${clickable}"><span class="hanja">${p.gan}</span><span class="kr">${p.gan_kr} (${oh}${pol})</span></div></td>`;
+    }));
+
+    const jiRow = row(termSpan("지지", "지지"), ps.map((p) => {
+      const oh = p.oh?.ji?.element || "미상";
+      const pol = p.oh?.ji?.polarity || "";
+      const clickable = p.ji && p.ji !== "?" ? `term-tile" data-term="${escapeHtml(p.ji)}` : "";
+      return `<td><div class="oh-tile ${normalizeOhClass(oh)} ${clickable}"><span class="hanja">${p.ji}</span><span class="kr">${p.ji_kr} (${oh}${pol})</span></div></td>`;
+    }));
+
+    const jiSipsungRow = row(termSpan("지지십성", "지지십성"), ps.map((p) => {
+      const ss = p.sipsung?.ji === "비겁" ? "겁재" : (p.sipsung?.ji || "-");
+      return `<td><span class="sipsung-tag">${termSpan(ss, ss)}</span></td>`;
+    }));
+
+    const jjgStageLabels = ["초", "중", "정"];
+    const jijangganRow = row(
+      `${termSpan("지장간", "지장간")}<br/><span style='font-weight:500;font-size:0.71rem;'>(숨은 기운·십성)</span>`,
+      ps.map((p, colIdx) => {
+        if (p.unknown) return `<td>-</td>`;
+        const items = p.jijanggan?.items || [];
+        if (items.length) {
+          const rowsHtml = items.map((it) => {
+            const ohCls = normalizeOhClass(it.oh || "미상");
+            const star = it.dominant ? "★" : "";
+            const titleTxt = `${it.stage}기 ${it.stem}(${it.kr}) · ${it.sipsung}${it.dominant ? " (월령 사령)" : ""}`;
+            return `<div class="jjg-row">
+              <span class="jjg-chip ${ohCls} ${it.dominant ? "saryeong" : ""}" data-term="${escapeHtml(it.stem)}" title="${escapeHtml(titleTxt)}"><span class="jjg-label">${escapeHtml(it.stage)}</span>${escapeHtml(it.stem)}${escapeHtml(it.kr)}${star}</span>
+              <span class="jjg-ss term-click" data-term="${escapeHtml(it.sipsung)}">${escapeHtml(it.sipsung)}</span>
+            </div>`;
+          });
+          return `<td><div class="jjg-wrap">${rowsHtml.join("")}</div></td>`;
+        }
+        const stems = p.jijanggan?.stems || [];
+        const domIdx = p.jijanggan?.dominant_index;
+        const isMonth = order[colIdx] === "month";
+        const chips = stems.map((st, idx) => {
+          if (!st || st === "-") return "";
+          const meta = STEM_META[st] || { kr: "", oh: "미상" };
+          const isSaryeong = isMonth && idx === domIdx;
+          const stage = jjgStageLabels[idx] || "";
+          return `<span class="jjg-chip ${normalizeOhClass(meta.oh)} ${isSaryeong ? "saryeong" : ""}" data-term="${escapeHtml(st)}"><span class="jjg-label">${stage}</span>${st}${meta.kr}${isSaryeong ? "★" : ""}</span>`;
+        }).filter(Boolean);
+        return `<td><div class="jjg-wrap">${chips.join("") || "-"}</div></td>`;
+      })
+    );
+
+    const gilsinRow = row(
+      `${termSpan("길신·특수신살", "길신·특수살")}<br/><span style='font-weight:500;font-size:0.71rem;'>(귀인 · 특징)</span>`,
+      order.map((k, colIdx) => {
+        if (ps[colIdx]?.unknown) return `<td>-</td>`;
+        const bucket = salByPillar[k] || { gilsin: [], special: [] };
+        const pills = [
+          ...(bucket.gilsin || []).map((name) => `<span class="sal-pill sal-pill-gil" data-term="${escapeHtml(name)}">${escapeHtml(name)}</span>`),
+          ...(bucket.special || []).map((name) => `<span class="sal-pill sal-pill-sp" data-term="${escapeHtml(name)}">${escapeHtml(name)}</span>`),
+        ];
+        return `<td><div class="pillar-sal-list">${pills.length ? pills.join("") : '<span style="color:#cbd5e1;">-</span>'}</div></td>`;
+      })
+    );
+
+    const un12Row = row(
+      `${termSpan("12운성", "12운성")}<br/><span style='font-weight:500;font-size:0.71rem;'>(일간 / 자좌)</span>`,
+      ps.map((p) => {
+        if (p.unknown || !p.un12 || p.un12 === "-") return `<td>-</td>`;
+        const mainHtml = termSpan(p.un12, p.un12);
+        const selfHtml = p.un12_self && p.un12_self !== "-"
+          ? `<span class="un12-self">(${termSpan(p.un12_self, p.un12_self)})</span>`
+          : "";
+        return `<td>${mainHtml}${selfHtml}</td>`;
+      })
+    );
+
+    const shinsalRow = row(termSpan("12신살", "12신살"), ps.map((p) => {
+      const byY = p.sinsal12?.by_year || "-";
+      const byD = p.sinsal12?.by_day || "-";
+      return (byY === "-" && byD === "-")
+        ? `<td class="shinsal-cell">-</td>`
+        : `<td class="shinsal-cell">년: ${termSpan(byY, byY)}<br/>일: ${termSpan(byD, byD)}</td>`;
+    }));
+
+    const relKeys = ["합", "충", "파", "형", "해"];
+    const hcpRow = row(termSpan("합충파형해", "합충파형해"), order.map((k) => {
+      const flags = hcpActive[k] || {};
+      return `<td><div class="hcp-chips">${relKeys.map((r) => `<span class="hcp-chip ${flags[r] ? `active-${r}` : ""}" style="cursor:pointer;" data-term="${r}">${r}</span>`).join("")}</div></td>`;
+    }));
+
+    const gmDetail = data.extra?.gongmang_detail || [];
+    const gmChipsHtml = gmDetail.length
+      ? gmDetail.map((g) => `<span class="gm-chip" data-term="공망">${escapeHtml(g.ji)}(${escapeHtml(g.kr)}) · ${escapeHtml(g.sipsung)}</span>`).join(" ")
+      : ((data.extra?.gongmang || []).map(fmtBranch).join(", ") || "-");
+    const gongmangRow = `<tr><th>${termSpan("공망", "공망 (空亡)")}</th><td colspan="4" class="gongmang-row-cell">${gmChipsHtml}</td></tr>`;
+
+    $("pillarsBody").innerHTML = palaceRow + ganSipsungRow + ganRow + jiRow + jiSipsungRow + jijangganRow + gilsinRow + un12Row + shinsalRow + hcpRow + gongmangRow;
 
     const ex = data.extra || {};
     const gongmangStr = (ex.gongmang || []).map(fmtBranch).join(", ") || "-";
@@ -535,6 +603,7 @@
       const pct = Math.round((cnt / totalOh) * 100);
       return `<div class="oheng-bar-item"><div class="oheng-bar-head"><span>${d.label}</span><span>${cnt}개 (${pct}%)</span></div><div class="oheng-track"><div class="oheng-fill ${d.fill}" style="width:${pct}%"></div></div></div>`;
     }).join("");
+    renderOhengRadarChart(ohSummary, data.pillars?.day?.oh?.gan?.element || "木");
 
     const daeun = data.daeun || {};
     const initP = daeun.initial_pillar ? ` · 초운(월주 ${daeun.initial_pillar.ganji} ${daeun.initial_pillar.age_range}세)` : "";
@@ -2875,6 +2944,288 @@
 
   if ($("btnOpenTimeFinder")) $("btnOpenTimeFinder").addEventListener("click", openBirthTimeFinder);
   if ($("btnOpenTimeFinderLink")) $("btnOpenTimeFinderLink").addEventListener("click", openBirthTimeFinder);
+
+  // -------------------------------------------------------------------------
+  // 사주 용어 클릭 해설 사전 & 5각 오행·십신 레이더 차트 (척척 만세력 참조)
+  // -------------------------------------------------------------------------
+  const SAJU_TERM_DICT = {
+    // 기초 가이드 6종 & 기둥/행 설명
+    "만세력 보는 법": {
+      cat: "기초 가이드",
+      title: "만세력 보는 법",
+      desc: "만세력은 태어난 연·월·일·시 네 기둥(사주)의 여덟 글자(팔자)를 정리한 표입니다. 오른쪽 년주(초년·배경)에서 왼쪽 시주(말년·결실)로 읽으며, 가장 중요한 기준은 가운데 '일주'의 위 글자인 일간(나)입니다.",
+      tip: "처음에는 일간(나)과 월지(태어난 달의 계절), 그리고 가장 많이 보이는 십성 1~2개만 확인하셔도 큰 그림이 잡힙니다.",
+    },
+    "일간": {
+      cat: "기초 가이드",
+      title: "일간 (日干 · 나 자신)",
+      desc: "일주의 위쪽 글자로, 사주 전체에서 '나 자신'의 본질적인 기질과 생각의 중심을 뜻합니다. 사주의 모든 십성(육친)과 운의 흐름은 이 일간을 기준으로 계산됩니다.",
+      tip: "일간은 타고난 성향의 출발점이며, 주변 글자들과 어울리며 입체적인 성격이 만들어집니다.",
+    },
+    "오행": {
+      cat: "기초 가이드",
+      title: "오행 (木·火·土·金·水 다섯 기운)",
+      desc: "세상의 변화를 나무(성장·시작), 불(열정·표현), 흙(균형·신뢰), 쇠(결단·정리), 물(지혜·유연함) 다섯 가지 기운으로 나눈 개념입니다. 어느 한 기운이 많거나 적어도 좋고 나쁨이 아니라 개성과 보완 포인트로 봅니다.",
+      tip: "부족한 오행은 색감·취미·생활 습관이나 잘 맞는 사람과의 협업으로 자연스럽게 채울 수 있어요.",
+    },
+    "천간지지": {
+      cat: "기초 가이드",
+      title: "천간 (天干) · 지지 (地支)",
+      desc: "위 칸의 천간(10글자)은 겉으로 드러나는 생각·의지·사회적 모습을, 아래 칸의 지지(12글자)는 현실적인 환경·속마음·행동 기반을 나타냅니다.",
+      tip: "천간은 '내가 지향하는 방향', 지지는 '실제로 발 딛고 서 있는 현실'로 이해하시면 쉽습니다.",
+    },
+    "십성": {
+      cat: "기초 가이드",
+      title: "십성 (十星 · 육친)",
+      desc: "일간(나)과 다른 글자들의 관계를 10가지 역할로 분류한 것입니다. 비겁(주체성·동료), 식상(표현·재능), 재성(재물·현실감각), 관성(책임·명예), 인성(배움·지원) 5그룹으로 나뉩니다.",
+      tip: "강하게 자리한 십성이 내가 주로 쓰는 무기와 삶의 관심 분야를 보여 줍니다.",
+    },
+    "대운세운": {
+      cat: "기초 가이드",
+      title: "대운 (10년 흐름) · 세운 (그해의 흐름)",
+      desc: "사주 원국이 타고난 자동차라면, 대운은 10년마다 바뀌는 큰 도로(계절)이고, 세운은 해마다 달라지는 날씨입니다. 같은 사주라도 어떤 대운과 세운을 지나느냐에 따라 기회가 열리고 분위기가 달라집니다.",
+      tip: "대운은 10년 단위의 큰 방향을, 세운은 올해의 구체적인 실천 타이밍을 살피는 데 활용하세요.",
+    },
+    "년주": { cat: "사주 기둥", title: "년주 (年柱 · 조상·사회궁)", desc: "태어난 해의 기둥으로 초년기(약 0~20세)의 환경, 가문·어린 시절 배경, 첫인상과 넓은 사회적 무대를 보여 줍니다." },
+    "월주": { cat: "사주 기둥", title: "월주 (月柱 · 부모·직업궁)", desc: "태어난 달의 기둥으로 청년기(약 20~40세), 부모·형제와의 인연, 그리고 사회생활과 직업 적성의 핵심 무대가 됩니다." },
+    "일주": { cat: "사주 기둥", title: "일주 (日柱 · 본인·배우자궁)", desc: "태어난 날의 기둥으로 중년기(약 40~60세)를 대표합니다. 위 글자(일간)는 나 자신, 아래 글자(일지)는 배우자·가까운 파트너와 내면의 안식처를 뜻합니다." },
+    "시주": { cat: "사주 기둥", title: "시주 (時柱 · 자식·말년궁)", desc: "태어난 시간의 기둥으로 말년기(약 60세 이후), 자녀·후배·제자와의 인연, 그리고 인생 후반의 결실과 숨겨진 꿈을 보여 줍니다." },
+    "육친궁": { cat: "원국 항목", title: "육친궁 (궁성 자리)", desc: "사주의 네 기둥이 각각 어떤 인생 시기와 가족·사회적 관계를 담당하는지 알려주는 자리 배치입니다." },
+    "천간십성": { cat: "원국 항목", title: "천간십성", desc: "겉으로 드러난 천간 글자가 일간(나)과 어떤 관계(십성)인지 표시합니다. 주로 대외적인 성향과 활동 스타일을 보여 줍니다." },
+    "천간": { cat: "원국 항목", title: "천간 (天干 · 하늘의 기운)", desc: "갑·을·병·정·무·기·경·신·임·계 10글자로, 생각·가치관·밖으로 드러나는 에너지와 방향성을 나타냅니다." },
+    "지지": { cat: "원국 항목", title: "지지 (地支 · 땅의 기운)", desc: "자·축·인·묘·진·사·오·미·신·유·술·해 12띠 글자로, 계절·현실 환경·실제 행동력과 속마음을 나타냅니다." },
+    "지지십성": { cat: "원국 항목", title: "지지십성", desc: "현실 기반인 지지 글자가 일간(나)과 어떤 십성 관계인지 보여 줍니다. 내면의 욕구와 실제 생활 방식을 읽는 데 중요합니다." },
+    "지장간": {
+      cat: "원국 항목",
+      title: "지장간 (地藏干 · 지지 속 숨은 기운)",
+      desc: "지지 글자 안에 숨어 있는 2~3개의 천간 기운입니다. 겉으로 보이지 않는 잠재력, 숨겨진 재능, 그리고 시간이 흐르며 드러나는 속마음을 보여 줍니다.",
+      tip: "월지(태어난 달)의 별표(★)는 태어난 시점에 가장 강하게 작용하던 '사령' 기운을 뜻합니다.",
+    },
+    "길신·특수신살": {
+      cat: "원국 항목",
+      title: "길신 (귀인·록) · 특수신살",
+      desc: "초록 배지(길신)는 주변의 도움·학업·재복처럼 든든한 뒷받침이 되는 기운을, 주황 배지(특수살)는 카리스마·전문성·개성처럼 강하게 도드라지는 특징을 뜻합니다.",
+      tip: "특수살은 흉한 운명이 아니라 강한 에너지이므로, 잘 맞는 일과 태도로 쓰면 오히려 큰 무기가 됩니다.",
+    },
+    "12운성": {
+      cat: "원국 항목",
+      title: "12운성 (에너지의 12단계)",
+      desc: "기운이 태어나고 자라고 절정에 이른 뒤 쉬어가는 12단계 흐름입니다. 앞은 일간(나) 기준, 괄호 안은 해당 기둥 스스로의 힘(자좌)을 나타냅니다.",
+    },
+    "12신살": {
+      cat: "원국 항목",
+      title: "12신살 (움직임과 환경의 색깔)",
+      desc: "년지(태어난 해)와 일지(태어난 날)를 기준으로 각 자리가 어떤 활동성·매력·변화 성향을 띠는지 보여 주는 참고 지표입니다.",
+    },
+    "합충파형해": {
+      cat: "원국 항목",
+      title: "합 · 충 · 파 · 형 · 해",
+      desc: "사주 글자들끼리 서로 끌어당기거나(합) 부딪히며 변화를 만드는(충·파·형·해) 상호작용입니다. 불이 켜진 항목은 해당 기둥이 다른 글자와 활발히 영향을 주고받고 있음을 뜻합니다.",
+    },
+    "공망": {
+      cat: "원국 항목",
+      title: "공망 (空亡 · 비어 있는 여백)",
+      desc: "60갑자 순환에서 일주 기준으로 잠시 비워진 두 글자입니다. 해당 분야에서는 집착을 내려놓을수록 오히려 마음이 편해지고, 정신적·창의적 영역에서 깊은 통찰이 열리기도 합니다.",
+      tip: "공망은 부족함이 아니라 '여백의 미'로 이해하시고, 무리한 욕심보다 유연한 태도를 유지하면 좋습니다.",
+    },
+
+    // 10 천간
+    "甲": { cat: "천간 · 양목(木+)", title: "甲 (갑목 · 곧게 뻗는 큰 나무)", desc: "시작하는 힘, 자존감, 솔직함과 추진력이 돋보이는 기운입니다. 위로 성장하려는 의지가 강하고 리더십과 개척 정신이 좋습니다." },
+    "乙": { cat: "천간 · 음목(木-)", title: "乙 (을목 · 유연한 덩굴·화초)", desc: "부드러운 적응력과 끈기, 섬세한 감각을 지닌 기운입니다. 어떤 환경에서도 유연하게 뿌리를 내리며 관계를 조율하는 힘이 강합니다." },
+    "丙": { cat: "천간 · 양화(火+)", title: "丙 (병화 · 밝게 비추는 태양)", desc: "따뜻하고 시원시원한 표현력, 열정과 공정함이 돋보이는 기운입니다. 주변을 밝게 만들고 숨김없이 에너지를 나누는 매력이 있습니다." },
+    "丁": { cat: "천간 · 음화(火-)", title: "丁 (정화 · 은은한 촛불·별빛)", desc: "집중력, 섬세한 배려, 깊은 감수성을 지닌 기운입니다. 겉은 차분해 보여도 속에는 단단한 열정과 전문성을 품고 있습니다." },
+    "戊": { cat: "천간 · 양토(土+)", title: "戊 (무토 · 듬직한 큰 산)", desc: "묵직한 신뢰감, 포용력, 중심을 지키는 힘이 강한 기운입니다. 쉽게 흔들리지 않고 주변 사람들에게 안정감을 줍니다." },
+    "己": { cat: "천간 · 음토(土-)", title: "己 (기토 · 비옥한 대지·텃밭)", desc: "실속 있고 꼼꼼하며, 사람을 품고 키워내는 실용적인 기운입니다. 섬세한 관리 능력과 현실 감각이 뛰어납니다." },
+    "庚": { cat: "천간 · 양금(金+)", title: "庚 (경금 · 단단한 원석·강철)", desc: "결단력, 의리, 분명한 기준과 돌파력이 돋보이는 기운입니다. 옳고 그름이 명확하며 어려운 과제를 정면으로 해결하는 힘이 있습니다." },
+    "辛": { cat: "천간 · 음금(金-)", title: "辛 (신금 · 정교한 보석·바늘)", desc: "섬세한 안목, 깔끔한 완성도, 자존심과 예리한 판단력을 지닌 기운입니다. 작은 디테일을 놓치지 않고 품격 있게 마무리합니다." },
+    "壬": { cat: "천간 · 양수(水+)", title: "壬 (임수 · 넓게 흐르는 큰 바다)", desc: "스케일이 크고 지혜로우며, 변화에 유연하게 대처하는 기운입니다. 깊은 통찰력과 포용력으로 큰 흐름을 읽는 눈이 좋습니다." },
+    "癸": { cat: "천간 · 음수(水-)", title: "癸 (계수 · 스며드는 단비·샘물)", desc: "맑은 직관력, 섬세한 공감 능력, 조용히 스며드는 지혜의 기운입니다. 상황 파악이 빠르고 아이디어를 유연하게 풀어냅니다." },
+
+    // 12 지지
+    "子": { cat: "지지 · 수(水) · 한겨울", title: "子 (자 · 쥐)", desc: "새로운 순환이 시작되는 지혜와 아이디어의 자리입니다. 눈치가 빠르고 실속을 잘 챙기며 은근한 집중력이 좋습니다." },
+    "丑": { cat: "지지 · 토(土) · 늦겨울", title: "丑 (축 · 소)", desc: "차곡차곡 쌓아 올리는 성실함과 인내, 저장의 기운입니다. 느긋해 보여도 목표를 끝까지 밀고 가는 저력이 있습니다." },
+    "寅": { cat: "지지 · 목(木) · 초봄", title: "寅 (인 · 호랑이)", desc: "봄이 열리는 역동적인 추진력과 도전 정신의 자리입니다. 스케일이 크고 새로운 일을 기획·시작하는 에너지가 강합니다." },
+    "卯": { cat: "지지 · 목(木) · 한봄", title: "卯 (묘 · 토끼)", desc: "다정하고 센스 있으며, 창의력과 대인 매력이 돋보이는 자리입니다. 섬세한 감각과 빠른 순발력을 지녔습니다." },
+    "辰": { cat: "지지 · 토(土) · 늦봄", title: "辰 (진 · 용)", desc: "큰 포부와 변화·조율의 기운을 품은 자리입니다. 이상과 현실을 연결하며 다양한 재능을 하나로 모으는 힘이 있습니다." },
+    "巳": { cat: "지지 · 화(火) · 초여름", title: "巳 (사 · 뱀)", desc: "명석한 두뇌, 세련된 표현력, 활발한 활동성이 돋보이는 자리입니다. 상황 판단이 빠르고 멀티태스킹에 강합니다." },
+    "午": { cat: "지지 · 화(火) · 한여름", title: "午 (오 · 말)", desc: "화려한 에너지, 솔직한 열정, 존재감이 뚜렷한 자리입니다. 사람들과 어울리며 무대 중심에서 빛나는 힘이 있습니다." },
+    "未": { cat: "지지 · 토(土) · 늦여름", title: "未 (미 · 양)", desc: "따뜻한 배려심과 예술적 감수성, 결실을 숙성시키는 자리입니다. 겉은 부드러우나 속에는 자기만의 단단한 신념이 있습니다." },
+    "申": { cat: "지지 · 금(金) · 초가을", title: "申 (신 · 원숭이)", desc: "재치 있고 실무 감각이 뛰어나며, 문제 해결과 이동·변화에 강한 자리입니다. 기술·전문성을 빠르게 익히는 재능이 있습니다." },
+    "酉": { cat: "지지 · 금(金) · 한가을", title: "酉 (유 · 닭)", desc: "정확하고 깔끔하며, 완성도와 미적 감각이 뛰어난 자리입니다. 분석력이 좋아 전문 분야에서 신뢰를 얻기 쉽습니다." },
+    "戌": { cat: "지지 · 토(土) · 늦가을", title: "戌 (술 · 개)", desc: "충직함과 책임감, 끝까지 지켜내는 신뢰의 자리입니다. 정신적 가치와 철학을 중시하며 묵직한 보호 본능이 있습니다." },
+    "亥": { cat: "지지 · 수(水) · 초겨울", title: "亥 (해 · 돼지)", desc: "풍부한 지혜, 너그러운 포용력, 깊은 사색의 자리입니다. 아이디어를 저장하고 크게 확장하는 잠재력이 뛰어납니다." },
+
+    // 10 십성
+    "비견": { cat: "십성 · 비겁", title: "비견 (比肩 · 나와 나란한 주체성)", desc: "독립심, 자존감, 스스로 길을 개척하는 추진력을 뜻합니다. 동료·친구와 대등하게 협업할 때 시너지가 납니다." },
+    "겁재": { cat: "십성 · 비겁", title: "겁재 (劫財 · 강한 승부욕과 추진력)", desc: "도전 정신, 과감한 결단, 경쟁 속에서 빛나는 돌파력을 뜻합니다. 다만 지출 관리와 역할 분담을 명확히 해두면 더욱 든든합니다." },
+    "비겁": { cat: "십성 · 비겁", title: "겁재 (劫財 · 강한 승부욕과 추진력)", desc: "도전 정신, 과감한 결단, 경쟁 속에서 빛나는 돌파력을 뜻합니다. 목표가 분명할수록 강한 실행력으로 이어집니다." },
+    "식신": { cat: "십성 · 식상", title: "식신 (食神 · 꾸준한 재능과 복록)", desc: "온화한 표현력, 연구·제작 능력, 의식주의 풍요를 뜻합니다. 한 분야를 꾸준히 파고들어 전문성을 쌓는 힘이 좋습니다." },
+    "상관": { cat: "십성 · 식상", title: "상관 (傷官 · 번뜩이는 창의력과 언변)", desc: "남다른 아이디어, 뛰어난 말솜씨, 기존 틀을 깨는 혁신성을 뜻합니다. 기획·예술·콘텐츠·컨설팅 분야에서 매력이 크게 살아납니다." },
+    "편재": { cat: "십성 · 재성", title: "편재 (偏財 · 넓은 시야와 사업·투자 감각)", desc: "빠른 기회 포착, 활발한 인맥, 큰 흐름을 다루는 재물 감각을 뜻합니다. 유통·비즈니스·프로젝트 확장에 강점이 있습니다." },
+    "정재": { cat: "십성 · 재성", title: "정재 (正財 · 꼼꼼한 관리와 안정적 자산)", desc: "성실함, 신용, 차곡차곡 모으는 현실적인 자산 관리 능력을 뜻합니다. 계획적인 재무 운영과 안정적인 기반 구축에 강합니다." },
+    "편관": { cat: "십성 · 관성", title: "편관 (偏官 · 카리스마와 위기 돌파력)", desc: "강한 책임감, 압박을 이겨내는 결단력, 리더십을 뜻합니다. 어려운 현장을 정리하고 조직을 이끄는 역할에서 빛납니다." },
+    "정관": { cat: "십성 · 관성", title: "정관 (正官 · 신뢰와 질서, 바른 명예)", desc: "원칙을 지키는 품격, 안정적인 조직 적응력, 사회적 평판을 뜻합니다. 꾸준히 신뢰를 쌓아 명예와 지위를 얻는 기운입니다." },
+    "편인": { cat: "십성 · 인성", title: "편인 (偏印 · 깊은 직관과 독창적 통찰)", desc: "남들이 보지 못하는 관점을 읽어내는 직관력, 철학·예술·전문 기술 습득 능력을 뜻합니다. 독자적인 전문 영역을 구축하기 좋습니다." },
+    "정인": { cat: "십성 · 인성", title: "정인 (正印 · 따뜻한 배움과 든든한 지원)", desc: "학업·자격·문서운과 윗사람의 후원, 따뜻한 포용력을 뜻합니다. 배움을 통해 실력을 다지고 주변의 도움을 받기 좋은 기운입니다." },
+
+    // 12운성
+    "장생": { cat: "12운성", title: "장생 (長生 · 새싹이 돋는 시작의 힘)", desc: "막 태어나 주변의 축복과 도움을 받으며 성장하는 기운입니다. 배움이 빠르고 새로운 시작에 운이 잘 따릅니다." },
+    "목욕": { cat: "12운성", title: "목욕 (沐浴 · 매력과 호기심, 감성)", desc: "세상에 호기심이 많고 꾸밈·표현·예술 감각이 살아나는 기운입니다. 다채로운 경험 속에서 매력이 빛납니다." },
+    "관대": { cat: "12운성", title: "관대 (冠帶 · 사회로 나서는 당당함)", desc: "성인이 되어 옷을 갖춰 입듯 자신감과 자존심이 올라오는 시기입니다. 추진력과 자기주장이 분명해집니다." },
+    "건록": { cat: "12운성 · 길신", title: "건록 (建祿 · 자립심과 탄탄한 실력)", desc: "스스로의 힘으로 자리 잡고 안정된 결실을 만들어내는 기운입니다. 성실한 노력과 직업적 자립 기반이 강합니다." },
+    "제왕": { cat: "12운성", title: "제왕 (帝旺 · 정점에 오른 주도력)", desc: "에너지가 가장 왕성한 시기로 리더십과 독립심이 뛰어납니다. 주도적으로 이끌되 주변 의견도 함께 들으면 더욱 빛납니다." },
+    "쇠": { cat: "12운성", title: "쇠 (衰 · 원숙한 판단과 노련미)", desc: "무리하게 나서기보다 경험과 지혜로 상황을 안정적으로 조율하는 기운입니다. 차분하고 실속 있는 판단력이 강점입니다." },
+    "병": { cat: "12운성", title: "병 (病 · 섬세한 감수성과 기획력)", desc: "체력보다 감성·상상력·공감 능력이 예민하게 열리는 기운입니다. 예술·상담·기획처럼 세심한 분야에서 재능이 드러납니다." },
+    "사": { cat: "12운성", title: "사 (死 · 고요한 집중과 깊은 탐구)", desc: "외부 소음을 줄이고 한 가지 주제에 깊이 몰입하는 기운입니다. 연구·분석·정신적 성숙에 강한 집중력을 보입니다." },
+    "묘": { cat: "12운성", title: "묘 (墓 · 알뜰한 저장과 내실)", desc: "밖으로 과시하기보다 실속을 챙기고 차곡차곡 쌓아두는 기운입니다. 재물 관리나 기록·수집·전통 분야에서 안정감을 발휘합니다." },
+    "절": { cat: "12운성", title: "절 (絕 · 깔끔한 전환과 새 출발)", desc: "낡은 흐름을 정리하고 완전히 새로운 판을 여는 전환의 기운입니다. 유연하게 방향을 바꿀 때 오히려 큰 기회가 옵니다." },
+    "태": { cat: "12운성", title: "태 (胎 · 새로운 가능성의 잉태)", desc: "순수한 상상력과 새로운 아이디어가 싹트는 기운입니다. 기획·창작의 출발점이 되며 유연한 적응력이 좋습니다." },
+    "양": { cat: "12운성", title: "양 (養 · 차분히 기르고 다지는 힘)", desc: "어머니 품에서 안전하게 자라듯 온화하고 안정적인 준비의 기운입니다. 주변의 보살핌을 받거나 누군가를 길러내는 역할과 잘 맞습니다." },
+
+    // 12신살
+    "겁살": { cat: "12신살", title: "겁살 (劫殺 · 과감한 돌파와 결단)", desc: "순간적인 판단력과 위기 대응력이 돋보이는 기운입니다. 큰 결정을 앞둘 때는 서두르지 말고 조건을 한 번 더 확인하세요." },
+    "재살": { cat: "12신살", title: "재살 (災殺 · 치밀한 계산과 지략)", desc: "위기를 미리 감지하고 전략적으로 대처하는 눈치가 빠른 기운입니다. 계획과 대비를 철저히 할수록 강점이 됩니다." },
+    "천살": { cat: "12신살", title: "천살 (天殺 · 높은 이상과 하늘의 흐름)", desc: "정신적 가치와 큰 명분을 중시하는 기운입니다. 스스로 통제하기 어려운 변수는 겸허히 받아들이고 기본을 지키면 평안합니다." },
+    "지살": { cat: "12신살", title: "지살 (地殺 · 이동과 새로운 무대)", desc: "이사·출장·이직처럼 공간을 옮기며 새로운 기회를 만나는 활동적인 기운입니다." },
+    "년살": { cat: "12신살", title: "년살 (도화살 · 시선을 끄는 매력)", desc: "자연스러운 인기와 세련된 감각, 사람들을 끌어당기는 매력의 기운입니다. 대인관계·브랜딩·방송·예술에 강점이 있습니다." },
+    "도화살": { cat: "12신살", title: "도화살 (桃花殺 · 시선을 끄는 매력)", desc: "자연스러운 인기와 세련된 감각, 사람들을 끌어당기는 매력의 기운입니다." },
+    "월살": { cat: "12신살", title: "월살 (月殺 · 어둠 속 등불 같은 지혜)", desc: "잠시 막힌 듯한 순간에도 차분히 길을 찾아내는 내면의 지혜와 인내의 기운입니다." },
+    "망신살": { cat: "12신살", title: "망신살 (亡身殺 · 솔직한 개성과 노출)", desc: "속을 숨기지 않고 솔직하게 드러내는 기운입니다. 말과 행동의 품격을 지키면 오히려 진정성 있는 매력으로 인정받습니다." },
+    "장성살": { cat: "12신살", title: "장성살 (將星殺 · 중심을 잡는 리더십)", desc: "조직이나 모임에서 자연스럽게 중심 역할을 맡는 당당하고 듬직한 리더십의 기운입니다." },
+    "반안살": { cat: "12신살", title: "반안살 (攀鞍殺 · 안정된 자리와 승진)", desc: "말안장에 편안히 올라탄 듯 안정적인 기반과 지위 상승, 실속 있는 성취를 돕는 길한 기운입니다." },
+    "역마살": { cat: "12신살", title: "역마살 (驛馬殺 · 활발한 이동과 글로벌 감각)", desc: "한곳에 머물기보다 넓게 움직이고 소통할수록 운이 트이는 기운입니다. 해외·무역·출장·온라인 확장에 유리합니다." },
+    "육해살": { cat: "12신살", title: "육해살 (六害殺 · 섬세한 배려와 봉사)", desc: "주변을 세심하게 살피고 돕는 기운입니다. 컨디션 관리와 일정 여유를 챙기면서 움직이면 안정감이 높아집니다." },
+    "화개살": { cat: "12신살", title: "화개살 (華蓋殺 · 깊은 예술성과 철학)", desc: "화려함을 덮고 내면을 갈고닦는 예술·학문·종교·전문 연구의 기운입니다. 혼자 몰입하는 시간에서 큰 성취가 나옵니다." },
+
+    // 길신 (귀인·록)
+    "천을귀인": { cat: "길신 · 대표 귀인", title: "천을귀인 (天乙貴人)", desc: "사주에서 가장 대표적인 길신으로, 꼭 필요한 순간에 도와주는 사람과 좋은 기회가 연결되는 든든한 복입니다." },
+    "월덕귀인": { cat: "길신 · 귀인", title: "월덕귀인 (月德貴人)", desc: "마음이 따뜻하고 인덕이 있어 어려운 일이 생겨도 크게 번지지 않고 부드럽게 풀리는 기운입니다." },
+    "천덕귀인": { cat: "길신 · 귀인", title: "천덕귀인 (天德貴人)", desc: "바른 성품과 선한 영향력으로 주변의 신뢰를 얻고, 위기에서 자연스럽게 보호받는 복덕의 기운입니다." },
+    "문창귀인": { cat: "길신 · 학업/지혜", title: "문창귀인 (文昌貴人)", desc: "이해력과 글쓰기·시험·자격 운이 뛰어난 지혜의 별입니다. 기획·교육·문서 작업에서 실력을 발휘하기 좋습니다." },
+    "문곡귀인": { cat: "길신 · 예술/언변", title: "문곡귀인 (文曲貴人)", desc: "창의적인 감각, 말솜씨, 예술·콘텐츠 표현력이 돋보이는 별입니다. 감성과 지성을 함께 살릴 때 빛납니다." },
+    "학당귀인": { cat: "길신 · 학업", title: "학당귀인 (學堂貴人)", desc: "꾸준히 배우고 가르치는 인연이 깊은 별입니다. 전문 자격이나 학문·연구 분야에서 성취를 쌓기 좋습니다." },
+    "태극귀인": { cat: "길신 · 귀인", title: "태극귀인 (太極貴人)", desc: "처음과 끝이 단단하고, 어려운 국면에서도 다시 균형을 되찾는 복원력과 통찰의 기운입니다." },
+    "천주귀인": { cat: "길신 · 식복/재복", title: "천주귀인 (天廚貴人)", desc: "의식주가 풍요롭고 먹을 복·대접받을 복이 따르는 기운입니다. 외식·서비스·안정된 생활 기반과 인연이 좋습니다." },
+    "복성귀인": { cat: "길신 · 수복", title: "복성귀인 (福星貴人)", desc: "삶에 큰 굴곡을 줄여 주고 마음의 평안과 소소한 행운이 꾸준히 따라 주는 복의 별입니다." },
+    "금여록": { cat: "길신 · 재복/인연", title: "금여록 (金輿祿)", desc: "황금 수레를 탄다는 뜻으로, 좋은 배우자·귀인의 도움과 품격 있는 생활 기반을 돕는 길신입니다." },
+    "암록": { cat: "길신 · 숨은 재복", title: "암록 (暗祿)", desc: "겉으로 요란하지 않아도 꼭 필요할 때 보이지 않는 재물이나 주변의 조력이 채워지는 숨은 복입니다." },
+    "천의성": { cat: "길신 · 치유/상담", title: "천의성 (天醫星)", desc: "사람의 몸과 마음을 돌보고 치유하는 감각이 뛰어난 별입니다. 의료·상담·건강·웰니스 분야와 잘 어울립니다." },
+    "천사일": { cat: "길신 · 귀인", title: "천사일 (天赦日)", desc: "실수나 어려움을 너그럽게 풀어 주고 새 출발의 기회를 열어 주는 길한 기운입니다." },
+    "삼기귀인": { cat: "길신 · 특별한 재능", title: "삼기귀인 (三奇貴人)", desc: "세 글자가 특별한 순서로 이어져 남다른 안목과 독창적인 재능, 넓은 도량을 보여 주는 귀한 배열입니다." },
+
+    // 특수신살 (비운명론적·현대적 해석)
+    "백호대살": { cat: "특수신살 · 강한 에너지", title: "백호대살 (白虎大殺)", desc: "강력한 집중력과 폭발적인 실행력을 지닌 기운입니다. 전문 기술·의료·법조·경영처럼 강한 결단이 필요한 분야에서 큰 성취를 이루기 좋습니다.", tip: "에너지가 강한 만큼 운전·운동 등 일상 안전과 감정 템포 조절을 함께 챙겨 주세요." },
+    "괴강살": { cat: "특수신살 · 카리스마", title: "괴강살 (魁罡殺)", desc: "총명하고 주관이 뚜렷하며 어려운 일도 밀어붙이는 강한 리더십의 기운입니다. 자기 분야의 정상에 오르려는 추진력이 돋보입니다.", tip: "주변 사람과 속도를 맞추며 부드럽게 소통하면 카리스마가 훨씬 빛납니다." },
+    "귀문관살": { cat: "특수신살 · 예리한 직관", title: "귀문관살 (鬼門關殺)", desc: "남들이 놓치는 미세한 분위기까지 읽어내는 뛰어난 직관력과 천재적 몰입의 기운입니다. 예술·심리·연구·기획에 큰 강점이 됩니다.", tip: "생각이 깊어질 때는 가벼운 산책이나 휴식으로 머리를 환기해 주세요." },
+    "홍염살": { cat: "특수신살 · 친화 매력", title: "홍염살 (紅艶殺)", desc: "다정하고 자연스럽게 호감을 얻는 매력의 기운입니다. 사람 마음을 여는 친화력이 좋아 대인·영업·브랜딩에 유리합니다." },
+    "현침살": { cat: "특수신살 · 정밀함", title: "현침살 (懸針殺)", desc: "바늘처럼 예리하고 정교한 관찰력과 손재주를 뜻합니다. 의료·디자인·IT·분석·공예처럼 디테일이 중요한 일에 강점이 있습니다." },
+    "고진살": { cat: "특수신살 · 독립성", title: "고진살 (孤辰殺)", desc: "혼자만의 시간에서 집중력과 내면의 깊이가 자라는 독립적인 기운입니다. 가까운 사람에게 마음을 조금 더 표현하면 관계가 한결 따뜻해집니다." },
+    "과숙살": { cat: "특수신살 · 독립성", title: "과숙살 (寡宿殺)", desc: "스스로를 지키는 자립심이 강하고 혼자만의 공간을 소중히 여기는 기운입니다. 서운함이 쌓이기 전에 솔직하게 대화를 나누면 좋습니다." },
+    "음착살": { cat: "특수신살 · 관계 조율", title: "음착살 (陰錯殺)", desc: "가까운 관계에서 기대치나 타이밍이 살짝 엇갈리기 쉬운 경향을 뜻합니다. 중요한 약속은 말로 분명히 확인하는 습관이 큰 도움이 됩니다." },
+    "양차살": { cat: "특수신살 · 관계 조율", title: "양차살 (陽差殺)", desc: "주관이 뚜렷해 가까운 사이에서 의견 차가 생기기 쉬운 경향을 뜻합니다. 서로의 개인 영역을 존중하면 오히려 편안한 관계가 유지됩니다." },
+    "천라지망": { cat: "특수신살 · 깊은 사색", title: "천라지망 (天羅地網)", desc: "정신적 깊이와 통찰력이 커지고, 남을 돕는 일(상담·교육·법·의료 등)에서 보람을 찾기 좋은 기운입니다." },
+    "탕화살": { cat: "특수신살 · 열정 조절", title: "탕화살 (湯火殺)", desc: "감정과 열정이 빠르게 달아오르는 기운입니다. 중요한 결정이나 대화는 한 박자 쉬고 숨을 고른 뒤 진행하면 실수를 크게 줄일 수 있습니다." },
+    "양인살": { cat: "특수신살 · 결단력", title: "양인살 (羊刃殺)", desc: "칼날처럼 예리한 결단력과 흔들리지 않는 승부욕을 뜻합니다. 위기 해결·수술·법·스포츠·경영처럼 과감함이 필요한 무대에서 강점이 됩니다." },
+    "원진살": { cat: "특수신살 · 예민한 감각", title: "원진살 (怨嗔殺)", desc: "감수성이 섬세해 가까운 사람과의 미묘한 감정선을 민감하게 느끼는 기운입니다. 서로 적당한 거리와 배려를 두면 오히려 깊은 이해로 이어집니다." },
+
+    // 합충파형해
+    "합": { cat: "글자 작용", title: "합 (合 · 결합과 시너지)", desc: "서로 다른 기운이 만나 힘을 합치고 새로운 조화를 만들어내는 작용입니다. 인연·협업·타협이 잘 이루어지는 흐름을 뜻합니다." },
+    "충": { cat: "글자 작용", title: "충 (沖 · 변화와 전환)", desc: "마주 보는 두 기운이 부딪히며 정체된 판을 흔들어 새로운 변화를 여는 작용입니다. 이동·이직·리셋의 계기가 되곤 합니다." },
+    "파": { cat: "글자 작용", title: "파 (破 · 재정비와 수정)", desc: "기존 방식의 작은 틈을 발견해 새롭게 고치고 다듬는 작용입니다. 계약·일정·습관을 점검하는 신호로 보시면 좋습니다." },
+    "형": { cat: "글자 작용", title: "형 (刑 · 단련과 기준 정비)", desc: "규칙과 기준을 엄격히 다듬어 완성도를 높이는 단련의 작용입니다. 전문성·자격·원칙을 세울 때 큰 힘이 됩니다." },
+    "해": { cat: "글자 작용", title: "해 (害 · 섬세한 조율)", desc: "겉으로 드러나지 않는 작은 오해나 피로가 쌓이기 쉬운 작용입니다. 평소 소통을 부드럽게 하고 컨디션을 미리 챙기면 무난합니다." },
+  };
+
+  function openTermModal(termKey) {
+    if (!termKey) return;
+    const key = String(termKey).trim();
+    const info = SAJU_TERM_DICT[key] || {
+      cat: "사주 용어",
+      title: key,
+      desc: `'${key}'은(는) 사주 원국의 성향과 흐름을 읽어내는 명리 지표입니다. 전체 균형과 대운·세운의 흐름 속에서 함께 살펴보시면 더 정확합니다.`,
+    };
+    const modal = $("termModal");
+    if (!modal) return;
+    $("termModalCat").textContent = info.cat || "사주 용어";
+    $("termModalTitle").textContent = info.title || key;
+    $("termModalDesc").textContent = info.desc || "";
+    const tipEl = $("termModalTip");
+    if (info.tip) {
+      tipEl.textContent = `💡 참고 팁: ${info.tip}`;
+      tipEl.classList.remove("hidden");
+    } else {
+      tipEl.classList.add("hidden");
+    }
+    modal.classList.remove("hidden");
+  }
+
+  function closeTermModal() {
+    const modal = $("termModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  if ($("termModalClose")) $("termModalClose").addEventListener("click", closeTermModal);
+  if ($("termModal")) {
+    $("termModal").addEventListener("click", (e) => {
+      if (e.target === $("termModal")) closeTermModal();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeTermModal();
+  });
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-term]");
+    if (!el) return;
+    const t = el.getAttribute("data-term");
+    if (t) openTermModal(t);
+  });
+
+  function renderOhengRadarChart(ohSummary, dayEl) {
+    const wrap = $("ohengRadarWrap");
+    if (!wrap) return;
+    const order = ["木", "火", "土", "金", "水"];
+    const normDay = dayEl === "金" ? "金" : (order.includes(dayEl) ? dayEl : "木");
+    const dayIdx = order.indexOf(normDay);
+    const groupByOffset = ["비겁", "식상", "재성", "관성", "인성"];
+    const krMap = { "木": "목", "火": "화", "土": "토", "金": "금", "水": "수" };
+    const colorMap = { "木": "#2f855a", "火": "#c53030", "土": "#b7791f", "金": "#475569", "水": "#1d4ed8" };
+
+    const vals = order.map((k) => Number(ohSummary[k] ?? (k === "金" ? ohSummary["金"] : 0) ?? 0));
+    const maxV = Math.max(3, ...vals);
+    const cx = 110, cy = 104, rMax = 66;
+
+    const pt = (idx, ratio) => {
+      const ang = (-Math.PI / 2) + (idx * 2 * Math.PI / 5);
+      return [cx + Math.cos(ang) * rMax * ratio, cy + Math.sin(ang) * rMax * ratio];
+    };
+    const gridPolys = [0.33, 0.66, 1.0].map((lv) => {
+      const pts = order.map((_, i) => pt(i, lv).map((v) => v.toFixed(1)).join(",")).join(" ");
+      return `<polygon points="${pts}" fill="none" stroke="#dbe3ef" stroke-width="1"/>`;
+    }).join("");
+
+    const axesLines = order.map((_, i) => {
+      const [x, y] = pt(i, 1.0);
+      return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`;
+    }).join("");
+
+    const dataPts = vals.map((v, i) => pt(i, Math.max(0.14, v / maxV)));
+    const dataPoly = `<polygon points="${dataPts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}" fill="rgba(37,99,235,0.18)" stroke="#2563eb" stroke-width="2"/>`;
+    const dots = dataPts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.8" fill="${colorMap[order[i]]}" stroke="#fff" stroke-width="1.2"/>`).join("");
+
+    const labels = order.map((k, i) => {
+      const [x, y] = pt(i, 1.29);
+      const grp = groupByOffset[(i - dayIdx + 5) % 5];
+      return `<text x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${colorMap[k]}">${krMap[k]}·${grp}</text>
+              <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#64748b">${vals[i]}개</text>`;
+    }).join("");
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 220 208" width="220" height="208" role="img" aria-label="오행 십신 5각 균형 차트">
+        ${gridPolys}${axesLines}${dataPoly}${dots}${labels}
+      </svg>
+      <div class="oheng-radar-caption">일간(${krMap[normDay]}) 기준 오행·십신 균형</div>
+    `;
+  }
 
   renderProfiles();
 })();

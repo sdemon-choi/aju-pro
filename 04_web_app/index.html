@@ -173,11 +173,97 @@
     .sipsung-tag { font-size: 0.88rem; font-weight: 700; }
     .sipsung-ilgan { color: var(--primary); background: #e9f0fa; padding: 2px 9px; border-radius: 999px; display: inline-block; }
 
-    .jjg-wrap { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-    .jjg-chip { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border-radius: 7px; font-size: 0.79rem; font-weight: 700; border: 1px solid rgba(0,0,0,0.08); }
+    .jjg-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .jjg-row { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 100%; }
+    .jjg-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 6px; font-size: 0.76rem; font-weight: 700; border: 1px solid rgba(0,0,0,0.08); cursor: pointer; }
     .jjg-chip.saryeong { box-shadow: 0 0 0 2px var(--primary); }
-    .jjg-label { font-size: 0.69rem; opacity: 0.85; font-weight: 600; }
-    .shinsal-cell { font-size: 0.79rem; color: var(--muted); line-height: 1.45; }
+    .jjg-label { font-size: 0.67rem; opacity: 0.85; font-weight: 600; }
+    .jjg-ss { font-size: 0.73rem; font-weight: 600; color: #475569; min-width: 28px; text-align: left; }
+    .shinsal-cell { font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+    .pillar-sal-list { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .sal-pill {
+      display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.73rem; font-weight: 700;
+      cursor: pointer; border: 1px solid transparent; transition: transform .12s ease, filter .12s ease;
+    }
+    .sal-pill:hover { transform: translateY(-1px); filter: brightness(0.96); }
+    .sal-pill-gil { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .sal-pill-sp { background: #fff7ed; color: #b45309; border-color: #fed7aa; }
+    .un12-self { font-size: 0.74rem; color: #64748b; font-weight: 500; margin-left: 2px; }
+    .gongmang-row-cell { background: #fafbfd; font-size: 0.84rem; color: #334155; font-weight: 600; text-align: center; padding: 9px 12px !important; }
+    .gm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; margin: 0 3px; border-radius: 999px; background: #f1f5f9; border: 1px solid #cbd5e1; font-size: 0.79rem; font-weight: 700; color: #334155; cursor: pointer; }
+    .gm-chip:hover { background: #e2e8f0; }
+
+    /* Clickable 사주 용어 스타일 (척척 만세력 참조) */
+    .term-click {
+      cursor: pointer;
+      border-bottom: 1px dotted #94a3b8;
+      padding-bottom: 1px;
+      transition: color .12s ease, border-color .12s ease;
+    }
+    .term-click:hover { color: var(--primary); border-bottom-color: var(--primary); }
+    .oh-tile.term-tile { cursor: pointer; transition: transform .14s ease, box-shadow .14s ease; }
+    .oh-tile.term-tile:hover { transform: translateY(-2px); box-shadow: 0 5px 14px rgba(15,23,42,0.14); }
+
+    /* 원국표 하단 기초 가이드 칩 바 */
+    .guide-chips-bar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+      margin-top: 10px; padding: 10px 12px;
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 10px;
+    }
+    .guide-chips-label { font-size: 0.76rem; font-weight: 700; color: #475569; margin-right: 4px; }
+    .guide-chip-btn {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155;
+      border-radius: 999px; padding: 4px 10px; font-size: 0.75rem; font-weight: 600;
+      cursor: pointer; transition: all .12s ease;
+    }
+    .guide-chip-btn:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+
+    /* 5각 오행·십신 레이더 차트 + 바 레이아웃 */
+    .oheng-visual-grid { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: center; }
+    .oheng-radar-box {
+      background: #fafbfd; border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .oheng-radar-caption { font-size: 0.73rem; color: #64748b; margin-top: 4px; text-align: center; }
+    @media (max-width: 780px) {
+      .oheng-visual-grid { grid-template-columns: 1fr; }
+    }
+
+    /* 용어 해설 팝업 모달 */
+    .term-modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 2000; padding: 16px; backdrop-filter: blur(2px);
+    }
+    .term-modal-backdrop.hidden { display: none !important; }
+    .term-modal-card {
+      background: #fff; border-radius: 16px; max-width: 440px; width: 100%;
+      box-shadow: 0 20px 48px rgba(15, 23, 42, 0.24); border: 1px solid #e2e8f0;
+      overflow: hidden; animation: termModalIn .16s ease-out;
+    }
+    @keyframes termModalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .term-modal-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+    }
+    .term-modal-cat {
+      display: inline-block; font-size: 0.72rem; font-weight: 700;
+      color: var(--primary); background: #e8f0fe; padding: 2px 8px; border-radius: 999px; margin-bottom: 4px;
+    }
+    .term-modal-title { font-size: 1.05rem; font-weight: 800; color: #0f172a; margin: 0; }
+    .term-modal-close {
+      border: none; background: #e2e8f0; color: #334155; width: 30px; height: 30px;
+      border-radius: 999px; font-size: 1rem; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
+    .term-modal-close:hover { background: #cbd5e1; }
+    .term-modal-body { padding: 16px 18px 18px; font-size: 0.9rem; line-height: 1.65; color: #1e293b; }
+    .term-modal-tip {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 0.83rem; line-height: 1.55;
+    }
 
     .hcp-chips { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
     .hcp-chip {
@@ -997,14 +1083,31 @@
         <div id="printCoverHeader" class="print-cover-header"></div>
         <div class="card-title">
           <span>기본 사주 원국</span>
-          <span class="badge">시주 · 일주 · 월주 · 년주</span>
+          <span class="badge">용어를 클릭하면 쉬운 설명이 열립니다</span>
         </div>
         <span id="elapsedBadge" class="hidden"></span>
         <div class="pillars-table-wrap">
           <table class="pillars-table">
-            <thead><tr><th>구분</th><th>시주 (時柱)</th><th>일주 (日柱)</th><th>월주 (月柱)</th><th>년주 (年柱)</th></tr></thead>
+            <thead>
+              <tr>
+                <th>구분</th>
+                <th><span class="term-click" data-term="시주">시주 (時柱)</span></th>
+                <th><span class="term-click" data-term="일주">일주 (日柱)</span></th>
+                <th><span class="term-click" data-term="월주">월주 (月柱)</span></th>
+                <th><span class="term-click" data-term="년주">년주 (年柱)</span></th>
+              </tr>
+            </thead>
             <tbody id="pillarsBody"></tbody>
           </table>
+        </div>
+        <div class="guide-chips-bar" aria-label="만세력 기초 용어 가이드">
+          <span class="guide-chips-label">💡 처음 보시나요?</span>
+          <button type="button" class="guide-chip-btn" data-term="만세력 보는 법">만세력 보는 법</button>
+          <button type="button" class="guide-chip-btn" data-term="일간">일간 뜻</button>
+          <button type="button" class="guide-chip-btn" data-term="오행">오행 뜻</button>
+          <button type="button" class="guide-chip-btn" data-term="천간지지">천간·지지 뜻</button>
+          <button type="button" class="guide-chip-btn" data-term="십성">십성(육친) 뜻</button>
+          <button type="button" class="guide-chip-btn" data-term="대운세운">대운·세운 뜻</button>
         </div>
 
         <details id="expertManseryeokDetails" class="expert-details" style="margin-top:14px;">
@@ -1015,8 +1118,11 @@
           <div class="expert-details-body">
             <div id="infoStrip" class="info-strip"></div>
             <div class="sub-block" style="margin-top:8px;">
-              <div class="card-title" style="margin-bottom:8px; font-size:0.94rem;"><span>오행(목·화·토·금·수 다섯 기운) 분포</span></div>
-              <div id="ohengBars" class="oheng-bars"></div>
+              <div class="card-title" style="margin-bottom:8px; font-size:0.94rem;"><span>오행(목·화·토·금·수) · 십신 균형 분포</span></div>
+              <div class="oheng-visual-grid">
+                <div id="ohengRadarWrap" class="oheng-radar-box"></div>
+                <div id="ohengBars" class="oheng-bars"></div>
+              </div>
             </div>
             <div id="extraBar" class="extra-bar"></div>
             <div id="astroGrid" class="astro-grid"></div>
@@ -1493,7 +1599,24 @@
     </div><!-- /panelTools -->
   </div>
 
+  <!-- 사주 용어 클릭 해설 팝업 -->
+  <div id="termModal" class="term-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="termModalTitle">
+    <div class="term-modal-card">
+      <div class="term-modal-head">
+        <div>
+          <div id="termModalCat" class="term-modal-cat">사주 용어</div>
+          <h3 id="termModalTitle" class="term-modal-title">용어 설명</h3>
+        </div>
+        <button type="button" id="termModalClose" class="term-modal-close" aria-label="닫기">×</button>
+      </div>
+      <div class="term-modal-body">
+        <div id="termModalDesc"></div>
+        <div id="termModalTip" class="term-modal-tip hidden"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261220a"></script>
+  <script src="/app.js?v=20261220b"></script>
 </body>
 </html>

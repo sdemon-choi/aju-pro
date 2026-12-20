@@ -1045,15 +1045,25 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
     gilsin: list[dict[str, str]] = []
     special_sal: list[dict[str, str]] = []
     matched_keys: list[str] = []
+    by_pillar: dict[str, dict[str, list[str]]] = {
+        k: {"gilsin": [], "special": []} for k in ("year", "month", "day", "hour")
+    }
+
+    def _add_pillar_tag(p_key: str, bucket: str, name: str) -> None:
+        if p_key in by_pillar and name not in by_pillar[p_key][bucket]:
+            by_pillar[p_key][bucket].append(name)
 
     def _add(target_list: list[dict[str, str]], key: str, label: str, where: str) -> None:
         target_list.append({"key": key, "label": label, "where": where})
         if key not in matched_keys:
             matched_keys.append(key)
 
-    def _find_branch_pos(targets: tuple[str, ...] | set[str] | str) -> list[str]:
+    def _find_branch_keys(targets: tuple[str, ...] | set[str] | str) -> list[str]:
         tset = {targets} if isinstance(targets, str) else set(targets)
-        return [pos_kr[k] for k in p_keys if branches.get(k) in tset]
+        return [k for k in p_keys if branches.get(k) in tset]
+
+    def _find_branch_pos(targets: tuple[str, ...] | set[str] | str) -> list[str]:
+        return [pos_kr[k] for k in _find_branch_keys(targets)]
 
     # --- 길신 9종 ---
     # 1) 천을귀인 (일간 기준 사지)
@@ -1063,8 +1073,10 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         "丙": ("亥", "酉"), "丁": ("亥", "酉"),
         "辛": ("午", "寅"), "壬": ("巳", "卯"), "癸": ("巳", "卯"),
     }
-    if pos := _find_branch_pos(cheon_eul.get(dg, ())):
-        _add(gilsin, "천을귀인", f"천을귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(cheon_eul.get(dg, ())):
+        _add(gilsin, "천을귀인", f"천을귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "천을귀인")
 
     # 2) 월덕귀인 (월지 기준 천간)
     woldeok = {
@@ -1074,8 +1086,11 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         "申": "壬", "子": "壬", "辰": "壬",
     }
     wd_t = woldeok.get(mj, "")
-    if wd_t and (wpos := [pos_kr[k] for k in p_keys if stems.get(k) == wd_t]):
+    if wd_t and (wkeys := [k for k in p_keys if stems.get(k) == wd_t]):
+        wpos = [pos_kr[k] for k in wkeys]
         _add(gilsin, "월덕귀인", f"월덕귀인({','.join(wpos)}간)", ",".join(wpos))
+        for k in wkeys:
+            _add_pillar_tag(k, "gilsin", "월덕귀인")
 
     # 3) 천덕귀인 (월지 기준 천간·지지)
     cheondeok = {
@@ -1085,21 +1100,30 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
     cd_t = cheondeok.get(mj, "")
     if cd_t and cd_t in all_chars:
         _add(gilsin, "천덕귀인", f"천덕귀인({cd_t})", cd_t)
+        for k in p_keys:
+            if stems.get(k) == cd_t or branches.get(k) == cd_t:
+                _add_pillar_tag(k, "gilsin", "천덕귀인")
 
     # 4) 문창귀인 (일간 기준 사지)
     munchang = {"甲": "巳", "乙": "午", "丙": "申", "戊": "申", "丁": "酉", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}
-    if pos := _find_branch_pos(munchang.get(dg, "")):
-        _add(gilsin, "문창귀인", f"문창귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(munchang.get(dg, "")):
+        _add(gilsin, "문창귀인", f"문창귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "문창귀인")
 
     # 5) 금여 (일간 기준 사지)
     geumyeo = {"甲": "辰", "乙": "巳", "丙": "未", "戊": "未", "丁": "申", "己": "申", "庚": "戌", "辛": "亥", "壬": "丑", "癸": "寅"}
-    if pos := _find_branch_pos(geumyeo.get(dg, "")):
-        _add(gilsin, "금여", f"금여록({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(geumyeo.get(dg, "")):
+        _add(gilsin, "금여", f"금여록({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "금여록")
 
     # 6) 건록 (일간 기준 임관지)
     geonrok = {"甲": "寅", "乙": "卯", "丙": "巳", "戊": "巳", "丁": "午", "己": "午", "庚": "申", "辛": "酉", "壬": "亥", "癸": "子"}
-    if pos := _find_branch_pos(geonrok.get(dg, "")):
-        _add(gilsin, "건록", f"건록({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(geonrok.get(dg, "")):
+        _add(gilsin, "건록", f"건록({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "건록")
 
     # 7) 삼기귀인 (천간 3자 정순 배열: 천상 甲戊庚 / 인중 辛壬癸 / 지하 乙丙丁)
     stem_seq = [stems.get(k, "") for k in p_keys]
@@ -1107,6 +1131,8 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         for i in range(len(stem_seq) - 2):
             if tuple(stem_seq[i : i + 3]) == triple:
                 _add(gilsin, "삼기귀인", f"삼기귀인({s_name})", s_name)
+                for j_idx in range(i, i + 3):
+                    _add_pillar_tag(p_keys[j_idx], "gilsin", "삼기귀인")
                 break
 
     # 8) 천사일 (월지 계절 기준 일주)
@@ -1118,19 +1144,24 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
     }
     if day_gj and cheonsa.get(mj) == day_gj:
         _add(gilsin, "천사일", f"천사일({day_gj})", "일주")
+        _add_pillar_tag("day", "gilsin", "천사일")
 
     # 9) 천의성 (월지 바로 앞 지지)
     cheoneui = {
         "寅": "丑", "卯": "寅", "辰": "卯", "巳": "辰", "午": "巳", "未": "午",
         "申": "未", "酉": "申", "戌": "酉", "亥": "戌", "子": "亥", "丑": "子",
     }
-    if pos := _find_branch_pos(cheoneui.get(mj, "")):
-        _add(gilsin, "천의성", f"천의성({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(cheoneui.get(mj, "")):
+        _add(gilsin, "천의성", f"천의성({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "천의성")
 
     # 10) 암록(暗祿): 일간 건록(임관지)과 육합하는 지지 (13권 사주정설 · 보이지 않는 재복·귀인 조력)
     amrok = {"甲": "亥", "乙": "戌", "丙": "申", "戊": "申", "丁": "未", "己": "未", "庚": "巳", "辛": "辰", "壬": "寅", "癸": "丑"}
-    if pos := _find_branch_pos(amrok.get(dg, "")):
-        _add(gilsin, "암록", f"암록({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(amrok.get(dg, "")):
+        _add(gilsin, "암록", f"암록({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "암록")
 
     # 11) 태극귀인 (일간 기준 사지)
     taegeuk = {
@@ -1140,55 +1171,81 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         "庚": ("寅", "亥"), "辛": ("寅", "亥"),
         "壬": ("巳", "申"), "癸": ("巳", "申"),
     }
-    if pos := _find_branch_pos(taegeuk.get(dg, ())):
-        _add(gilsin, "태극귀인", f"태극귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(taegeuk.get(dg, ())):
+        _add(gilsin, "태극귀인", f"태극귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "태극귀인")
 
     # 12) 학당귀인 (일간 기준 사지)
     hakdang = {"甲": "亥", "乙": "午", "丙": "寅", "丁": "酉", "戊": "寅", "己": "酉", "庚": "巳", "辛": "子", "壬": "申", "癸": "卯"}
-    if pos := _find_branch_pos(hakdang.get(dg, "")):
-        _add(gilsin, "학당귀인", f"학당귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(hakdang.get(dg, "")):
+        _add(gilsin, "학당귀인", f"학당귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "학당귀인")
 
     # 13) 문곡귀인 (일간 기준 사지)
     mungok = {"甲": "亥", "乙": "子", "丙": "寅", "丁": "卯", "戊": "寅", "己": "卯", "庚": "巳", "辛": "午", "壬": "申", "癸": "酉"}
-    if pos := _find_branch_pos(mungok.get(dg, "")):
-        _add(gilsin, "문곡귀인", f"문곡귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(mungok.get(dg, "")):
+        _add(gilsin, "문곡귀인", f"문곡귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "문곡귀인")
 
     # 14) 천주귀인 (일간 기준 사지 · 식복/재복)
     cheonju = {"甲": "巳", "乙": "午", "丙": "巳", "丁": "午", "戊": "申", "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯"}
-    if pos := _find_branch_pos(cheonju.get(dg, "")):
-        _add(gilsin, "천주귀인", f"천주귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(cheonju.get(dg, "")):
+        _add(gilsin, "천주귀인", f"천주귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "천주귀인")
 
     # 15) 복성귀인 (일간 기준 사지 · 수복/평안)
     bokseong = {"甲": "寅", "乙": "丑", "丙": "子", "丁": "酉", "戊": "申", "己": "未", "庚": "午", "辛": "巳", "壬": "辰", "癸": "卯"}
-    if pos := _find_branch_pos(bokseong.get(dg, "")):
-        _add(gilsin, "복성귀인", f"복성귀인({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(bokseong.get(dg, "")):
+        _add(gilsin, "복성귀인", f"복성귀인({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "gilsin", "복성귀인")
 
     # --- 실전 특수살 9종 ---
     # 10) 백호대살 (7개 간지)
     baekho_set = {"甲辰", "乙未", "丙戌", "丁丑", "戊辰", "壬戌", "癸丑"}
-    if bpos := [pos_kr[k] for k in p_keys if ganjis.get(k) in baekho_set]:
+    if bkeys := [k for k in p_keys if ganjis.get(k) in baekho_set]:
+        bpos = [pos_kr[k] for k in bkeys]
         _add(special_sal, "백호대살", f"백호대살({','.join(bpos)}주)", ",".join(bpos))
+        for k in bkeys:
+            _add_pillar_tag(k, "special", "백호대살")
 
     # 11) 괴강살 (5개 간지)
     goegang_set = {"庚辰", "庚戌", "壬辰", "壬戌", "戊戌"}
-    if gpos := [pos_kr[k] for k in p_keys if ganjis.get(k) in goegang_set]:
+    if gkeys := [k for k in p_keys if ganjis.get(k) in goegang_set]:
+        gpos = [pos_kr[k] for k in gkeys]
         _add(special_sal, "괴강살", f"괴강살({','.join(gpos)}주)", ",".join(gpos))
+        for k in gkeys:
+            _add_pillar_tag(k, "special", "괴강살")
 
     # 12) 귀문관살 (6쌍 조합)
     guimun_pairs = ({"子", "酉"}, {"丑", "午"}, {"寅", "未"}, {"卯", "申"}, {"辰", "亥"}, {"巳", "戌"})
     gm_hits = ["".join(sorted(pair)) for pair in guimun_pairs if pair.issubset(all_branches)]
     if gm_hits:
         _add(special_sal, "귀문관살", f"귀문관살({','.join(gm_hits)})", ",".join(gm_hits))
+        for pair in guimun_pairs:
+            if pair.issubset(all_branches):
+                for k in p_keys:
+                    if branches.get(k) in pair:
+                        _add_pillar_tag(k, "special", "귀문관살")
 
     # 13) 홍염살 (일간 기준 사지)
     hongyeom = {"甲": "午", "乙": "午", "丙": "寅", "丁": "未", "戊": "辰", "己": "辰", "庚": "戌", "辛": "酉", "壬": "子", "癸": "申"}
-    if pos := _find_branch_pos(hongyeom.get(dg, "")):
-        _add(special_sal, "홍염살", f"홍염살({','.join(pos)}지)", ",".join(pos))
+    if pos := _find_branch_keys(hongyeom.get(dg, "")):
+        _add(special_sal, "홍염살", f"홍염살({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "special", "홍염살")
 
     # 14) 현침살 (甲·申·卯·午·辛 2자 이상 포함 시 표시)
     hc_chars = [ch for ch in (list(stems.values()) + list(branches.values())) if ch in ("甲", "申", "卯", "午", "辛")]
     if len(hc_chars) >= 2:
         _add(special_sal, "현침살", f"현침살({''.join(hc_chars)})", "".join(hc_chars))
+        for k in p_keys:
+            if stems.get(k) in ("甲", "辛") or branches.get(k) in ("申", "卯", "午"):
+                _add_pillar_tag(k, "special", "현침살")
 
     # 15) 고진과숙 (년지·일지 모두 기준 사지)
     gojin_map = {
@@ -1202,8 +1259,12 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         gj_t, gs_t = gojin_map.get(base_b, ("", ""))
         if gj_t and gj_t in all_branches and f"고진({gj_t})" not in gj_hits:
             gj_hits.append(f"고진({gj_t})")
+            for k in _find_branch_keys(gj_t):
+                _add_pillar_tag(k, "special", "고진살")
         if gs_t and gs_t in all_branches and f"과숙({gs_t})" not in gj_hits:
             gj_hits.append(f"과숙({gs_t})")
+            for k in _find_branch_keys(gs_t):
+                _add_pillar_tag(k, "special", "과숙살")
     if gj_hits:
         _add(special_sal, "고진과숙", f"고진과숙({','.join(gj_hits)})", ",".join(gj_hits))
 
@@ -1212,15 +1273,21 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
     yangcha = {"丙子", "丙午", "戊寅", "戊申", "壬辰", "壬戌"}
     if day_gj in eumchak:
         _add(special_sal, "음착양차", f"음착살({day_gj}일)", "일주")
+        _add_pillar_tag("day", "special", "음착살")
     elif day_gj in yangcha:
         _add(special_sal, "음착양차", f"양차살({day_gj}일)", "일주")
+        _add_pillar_tag("day", "special", "양차살")
 
     # 17) 천라지망 (戌亥 천라 / 辰巳 지망)
     cj_hits = []
     if {"戌", "亥"}.issubset(all_branches):
         cj_hits.append("천라(戌亥)")
+        for k in _find_branch_keys(("戌", "亥")):
+            _add_pillar_tag(k, "special", "천라지망")
     if {"辰", "巳"}.issubset(all_branches):
         cj_hits.append("지망(辰巳)")
+        for k in _find_branch_keys(("辰", "巳")):
+            _add_pillar_tag(k, "special", "천라지망")
     if cj_hits:
         _add(special_sal, "천라지망", f"천라지망({','.join(cj_hits)})", ",".join(cj_hits))
 
@@ -1231,18 +1298,27 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         th_hit = tanghwa[dj] & other_b
         if th_hit:
             _add(special_sal, "탕화살", f"탕화살({dj}일·{''.join(sorted(th_hit))})", "".join(sorted(th_hit)))
+            for k in p_keys:
+                if k != "day" and branches.get(k) in th_hit:
+                    _add_pillar_tag(k, "special", "탕화살")
 
     # 19~21) 원국 실제 발현 양인살 · 원진살 · 공망 (extra 참조 지지 중 실제 4주에 존재하는 경우 특수살 배지 표시)
     extra = result.get("extra", {}) or {}
     yi_b = extra.get("yangin")
-    if yi_b and (pos := _find_branch_pos(yi_b)):
-        _add(special_sal, "양인살", f"양인살({','.join(pos)}지·{yi_b})", ",".join(pos))
+    if yi_b and (pos := _find_branch_keys(yi_b)):
+        _add(special_sal, "양인살", f"양인살({','.join(pos_kr[k] for k in pos)}지·{yi_b})", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "special", "양인살")
     wj_b = extra.get("wonjin")
-    if wj_b and (pos := _find_branch_pos(wj_b)):
-        _add(special_sal, "원진살", f"원진살({','.join(pos)}지·{wj_b})", ",".join(pos))
+    if wj_b and (pos := _find_branch_keys(wj_b)):
+        _add(special_sal, "원진살", f"원진살({','.join(pos_kr[k] for k in pos)}지·{wj_b})", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "special", "원진살")
     gm_list = extra.get("gongmang") or []
-    if gm_list and (pos := [pos_kr[k] for k in p_keys if k != "day" and branches.get(k) in gm_list]):
-        _add(special_sal, "공망", f"공망({','.join(pos)}지)", ",".join(pos))
+    if gm_list and (pos := [k for k in p_keys if k != "day" and branches.get(k) in gm_list]):
+        _add(special_sal, "공망", f"공망({','.join(pos_kr[k] for k in pos)}지)", ",".join(pos_kr[k] for k in pos))
+        for k in pos:
+            _add_pillar_tag(k, "special", "공망")
 
     return {
         "gilsin": gilsin,
@@ -1250,7 +1326,73 @@ def _compute_extended_shinsal(result: dict[str, Any], unknown_time: bool) -> dic
         "keys": matched_keys,
         "gilsin_labels": [x["label"] for x in gilsin],
         "special_labels": [x["label"] for x in special_sal],
+        "by_pillar": by_pillar,
     }
+
+
+def _enrich_pillars_for_table(result: dict[str, Any], unknown_time: bool) -> None:
+    """원국표 고도화용 데이터 보강: 지장간 각 글자 십성, 자좌 12운성, 공망 지지 십성."""
+    pillars = result.get("pillars", {})
+    day_gan_idx = pillars.get("day", {}).get("gan_idx")
+    if day_gan_idx is None:
+        return
+
+    stage_labels = ("초", "중", "정")
+    p_keys = ("year", "month", "day") if unknown_time else ("year", "month", "day", "hour")
+    for k in p_keys:
+        p = pillars.get(k)
+        if not p or p.get("unknown"):
+            continue
+        jjg = p.get("jijanggan") or {}
+        stems = jjg.get("stems") or []
+        dom_idx = jjg.get("dominant_index")
+        items = []
+        for idx, st in enumerate(stems):
+            if not st or st == "-" or st not in GAN:
+                continue
+            g_idx = GAN.index(st)
+            raw_ss = get_sipsung(day_gan_idx, g_idx)
+            ss = "겁재" if raw_ss == "비겁" else raw_ss
+            oh_raw = GAN_OH[g_idx]
+            oh_el = oh_raw[0] if isinstance(oh_raw, (tuple, list)) else str(oh_raw)
+            items.append({
+                "stem": st,
+                "kr": GAN_KR[g_idx],
+                "oh": oh_el,
+                "sipsung": ss,
+                "stage": stage_labels[idx] if idx < len(stage_labels) else "",
+                "dominant": (k == "month" and idx == dom_idx),
+            })
+        jjg["items"] = items
+        p["jijanggan"] = jjg
+
+        # 자좌 12운성 (해당 기둥 천간 기준 해당 지지 12운성)
+        g_i = p.get("gan_idx")
+        j_i = p.get("ji_idx")
+        if g_i is not None and j_i is not None:
+            p["un12_self"] = get_un12(g_i, j_i)
+        else:
+            p["un12_self"] = "-"
+
+    # 공망 지지별 한글·오행·십성
+    extra = result.get("extra") or {}
+    gm_detail = []
+    for b in extra.get("gongmang") or []:
+        if b in JI:
+            ji_idx = JI.index(b)
+            main_st = (get_jijanggan(ji_idx, 15).get("stems") or [""])[-1]
+            raw_ss = get_sipsung(day_gan_idx, GAN.index(main_st)) if main_st in GAN else "-"
+            ss = "겁재" if raw_ss == "비겁" else raw_ss
+            ji_oh_raw = JI_OH[ji_idx]
+            ji_oh_el = ji_oh_raw[0] if isinstance(ji_oh_raw, (tuple, list)) else str(ji_oh_raw)
+            gm_detail.append({
+                "ji": b,
+                "kr": JI_KR[ji_idx],
+                "oh": ji_oh_el,
+                "sipsung": ss,
+            })
+    extra["gongmang_detail"] = gm_detail
+    result["extra"] = extra
 
 
 def _compute_gyeokguk_profile(result: dict[str, Any], unknown_time: bool) -> dict[str, Any]:
@@ -4426,6 +4568,7 @@ async def api_calculate_manseryeok(req: SajuRequest) -> dict[str, Any]:
     result["constitution_summary"] = _compute_constitution_health_profile(result, req.unknown_time)
     result["extended_shinsal"] = _compute_extended_shinsal(result, req.unknown_time)
     result["gyeokguk_summary"] = _compute_gyeokguk_profile(result, req.unknown_time)
+    _enrich_pillars_for_table(result, req.unknown_time)
     return result
 
 
